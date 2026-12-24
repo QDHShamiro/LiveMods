@@ -7,8 +7,10 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-/** Belongs to a mixin config without mixins. Its only job is to be called before the first mixin of any mod is applied. */
+/** Called before the first mixin of any mod is applied, which is when the switches have to be ready. */
 public final class EnginePlugin implements IMixinConfigPlugin {
+	private static final String GENERATED_INVOKERS = "net/fabricmc/fabric/impl/base/event/CombinedInvokerFactory.class";
+
 	@Override
 	public void onLoad(String mixinPackage) {
 		LiveEngine.install();
@@ -21,7 +23,7 @@ public final class EnginePlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		return true;
+		return !mixinClassName.endsWith(".GeneratedInvokerMixin") || exists(GENERATED_INVOKERS);
 	}
 
 	@Override
@@ -39,5 +41,9 @@ public final class EnginePlugin implements IMixinConfigPlugin {
 
 	@Override
 	public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+	}
+
+	private static boolean exists(String file) {
+		return EnginePlugin.class.getClassLoader().getResource(file) != null;
 	}
 }

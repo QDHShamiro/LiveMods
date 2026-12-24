@@ -1,0 +1,91 @@
+package dev.qdhshamiro.livemods.engine.owner;
+
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.Path;
+import java.security.CodeSource;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.impl.ModContainerImpl;
+
+import dev.qdhshamiro.livemods.engine.boot.AlwaysOn;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
+
+/** Tells which mod a class or a running method belongs to. The loader notes the jar of the mod in every class it loads. */
+public final class ModOwners {
+	/** Belongs to a mod without a switch, for example Fabric API. */
+	public static final int FIXED = -1;
+	/** Not from the jar of a mod. It can still be the work of one, for example a lambda a mixin brought into the game. */
+	public static final int UNKNOWN = -2;
+
+	private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+	private static final Map<Path, Integer> BY_JAR = new ConcurrentHashMap<>();
+	private static final Map<String, Integer> BY_URL = new ConcurrentHashMap<>();
+	private static final Map<String, Integer> BY_MERGED_METHOD = new ConcurrentHashMap<>();
+	private static final ClassValue<Integer> BY_CLASS = new ClassValue<>() {
+		@Override
+		protected Integer computeValue(Class<?> type) {
+			CodeSource source = type.getProtectionDomain().getCodeSource();
+			if (source == null || source.getLocation() == null) return UNKNOWN;
+			return BY_URL.computeIfAbsent(source.getLocation().toExternalForm(), url -> ofJar(source.getLocation()));
+		}
+	};
+
+	static {
+		for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+			if (mod instanceof ModContainerImpl known && !mod.getMetadata().getType().equals("builtin")) {
+				known.getCodeSourcePaths().forEach(jar -> add(jar, mod.getMetadata().getId()));
+			}
+		}
+	}
+
+	private ModOwners() {
+	}
+
+	/** For jars that join while the game runs. Has to happen before their first class loads. */
+	public static void add(Path jar, String modId) {
+		BY_JAR.put(real(jar), AlwaysOn.MODS.test(modId) ? FIXED : Gates.gateOf(modId));
+	}
+
+	/** Remembers that a mixin put this method into a class of the game. */
+	public static void merged(String className, String method, String desc, int gate) {
+		BY_MERGED_METHOD.put(className + '#' + method + desc, gate);
+	}
+
+	/** @return a gate, {@link #FIXED} or {@link #UNKNOWN} */
+	public static int of(Class<?> type) {
+		return BY_CLASS.get(type);
+	}
+
+	/** @return the gate of the closest mod among the callers, or {@link #UNKNOWN} */
+	public static int ofCaller() {
+		return WALKER.walk(frames -> frames.mapToInt(ModOwners::of).filter(gate -> gate >= 0).findFirst().orElse(UNKNOWN));
+	}
+
+	private static int of(StackWalker.StackFrame frame) {
+		int gate = of(frame.getDeclaringClass());
+		if (gate != UNKNOWN) return gate;
+		return BY_MERGED_METHOD.getOrDefault(frame.getClassName() + '#' + frame.getMethodName() + frame.getDescriptor(), UNKNOWN);
+	}
+
+	private static int ofJar(URL url) {
+		try {
+			return BY_JAR.getOrDefault(real(Path.of(url.toURI())), UNKNOWN);
+		} catch (URISyntaxException | IllegalArgumentException | FileSystemNotFoundException notAFile) {
+			return UNKNOWN;
+		}
+	}
+
+	private static Path real(Path path) {
+		try {
+			return path.toRealPath();
+		} catch (IOException e) {
+			return path.toAbsolutePath().normalize();
+		}
+	}
+}

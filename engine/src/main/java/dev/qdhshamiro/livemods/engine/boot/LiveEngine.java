@@ -31,7 +31,7 @@ public final class LiveEngine {
 	static synchronized void install() {
 		if (problem == null) return;
 		try {
-			addExtension(new GateExtension(new AlwaysOn()));
+			addExtension(new GateExtension(AlwaysOn.MODS));
 			InjectionInfo.register(GatedRedirectInfo.class);
 			problem = null;
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
