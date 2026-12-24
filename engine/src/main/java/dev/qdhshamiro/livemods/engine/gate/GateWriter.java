@@ -1,0 +1,153 @@
+package dev.qdhshamiro.livemods.engine.gate;
+
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.IntInsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
+
+/** Writes the few instructions that go in front of a hook. Mixin computes the frames afterwards. */
+final class GateWriter {
+	private static final String GATES = Type.getInternalName(Gates.class);
+
+	private GateWriter() {
+	}
+
+	/** {@code if (!Gates.on(gate)) { whenOff }}, where {@code whenOff} has to leave the method. */
+	static void guard(MethodNode method, int gate, int hook, InsnList whenOff) {
+		LabelNode open = new LabelNode();
+		InsnList head = new InsnList();
+		head.add(number(gate));
+		head.add(new MethodInsnNode(Opcodes.INVOKESTATIC, GATES, "on", "(I)Z", false));
+		head.add(new JumpInsnNode(Opcodes.IFNE, open));
+		head.add(whenOff);
+		head.add(open);
+		if (Gates.TRACE) {
+			head.add(number(hook));
+			head.add(new MethodInsnNode(Opcodes.INVOKESTATIC, GATES, "ran", "(I)V", false));
+		}
+		method.instructions.insert(head);
+	}
+
+	static InsnList returnVoid() {
+		InsnList out = new InsnList();
+		out.add(new InsnNode(Opcodes.RETURN));
+		return out;
+	}
+
+	static InsnList returnTrue() {
+		InsnList out = new InsnList();
+		out.add(new InsnNode(Opcodes.ICONST_1));
+		out.add(new InsnNode(Opcodes.IRETURN));
+		return out;
+	}
+
+	static InsnList returnArgument(MethodNode method, int index) {
+		Type[] args = Type.getArgumentTypes(method.desc);
+		InsnList out = new InsnList();
+		out.add(new VarInsnNode(args[index].getOpcode(Opcodes.ILOAD), slot(method, args, index)));
+		leave(out, args[index], Type.getReturnType(method.desc));
+		return out;
+	}
+
+	/** {@code return operation.call(everything in front of it)}, the way MixinExtras hands over the original. */
+	static InsnList returnOperation(MethodNode method, int operation) {
+		Type[] args = Type.getArgumentTypes(method.desc);
+		InsnList out = new InsnList();
+		out.add(new VarInsnNode(Opcodes.ALOAD, slot(method, args, operation)));
+		out.add(number(operation));
+		out.add(new TypeInsnNode(Opcodes.ANEWARRAY, "java/lang/Object"));
+		for (int i = 0; i < operation; i++) {
+			out.add(new InsnNode(Opcodes.DUP));
+			out.add(number(i));
+			out.add(new VarInsnNode(args[i].getOpcode(Opcodes.ILOAD), slot(method, args, i)));
+			box(out, args[i]);
+			out.add(new InsnNode(Opcodes.AASTORE));
+		}
+		out.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, args[operation].getInternalName(), "call",
+				"([Ljava/lang/Object;)Ljava/lang/Object;", true));
+		Type result = Type.getReturnType(method.desc);
+		if (result == Type.VOID_TYPE) {
+			out.add(new InsnNode(Opcodes.POP));
+		} else {
+			unbox(out, result);
+		}
+		out.add(new InsnNode(result.getOpcode(Opcodes.IRETURN)));
+		return out;
+	}
+
+	/** Calls another method of the same shape with the same arguments. */
+	static InsnList returnCall(MethodNode method, int opcode, String owner, String name, boolean ownerIsInterface) {
+		InsnList out = new InsnList();
+		if (opcode != Opcodes.INVOKESTATIC) out.add(new VarInsnNode(Opcodes.ALOAD, 0));
+		Type[] args = Type.getArgumentTypes(method.desc);
+		for (int i = 0; i < args.length; i++) {
+			out.add(new VarInsnNode(args[i].getOpcode(Opcodes.ILOAD), slot(method, args, i)));
+		}
+		out.add(new MethodInsnNode(opcode, owner, name, method.desc, ownerIsInterface));
+		out.add(new InsnNode(Type.getReturnType(method.desc).getOpcode(Opcodes.IRETURN)));
+		return out;
+	}
+
+	static int slot(MethodNode method, Type[] args, int index) {
+		int slot = (method.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1;
+		for (int i = 0; i < index; i++) slot += args[i].getSize();
+		return slot;
+	}
+
+	static void cast(InsnList out, Type from, Type to) {
+		if (to.getSort() >= Type.ARRAY && !to.equals(from) && !to.getInternalName().equals("java/lang/Object")) {
+			out.add(new TypeInsnNode(Opcodes.CHECKCAST, to.getInternalName()));
+		}
+	}
+
+	static void leave(InsnList out, Type value, Type result) {
+		if (result != Type.VOID_TYPE) cast(out, value, result);
+		out.add(new InsnNode(result.getOpcode(Opcodes.IRETURN)));
+	}
+
+	static AbstractInsnNode number(int value) {
+		if (value >= -1 && value <= 5) return new InsnNode(Opcodes.ICONST_0 + value);
+		if (value <= Byte.MAX_VALUE && value >= Byte.MIN_VALUE) return new IntInsnNode(Opcodes.BIPUSH, value);
+		if (value <= Short.MAX_VALUE && value >= Short.MIN_VALUE) return new IntInsnNode(Opcodes.SIPUSH, value);
+		return new LdcInsnNode(value);
+	}
+
+	private static void box(InsnList out, Type type) {
+		String box = boxOf(type);
+		if (box == null) return;
+		out.add(new MethodInsnNode(Opcodes.INVOKESTATIC, box, "valueOf", "(" + type.getDescriptor() + ")L" + box + ";", false));
+	}
+
+	private static void unbox(InsnList out, Type type) {
+		String box = boxOf(type);
+		if (box == null) {
+			cast(out, null, type);
+			return;
+		}
+		out.add(new TypeInsnNode(Opcodes.CHECKCAST, box));
+		out.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, box, type.getClassName() + "Value", "()" + type.getDescriptor(), false));
+	}
+
+	private static String boxOf(Type type) {
+		return switch (type.getSort()) {
+			case Type.BOOLEAN -> "java/lang/Boolean";
+			case Type.CHAR -> "java/lang/Character";
+			case Type.BYTE -> "java/lang/Byte";
+			case Type.SHORT -> "java/lang/Short";
+			case Type.INT -> "java/lang/Integer";
+			case Type.FLOAT -> "java/lang/Float";
+			case Type.LONG -> "java/lang/Long";
+			case Type.DOUBLE -> "java/lang/Double";
+			default -> null;
+		};
+	}
+}

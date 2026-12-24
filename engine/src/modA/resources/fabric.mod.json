@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "id": "mod-a",
+  "version": "1.0.0",
+  "mixins": ["mod-a.mixins.json"]
+}

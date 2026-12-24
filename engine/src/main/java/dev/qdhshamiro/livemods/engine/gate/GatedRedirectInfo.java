@@ -1,0 +1,143 @@
+package dev.qdhshamiro.livemods.engine.gate;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.spongepowered.asm.mixin.FabricUtil;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.code.Injector;
+import org.spongepowered.asm.mixin.injection.invoke.RedirectInjector;
+import org.spongepowered.asm.mixin.injection.struct.InjectionInfo.AnnotationType;
+import org.spongepowered.asm.mixin.injection.struct.InjectionInfo.HandlerPrefix;
+import org.spongepowered.asm.mixin.injection.struct.InjectionInfo.InjectorOrder;
+import org.spongepowered.asm.mixin.injection.struct.InjectionNodes.InjectionNode;
+import org.spongepowered.asm.mixin.injection.struct.RedirectInjectionInfo;
+import org.spongepowered.asm.mixin.injection.struct.Target;
+import org.spongepowered.asm.mixin.transformer.MixinTargetContext;
+
+/**
+ * Mixin's own redirect, which also remembers what it replaced. Afterwards that is gone from the class, and a
+ * switched off redirect has to do exactly that instead.
+ */
+@AnnotationType(Redirect.class)
+@HandlerPrefix("redirect")
+@InjectorOrder(InjectorOrder.REDIRECT)
+public final class GatedRedirectInfo extends RedirectInjectionInfo {
+	/** @param original what the handler itself has to do when it is off, null if {@code problem} says why nobody knows */
+	record Result(RedirectTarget original, String problem) {
+	}
+
+	/** MixinExtras redirects to a bridge first when the handler has extra parameters. */
+	private static final Pattern BRIDGE = Pattern.compile("\\$mixinextras\\$bridge\\$\\d+$");
+	private static final Map<String, Result> RESULTS = new ConcurrentHashMap<>();
+
+	/** Calls of the handler, grouped by what they replaced. */
+	private final Map<RedirectTarget, List<MethodInsnNode>> calls = new LinkedHashMap<>();
+	private String problem;
+
+	public GatedRedirectInfo(MixinTargetContext mixin, MethodNode method, AnnotationNode annotation) {
+		super(mixin, method, annotation);
+	}
+
+	static Result take(ClassNode owner, MethodNode handler) {
+		return RESULTS.remove(key(owner, handler));
+	}
+
+	private static String key(ClassNode owner, MethodNode handler) {
+		return owner.name + "." + BRIDGE.matcher(handler.name).replaceFirst("");
+	}
+
+	/** MixinExtras applies some redirects node by node without calling {@link #inject()}, so the injector is the place to look. */
+	@Override
+	protected Injector parseInjector(AnnotationNode annotation) {
+		return new RedirectInjector(this) {
+			@Override
+			protected void inject(Target target, InjectionNode node) {
+				RedirectTarget original = null;
+				try {
+					original = RedirectTarget.read(target, node, method);
+				} catch (RuntimeException e) {
+					problem = e.toString();
+				}
+				Set<MethodInsnNode> before = new HashSet<>(findCalls(target));
+				super.inject(target, node);
+				List<MethodInsnNode> added = findCalls(target);
+				added.removeAll(before);
+				if (original == null) {
+					if (!added.isEmpty()) problem = "the replaced instruction could not be read";
+				} else {
+					calls.computeIfAbsent(original, key -> new ArrayList<>()).addAll(added);
+				}
+			}
+		};
+	}
+
+	@Override
+	public void postInject() {
+		RESULTS.put(key(classNode, method), finish());
+		super.postInject();
+	}
+
+	private Result finish() {
+		if (calls.isEmpty() || problem != null) {
+			return new Result(null, problem == null ? "nothing was redirected" : problem);
+		}
+		List<RedirectTarget> originals = List.copyOf(calls.keySet());
+		if (originals.size() > 1) {
+			HandlerOrigin origin = HandlerOrigin.of(mixin.getMixin(), method);
+			if (origin == null || origin.sugar()) {
+				return new Result(null, "one handler with extra parameters replaces different instructions");
+			}
+			String modId = FabricUtil.getModId(mixin.getMixin().getConfig());
+			if (!GateExtension.isExempt(modId)) {
+				for (int i = 1; i < originals.size(); i++) addDispatcher(modId, i, originals.get(i));
+			}
+		}
+		return new Result(originals.get(0), null);
+	}
+
+	/**
+	 * One handler stands in for different originals. The first is handled by the handler itself, the calls for every
+	 * other one go through a method that knows what to do for them.
+	 */
+	private void addDispatcher(String modId, int index, RedirectTarget original) {
+		String name = "livemods$redirect" + index + "$" + method.name;
+		boolean isInterface = (classNode.access & Opcodes.ACC_INTERFACE) != 0;
+		MethodNode dispatcher = addMethod(method.access, name, method.desc);
+		dispatcher.instructions.add(GateWriter.returnCall(dispatcher, callOpcode(method, isInterface), classNode.name, method.name, isInterface));
+		int hook = HookRegistry.nextId();
+		GateWriter.guard(dispatcher, Gates.gateOf(modId), hook, original.replay(dispatcher, classNode.name));
+		HookRegistry.add(new Hook(hook, modId, mixin.getMixin().getClassName(), classNode.name.replace('/', '.'), name + method.desc,
+				Kind.REDIRECT, Hook.Outcome.GATED, ""));
+		for (MethodInsnNode call : calls.get(original)) call.name = name;
+	}
+
+	static int callOpcode(MethodNode method, boolean isInterface) {
+		if ((method.access & Opcodes.ACC_STATIC) != 0) return Opcodes.INVOKESTATIC;
+		if ((method.access & Opcodes.ACC_PRIVATE) != 0) return Opcodes.INVOKESPECIAL;
+		return isInterface ? Opcodes.INVOKEINTERFACE : Opcodes.INVOKEVIRTUAL;
+	}
+
+	private List<MethodInsnNode> findCalls(Target target) {
+		List<MethodInsnNode> found = new ArrayList<>();
+		for (AbstractInsnNode insn : target.insns) {
+			if (insn instanceof MethodInsnNode call && call.name.equals(method.name) && call.desc.equals(method.desc)
+					&& call.owner.equals(classNode.name)) {
+				found.add(call);
+			}
+		}
+		return found;
+	}
+}
