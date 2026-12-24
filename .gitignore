@@ -1,0 +1,11 @@
+.gradle/
+build/
+run/
+out/
+*.log
+.idea/
+*.iml
+.vscode/
+.claude/
+graphify-out/
+hs_err_pid*
