@@ -3,6 +3,7 @@ package dev.qdhshamiro.livemods.engine.gate;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +58,17 @@ public final class Gates {
 
 	public static void set(String modId, boolean on) {
 		CELL.setVolatile(OFF, gateOf(modId), (byte) (on ? 0 : 1));
+	}
+
+	/** Turns everybody on. @return who was off */
+	public static synchronized BitSet openAll() {
+		BitSet closed = new BitSet();
+		for (int gate = 0; gate < NAMES.size(); gate++) {
+			if (on(gate)) continue;
+			closed.set(gate);
+			CELL.setVolatile(OFF, gate, (byte) 0);
+		}
+		return closed;
 	}
 
 	public static boolean isOn(String modId) {

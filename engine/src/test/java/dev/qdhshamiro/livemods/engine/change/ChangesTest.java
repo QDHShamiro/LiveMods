@@ -1,0 +1,176 @@
+package dev.qdhshamiro.livemods.engine.change;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import dev.qdhshamiro.livemods.engine.change.Change.Kind;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
+
+class ChangesTest {
+	private static final String A = "mod-a";
+	private static final String GONE = "not-loaded";
+
+	@TempDir
+	Path temp;
+	private Path game;
+	private Path jar;
+	private Changes changes;
+
+	@BeforeEach
+	void folders() throws IOException {
+		game = temp.toAbsolutePath().normalize();
+		jar = Files.createDirectories(game.resolve("mods")).resolve("a.jar");
+		Files.writeString(jar, "a");
+		changes = new Changes(game);
+	}
+
+	@AfterEach
+	void everybodyOn() {
+		Gates.set(A, true);
+	}
+
+	@Test
+	void offStaysOffAfterARestart() {
+		assertEquals(Kind.OFF, changes.turn(A, false).orElseThrow().change().kind());
+		assertTrue(changes.turn(A, false).isEmpty(), "was off already");
+
+		restart(false);
+		assertFalse(Gates.isOn(A));
+		changes.turn(A, true);
+		restart(false);
+		assertTrue(Gates.isOn(A));
+	}
+
+	@Test
+	void undoGoesBackStepByStep() {
+		changes.turn(A, false);
+		changes.turn(A, true);
+		changes.undo();
+		assertFalse(Gates.isOn(A));
+		restart(false);
+		assertEquals(Kind.OFF, changes.last().orElseThrow().kind());
+		changes.undo();
+		assertTrue(Gates.isOn(A));
+		assertTrue(changes.undo().isEmpty());
+	}
+
+	@Test
+	void removedJarMovesWhenTheGameEnds() throws IOException {
+		changes.remove(A, jar);
+		assertFalse(Gates.isOn(A));
+		assertTrue(Files.exists(jar));
+		assertEquals(Map.of(jar, removed("a.jar")), changes.movesAtExit());
+		assertTrue(changes.remove(A, jar).isEmpty(), "twice");
+	}
+
+	@Test
+	void undoBeforeTheEndLeavesTheJarAlone() {
+		changes.remove(A, jar);
+		changes.undo();
+		assertTrue(Gates.isOn(A));
+		assertEquals(Map.of(), changes.movesAtExit());
+	}
+
+	@Test
+	void undoAfterTheEndBringsTheJarBack() throws IOException {
+		changes.remove(A, jar);
+		end();
+		assertEquals(Map.of(), changes.movesAtExit());
+		changes.undo();
+		assertEquals(Map.of(removed("a.jar"), jar), changes.movesAtExit());
+	}
+
+	@Test
+	void undoSaysWhichModsNeedARestart() throws IOException {
+		changes.remove(GONE, jar);
+		new Journal(game).add(new Change(Kind.REMOVE, GONE, List.of(), List.of(GONE), List.of()));
+		changes = new Changes(game);
+		assertEquals(List.of(GONE), changes.undo().orElseThrow().missing());
+	}
+
+	@Test
+	void aCrashTakesTheMovesBack() {
+		changes.turn(A, false);
+		changes.remove(A, jar);
+		restart(true);
+		assertEquals(Map.of(), changes.movesAtExit());
+		assertEquals(Kind.OFF, changes.last().orElseThrow().kind(), "the crashed step is gone, the one before is not");
+	}
+
+	@Test
+	void movesThatNeverHappenedStay() {
+		changes.remove(A, jar);
+		restart(false);
+		assertEquals(1, changes.movesAtExit().size());
+		assertFalse(Gates.isOn(A));
+	}
+
+	@Test
+	void removingTheSameNameTwiceKeepsBoth() throws IOException {
+		changes.remove(A, jar);
+		end();
+		Files.writeString(jar, "newer");
+		changes.remove(A, jar);
+		assertEquals(Map.of(jar, removed("2-a.jar")), changes.movesAtExit());
+	}
+
+	@Test
+	void aBrokenFileIsKeptAndDoesNotStopTheGame() throws IOException {
+		for (String broken : List.of("{ not json", "{\"off\":null}", "{\"history\":[{}]}", "")) {
+			Path state = Files.createDirectories(game.resolve("livemods")).resolve("state.json");
+			Files.writeString(state, broken);
+			changes = new Changes(game);
+			assertTrue(changes.last().isEmpty());
+			assertEquals(broken, Files.readString(state.resolveSibling("state.broken.json")));
+			assertTrue(changes.turn(A, false).orElseThrow().problems().isEmpty());
+			Gates.set(A, true);
+		}
+	}
+
+	@Test
+	void theHistoryHasAnEnd() {
+		for (int i = 0; i < Journal.STEPS + 6; i++) changes.turn(A, i % 2 == 1);
+		int steps = 0;
+		while (changes.undo().isPresent()) steps++;
+		assertEquals(Journal.STEPS, steps);
+	}
+
+	@Test
+	void modsElsewhereHaveNoJar() {
+		assertTrue(changes.jarOf(A).isEmpty());
+		assertTrue(changes.jarOf("java").isEmpty());
+		assertTrue(changes.remove(A).isEmpty());
+		assertTrue(Gates.isOn(A));
+	}
+
+	private Path removed(String name) {
+		return game.resolve("livemods/removed").resolve(name);
+	}
+
+	/** Does what the helper does, then starts again. */
+	private void end() throws IOException {
+		for (Map.Entry<Path, Path> move : changes.movesAtExit().entrySet()) {
+			Files.createDirectories(move.getValue().getParent());
+			Files.move(move.getKey(), move.getValue());
+		}
+		restart(false);
+	}
+
+	private void restart(boolean crashed) {
+		Gates.set(A, true);
+		changes = new Changes(game);
+		assertEquals(List.of(), changes.started(crashed));
+	}
+}
