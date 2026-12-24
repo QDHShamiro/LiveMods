@@ -20,8 +20,10 @@ import org.spongepowered.asm.service.MixinService;
 /**
  * Finds out what a merged method was in its mixin. Mixin renames handlers and takes the injector annotation off
  * while it applies them, so the untouched mixin class has to be asked.
+ *
+ * @param extras how many of the last parameters are extra ones of MixinExtras, for example {@code @Local}
  */
-record HandlerOrigin(Kind kind, AnnotationNode annotation, boolean sugar) {
+record HandlerOrigin(Kind kind, AnnotationNode annotation, int extras) {
 	private static final Map<String, List<MethodNode>> SOURCES = new ConcurrentHashMap<>();
 
 	/** @return null if the method is not an injector handler */
@@ -40,7 +42,7 @@ record HandlerOrigin(Kind kind, AnnotationNode annotation, boolean sugar) {
 		for (MethodNode method : matches) {
 			HandlerOrigin origin = read(method);
 			if (origin == null) continue;
-			if (found != null && found.kind != origin.kind) return new HandlerOrigin(Kind.UNKNOWN, origin.annotation, origin.sugar);
+			if (found != null && found.kind != origin.kind) return new HandlerOrigin(Kind.UNKNOWN, origin.annotation, origin.extras);
 			found = origin;
 		}
 		return found;
@@ -96,7 +98,7 @@ record HandlerOrigin(Kind kind, AnnotationNode annotation, boolean sugar) {
 			AnnotationNode injector = unwrap(annotation);
 			Kind kind = Kind.ofAnnotation(injector.desc);
 			if (kind == null && isInjector(injector.desc)) kind = Kind.UNKNOWN;
-			if (kind != null) return new HandlerOrigin(kind, injector, injector != annotation || hasSugar(method));
+			if (kind != null) return new HandlerOrigin(kind, injector, countExtras(method));
 		}
 		return null;
 	}
@@ -114,11 +116,12 @@ record HandlerOrigin(Kind kind, AnnotationNode annotation, boolean sugar) {
 		return InjectionInfo.getRegisteredAnnotations().stream().anyMatch(type -> Type.getDescriptor(type).equals(desc));
 	}
 
-	private static boolean hasSugar(MethodNode method) {
-		if (method.invisibleParameterAnnotations == null) return false;
+	private static int countExtras(MethodNode method) {
+		if (method.invisibleParameterAnnotations == null) return 0;
+		int extras = 0;
 		for (List<AnnotationNode> parameter : method.invisibleParameterAnnotations) {
-			if (parameter != null && parameter.stream().anyMatch(annotation -> annotation.desc.contains("/mixinextras/sugar/"))) return true;
+			if (parameter != null && parameter.stream().anyMatch(annotation -> annotation.desc.contains("/mixinextras/sugar/"))) extras++;
 		}
-		return false;
+		return extras;
 	}
 }

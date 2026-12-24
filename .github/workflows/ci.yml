@@ -8,7 +8,7 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  build:
+  engine:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -25,9 +25,24 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew build --stacktrace -Ploader_version=${{ matrix.loader }} -Pmixin_version=${{ matrix.mixin }} -Pfabric_base_version=${{ matrix.events }}
+      - run: ./gradlew :engine:build --stacktrace -Ploader_version=${{ matrix.loader }} -Pmixin_version=${{ matrix.mixin }} -Pfabric_base_version=${{ matrix.events }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: test-reports-${{ matrix.minecraft }}
           path: "**/build/reports/tests"
+  mod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :mod:build --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: livemods
+          path: mod/build/libs/*.jar

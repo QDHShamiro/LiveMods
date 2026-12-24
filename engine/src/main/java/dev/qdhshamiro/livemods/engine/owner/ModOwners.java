@@ -6,6 +6,7 @@ import java.net.URL;
 import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Path;
 import java.security.CodeSource;
+import java.util.BitSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -27,6 +28,7 @@ public final class ModOwners {
 	private static final Map<Path, Integer> BY_JAR = new ConcurrentHashMap<>();
 	private static final Map<String, Integer> BY_URL = new ConcurrentHashMap<>();
 	private static final Map<String, Integer> BY_MERGED_METHOD = new ConcurrentHashMap<>();
+	private static final WeakIdentityMap BY_OBJECT = new WeakIdentityMap();
 	private static final ClassValue<Integer> BY_CLASS = new ClassValue<>() {
 		@Override
 		protected Integer computeValue(Class<?> type) {
@@ -62,9 +64,47 @@ public final class ModOwners {
 		return BY_CLASS.get(type);
 	}
 
-	/** @return the gate of the closest mod among the callers, or {@link #UNKNOWN} */
+	/** Like {@link #of(Class)}, but also for things that carry a class of the game and were handed to {@link #remember}. */
+	public static int ofObject(Object thing) {
+		int gate = of(thing.getClass());
+		return gate == UNKNOWN ? BY_OBJECT.get(thing, gate) : gate;
+	}
+
+	/** Has to be called while the mod that made this is still among the callers. */
+	public static <T> T remember(T thing) {
+		if (thing != null && of(thing.getClass()) == UNKNOWN) {
+			int gate = ofCaller();
+			if (gate >= 0) BY_OBJECT.put(thing, gate);
+		}
+		return thing;
+	}
+
+	/** @return whether one of these mods made it */
+	public static boolean isFrom(Object thing, BitSet gates) {
+		int gate = ofObject(thing);
+		return gate >= 0 && gates.get(gate);
+	}
+
+	/** Things nobody claims are always on. */
+	public static boolean isOn(Object thing) {
+		int gate = ofObject(thing);
+		return gate < 0 || Gates.on(gate);
+	}
+
+	/**
+	 * Looks past Java, libraries and Fabric API. Code of the game ends the search, what it does is not the work of a mod
+	 * that happens to be further out.
+	 *
+	 * @return the gate of the mod that is calling, or {@link #UNKNOWN}
+	 */
 	public static int ofCaller() {
-		return WALKER.walk(frames -> frames.mapToInt(ModOwners::of).filter(gate -> gate >= 0).findFirst().orElse(UNKNOWN));
+		return WALKER.walk(frames -> frames
+				.mapToInt(frame -> {
+					int gate = of(frame);
+					return gate == UNKNOWN && frame.getDeclaringClass().getClassLoader() != ModOwners.class.getClassLoader() ? FIXED : gate;
+				})
+				.filter(gate -> gate != FIXED)
+				.findFirst().orElse(UNKNOWN));
 	}
 
 	private static int of(StackWalker.StackFrame frame) {

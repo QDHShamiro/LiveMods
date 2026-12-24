@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "livemods-gametest",
+  "version": "1.0.0",
+  "name": "LiveMods game test",
+  "environment": "client",
+  "entrypoints": {
+    "preLaunch": ["dev.qdhshamiro.livemods.gametest.Audit"],
+    "fabric-client-gametest": ["dev.qdhshamiro.livemods.gametest.ToggleTest"]
+  },
+  "depends": {
+    "livemods": "*",
+    "fabric-client-gametest-api-v1": "*"
+  }
+}

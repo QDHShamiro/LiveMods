@@ -58,6 +58,18 @@ final class GateWriter {
 		return out;
 	}
 
+	/** For handlers that get {@code (Object value, Class<?> wanted)} instead of {@code value instanceof wanted}. */
+	static InsnList returnInstanceOf(MethodNode method) {
+		if (Type.getReturnType(method.desc).getSort() != Type.BOOLEAN) return returnArgument(method, 1);
+		Type[] args = Type.getArgumentTypes(method.desc);
+		InsnList out = new InsnList();
+		out.add(new VarInsnNode(Opcodes.ALOAD, slot(method, args, 1)));
+		out.add(new VarInsnNode(Opcodes.ALOAD, slot(method, args, 0)));
+		out.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Class", "isInstance", "(Ljava/lang/Object;)Z", false));
+		out.add(new InsnNode(Opcodes.IRETURN));
+		return out;
+	}
+
 	/** {@code return operation.call(everything in front of it)}, the way MixinExtras hands over the original. */
 	static InsnList returnOperation(MethodNode method, int operation) {
 		Type[] args = Type.getArgumentTypes(method.desc);

@@ -2,6 +2,8 @@ package mod.a.mixin;
 
 import java.util.function.Consumer;
 
+import com.llamalad7.mixinextras.sugar.Local;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -52,6 +54,16 @@ abstract class InjectorMixin implements Tagged {
 	@ModifyArg(method = "greet", at = @At(value = "INVOKE", target = "Lmini/game/Game;join(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"), index = 1)
 	private String shout(String first, String name) {
 		return name.toUpperCase() + first.length();
+	}
+
+	@ModifyConstant(method = "isText", constant = @Constant(classValue = String.class))
+	private boolean everythingIsText(Object thing, Class<?> wanted) {
+		return true;
+	}
+
+	@ModifyArg(method = "whisper", at = @At(value = "INVOKE", target = "Lmini/game/Game;join(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"), index = 1)
+	private String louder(String name, @Local(argsOnly = true) int volume) {
+		return name + volume;
 	}
 
 	@ModifyArgs(method = "move", at = @At(value = "INVOKE", target = "Lmini/game/Game;at(IJ)Ljava/lang/String;"))

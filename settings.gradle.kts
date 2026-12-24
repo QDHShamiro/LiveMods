@@ -9,3 +9,4 @@ pluginManagement {
 rootProject.name = "livemods"
 
 include("engine")
+include("mod")

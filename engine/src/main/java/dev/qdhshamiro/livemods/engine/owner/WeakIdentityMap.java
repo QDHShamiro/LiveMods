@@ -1,4 +1,4 @@
-package dev.qdhshamiro.livemods.engine.event;
+package dev.qdhshamiro.livemods.engine.owner;
 
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
