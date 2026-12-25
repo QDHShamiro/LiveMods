@@ -414,6 +414,14 @@ class LateModsTest {
 		assertEquals("soup", Menu.first());
 	}
 
+	/** Lithium and MaLiLib, that many others need, would ask for a restart because of one mixin that changes nothing any more. */
+	@Test
+	void leavesOutMixinsThatChangeNothingAnyMore() {
+		assertTrue(LateStart.isOver("net.caffeinemc.mods.lithium.mixin.math.sine_lut.MthMixin"));
+		assertTrue(LateStart.isOver("fi.dy.masa.malilib.mixin.test.MixinSharedConstants"));
+		assertFalse(LateStart.isOver("net.caffeinemc.mods.lithium.mixin.math.fast_util.MthMixin"));
+	}
+
 	/** The game creates some objects only once, so what a mod does then has to happen to those that are there. */
 	@Order(10)
 	@Test
