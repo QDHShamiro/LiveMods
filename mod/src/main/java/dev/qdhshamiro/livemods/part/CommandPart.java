@@ -31,7 +31,9 @@ public final class CommandPart implements SwitchBoard.Part {
 		if (!Listeners.any(ClientCommandRegistrationCallback.EVENT, gates)) return;
 		CommandDispatcher<FabricClientCommandSource> dispatcher = new CommandDispatcher<>();
 		ClientCommandInternals.setActiveDispatcher(dispatcher);
-		//? if <26.4 {
+		//? if <1.19.3 {
+		/*CommandBuildContext context = new CommandBuildContext(connection.registryAccess());
+		*///?} else if <26.4 {
 		CommandBuildContext context = CommandBuildContext.simple(connection.registryAccess(), connection.enabledFeatures());
 		//?} else {
 		/*CommandBuildContext context = CommandBuildContext.simple(connection.enabledFeatures());

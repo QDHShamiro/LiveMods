@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.mixin;
 
+//? if >=1.19.4 {
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
 import net.fabricmc.fabric.impl.client.keybinding.KeyBindingRegistryImpl;
@@ -19,3 +20,4 @@ abstract class KeyBindingRegistryMixin {
 		return LiveLoader.isStarting() ? null : options;
 	}
 }
+//?}

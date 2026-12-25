@@ -2,7 +2,7 @@
 
 Turn Minecraft mods on and off, add new ones and remove them while the game keeps running. By QDHShamiro.
 
-> Work in progress. There is no release yet. It builds for Fabric on Minecraft 1.20.1, 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1. Only 1.21.11 has been tried in the game so far.
+> Work in progress. There is no release yet. It builds for Fabric on Minecraft 1.19.2 to 1.19.4, 1.20 to 1.20.6, 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1. Only 1.21.11 has been tried in the game so far.
 
 ## What it does
 
