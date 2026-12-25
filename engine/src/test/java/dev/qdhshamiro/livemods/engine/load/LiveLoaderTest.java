@@ -162,6 +162,21 @@ class LiveLoaderTest {
 		assertTrue(refuse(jar(id, null, more)).getMessage().contains(reason));
 	}
 
+	static List<Arguments> accepted() {
+		return List.of(
+				arguments("notifier", "\"entrypoints\": {\"preLaunch\": [\"me.shedaniel.errornotifier.fabric.ErrorNotifierFabric\"]}"),
+				arguments("fabric-permissions-api-v0", ""));
+	}
+
+	@Order(1)
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("accepted")
+	void takesWhatOnlyLooksLikeAPartOfTheStart(String id, String more) throws Exception {
+		assertEquals(List.of(), bring(jar(id, null, more)).problems());
+		assertTrue(FabricLoader.getInstance().isModLoaded(id));
+		assertTrue(SwitchBoard.hasSwitch(id));
+	}
+
 	static List<Arguments> tooClosed() {
 		return List.of(
 				arguments("clean", "extendable method mini/game/Room clean (Ljava/lang/String;)Ljava/lang/String;", "clean"),

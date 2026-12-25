@@ -22,6 +22,7 @@ import dev.qdhshamiro.livemods.engine.board.SwitchResult;
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import mini.game.Listener;
+import fuzs.puzzleslib.fabric.api.event.v1.FabricLifecycleEvents;
 import mod.a.ModA;
 import mod.b.ModB;
 
@@ -146,8 +147,9 @@ class LibrariesTest {
 		Library.INSTANCE.starters.put("b", () -> LOG.add("b starts"));
 		STARTED.register(ModA.listener("a started"));
 		STARTED.register(ModB.listener("b started"));
+		FabricLifecycleEvents.LOAD_COMPLETE.register(ModA.worker(() -> LOG.add("a knows from Puzzles Lib")));
 		assertEquals(List.of(), SwitchBoard.joined(Set.of(A)));
-		assertEquals(List.of("a starts", "a started"), LOG);
+		assertEquals(List.of("a starts", "a started", "a knows from Puzzles Lib"), LOG);
 	}
 
 	private static List<String> heard(Event<Listener> event) {

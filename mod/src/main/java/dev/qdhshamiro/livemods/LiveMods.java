@@ -6,23 +6,10 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
-import com.mojang.blaze3d.platform.Window;
-import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.MouseHandler;
-import net.minecraft.client.Options;
-import net.minecraft.client.gui.Gui;
-import net.minecraft.client.particle.ParticleEngine;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.client.sounds.SoundManager;
-import net.minecraft.server.packs.repository.PackRepository;
 
 import dev.qdhshamiro.livemods.command.LiveModsCommand;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
-import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.compat.IrisShaders;
 import dev.qdhshamiro.livemods.engine.compat.Libraries;
@@ -39,6 +26,7 @@ import dev.qdhshamiro.livemods.menu.ServerWatch;
 import dev.qdhshamiro.livemods.part.ChunkPart;
 import dev.qdhshamiro.livemods.part.CommandPart;
 import dev.qdhshamiro.livemods.part.KeyPart;
+import dev.qdhshamiro.livemods.part.MissedCreation;
 import dev.qdhshamiro.livemods.part.MissedStart;
 import dev.qdhshamiro.livemods.part.MissedWorld;
 import dev.qdhshamiro.livemods.part.PacketPart;
@@ -92,9 +80,8 @@ public final class LiveMods implements ClientModInitializer {
 		menu = new Menu(desk);
 		// the session comes late, a mod that joins again wants its keys, packets and commands back
 		List.of(new Libraries(Minecraft::getInstance), new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new IrisShaders(), new ChunkPart(),
-				new MissedStart(), new SessionPart(), new MissedWorld()).forEach(SwitchBoard::add);
-		LateMods.thereForGood(Minecraft.class, Options.class, Window.class, MouseHandler.class, KeyboardHandler.class, Gui.class, GameRenderer.class,
-				LevelRenderer.class, EntityRenderDispatcher.class, ParticleEngine.class, TextureManager.class, SoundManager.class, PackRepository.class);
+				new MissedCreation(), new MissedStart(), new SessionPart(), new MissedWorld()).forEach(SwitchBoard::add);
+		MissedCreation.prepare();
 		LiveModsCommand.register();
 		Entrances.register();
 		ServerWatch.register();

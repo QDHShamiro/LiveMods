@@ -236,7 +236,7 @@ final class Rebuild {
 		return List.of();
 	}
 
-	private static String mixinOf(List<AnnotationNode> annotations) {
+	static String mixinOf(List<AnnotationNode> annotations) {
 		String wanted = Type.getDescriptor(MixinMerged.class);
 		for (AnnotationNode annotation : annotations == null ? Collections.<AnnotationNode>emptyList() : annotations) {
 			if (annotation.desc.equals(wanted)) return Annotations.getValue(annotation, "mixin");

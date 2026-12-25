@@ -5,6 +5,8 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodHandles.Lookup;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +34,7 @@ import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 import org.spongepowered.asm.logging.ILogger;
+import org.spongepowered.asm.mixin.FabricUtil;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.spongepowered.asm.mixin.injection.throwables.InjectionError;
 import org.spongepowered.asm.service.MixinService;
@@ -39,6 +42,7 @@ import org.spongepowered.asm.transformers.MixinClassWriter;
 import org.spongepowered.asm.util.asm.MarkerNode;
 
 import dev.qdhshamiro.livemods.engine.gate.GateExtension;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
@@ -64,6 +68,10 @@ final class Reshaper {
 	private final Predicate<String> isNew;
 	/** Whether a mod adds something at the end of the start of the class, see {@link LateStart}. */
 	private boolean startsLate;
+	/** By mixin the hooks that have missed how the objects of this class came up, see {@link LateObjects}. */
+	private final Map<String, List<String>> tooLate = new HashMap<>();
+	/** What those hooks are called in the class. */
+	private final List<Missed> missed = new ArrayList<>();
 	/** What prepares the added static fields, null if there is nothing to do. */
 	private MethodNode start;
 	/** What prepares the added fields of an object, null if there is nothing to do. */
@@ -73,6 +81,9 @@ final class Reshaper {
 	private Slots slots;
 	private byte[] newCode;
 	private byte[] hiddenCode;
+
+	private record Missed(String name, String desc, String mod) {
+	}
 
 	/** @param isNew whether a class belongs to the new mods */
 	Reshaper(Shape shape, Members members, SortedSet<IMixinInfo> mixins, Predicate<String> isNew) {
@@ -184,6 +195,7 @@ final class Reshaper {
 	/** Finds out what is new in the finished class. */
 	private void accept(ClassNode node) throws NotLiveException {
 		List<FieldNode> added = new ArrayList<>();
+		if (!tooLate.isEmpty()) findMissed(node);
 		for (FieldNode field : node.fields) {
 			if (Members.field(shape.loaded, field.name, field.desc) == null && shape.slotsWith(field.name, field.desc) == null) added.add(field);
 		}
@@ -267,14 +279,45 @@ final class Reshaper {
 		for (MethodNode method : node.methods) {
 			if (LateStart.canRun(shape.loaded.name, method)) {
 				startsLate = true;
-			} else if (mentions(method, "<clinit>") || LateMods.isThereForGood(shape.type) && mentions(method, "<init>")) {
-				throw new NotLiveException("It changes how " + name() + " starts, and that has already happened");
+			} else if (LateObjects.isThereForGood(shape.type) && mentions(method, "<init>") && LateObjects.canWait(shape.loaded.name, node, method, isNew)) {
+				if (!LateObjects.isOver(node, method)) tooLate.computeIfAbsent(mixin.getClassName(), key -> new ArrayList<>()).add(method.name);
+			} else if (mentions(method, "<clinit>") || LateObjects.isThereForGood(shape.type) && mentions(method, "<init>")) {
+				throw tooLate();
 			}
 		}
 		for (var inner : node.innerClasses) {
 			if (!inner.name.startsWith(node.name + '$') || !uses(inner.name, node.name)) continue;
 			throw new NotLiveException("Its code for " + name() + " has classes inside that need a restart");
 		}
+	}
+
+	/** The constructors call the hooks in the right order, and none that did not find its place. */
+	private void findMissed(ClassNode node) throws NotLiveException {
+		Map<String, Missed> hooks = new HashMap<>();
+		for (IMixinInfo mixin : mixins) {
+			List<String> wanted = tooLate.get(mixin.getClassName());
+			if (wanted == null) continue;
+			List<String> names = mixin.getClassNode(ClassReader.SKIP_CODE).methods.stream().map(method -> method.name).toList();
+			Set<String> found = new HashSet<>();
+			for (MethodNode method : node.methods) {
+				String hook = mixin.getClassName().equals(Rebuild.mixinOf(method.visibleAnnotations)) ? Names.hook(method.name, names) : null;
+				if (!wanted.contains(hook)) continue;
+				found.add(hook);
+				hooks.put(method.name + method.desc, new Missed(method.name, method.desc, mixin.getConfig().getDecoration(FabricUtil.KEY_MOD_ID)));
+			}
+			if (!found.containsAll(wanted)) throw tooLate();
+		}
+		for (MethodNode constructor : node.methods) {
+			if (!constructor.name.equals("<init>")) continue;
+			for (AbstractInsnNode insn : constructor.instructions) {
+				Missed hook = insn instanceof MethodInsnNode call && call.owner.equals(node.name) ? hooks.remove(call.name + call.desc) : null;
+				if (hook != null) missed.add(hook);
+			}
+		}
+	}
+
+	private NotLiveException tooLate() {
+		return new NotLiveException("It changes how " + name() + " starts, and that has already happened");
 	}
 
 	private static boolean mentions(MethodNode hook, String method) {
@@ -467,6 +510,15 @@ final class Reshaper {
 	/** Step 4: prepares the added static fields. */
 	void start() throws Throwable {
 		if (start != null) shape.code.findStatic(shape.code.lookupClass(), START, MethodType.methodType(void.class)).invoke();
+	}
+
+	/** @return what has to run on the objects that are there, once the mods are on */
+	List<LateObjects.Missed> missed() throws ReflectiveOperationException {
+		List<LateObjects.Missed> hooks = new ArrayList<>();
+		for (Missed each : missed) {
+			hooks.add(new LateObjects.Missed(Gates.gateOf(each.mod), shape.type, name() + '.' + each.name, shape.find(shape.added(each.name, each.desc))));
+		}
+		return hooks;
 	}
 
 	/** @return the classes with their new code */

@@ -16,7 +16,8 @@ public final class AlwaysOn implements Predicate<String> {
 			"fabric-language-kotlin", "livemods", "livemods-engine");
 
 	public static final AlwaysOn MODS = new AlwaysOn();
-	private static final Pattern FABRIC_API_MODULE = Pattern.compile("fabric-(api-base|[a-z-]+-v\\d+)");
+	/** The one for permissions only sounds like a part of Fabric API. It is a library that many mods bring along. */
+	private static final Pattern FABRIC_API_MODULE = Pattern.compile("fabric-(api-base|(?!permissions-api-v0)[a-z-]+-v\\d+)");
 
 	private final Map<String, Boolean> known = new ConcurrentHashMap<>();
 

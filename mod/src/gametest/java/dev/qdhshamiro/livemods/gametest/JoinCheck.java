@@ -24,6 +24,7 @@ import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.engine.load.Joined;
 import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import dev.qdhshamiro.livemods.engine.load.NewMods;
+import dev.qdhshamiro.livemods.part.MissedCreation;
 
 /**
  * With {@code -Dlivemods.join=<file>} the game loads all of its classes and then lets the mods in the folder {@code late}
@@ -60,6 +61,7 @@ public final class JoinCheck implements PreLaunchEntrypoint {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
 		loadTheGame();
+		MissedCreation.prepare();
 		Boost.start(game.resolve("livemods"));
 		LiveLoader loader = new LiveLoader(game);
 		loader.clean();
