@@ -48,6 +48,10 @@ tasks.processResources {
     filesMatching("fabric.mod.json") { expand(values) }
 }
 
+tasks.jar {
+    from(listOf("LICENSE", "COPYING", "ADDITIONAL-TERMS.md").map(rootProject::file)) { into("META-INF/licenses/livemods") }
+}
+
 // For the game test LiveMods, the test and the probe are normal mods, so they run next to the original jars of others.
 val (probeJar, gametestJar, lateJar) = listOf(probe, gametest, late).map { set ->
     val dev = tasks.register<Jar>(set.getTaskName(null, "devJar")) {

@@ -1,7 +1,75 @@
 # LiveMods
 
-Turn Minecraft mods on and off, add them and remove them while the game is running.
+Turn Minecraft mods on and off, add new ones and remove them while the game keeps running. By QDHShamiro.
 
-Work in progress. Fabric, client side, starting with Minecraft 1.21.11.
+> Work in progress. There is no release yet. It is being built and tested on Fabric for Minecraft 1.21.11, other versions follow.
 
-License: LGPL-3.0, see [LICENSE](LICENSE).
+## What it does
+
+Press **F12**, or use the LiveMods button on the title screen and in the pause menu.
+
+- Click a mod and it is off. Click again and it is back.
+- Search Modrinth and CurseForge, or paste a link to a GitHub project. The mod joins the game you are in, together with the mods it needs.
+- Drop a jar, a resource pack or a shader pack onto the window, or put a jar into the mods folder.
+- Turn resource packs on and off, and shader packs if you have Iris.
+- Save which mods are on as a profile. It can turn itself on when you join a certain server, and back when you leave.
+- Take back the last change with Ctrl + Z. Removed mods wait in `livemods/removed`, nothing is deleted.
+
+## When a restart is needed
+
+Not every mod can do this live, and the card of the mod says so.
+
+| Card | Meaning |
+| --- | --- |
+| Live | Goes off and on right away. |
+| Restart | Goes off right away except for some parts, which stop after a restart. |
+| Partly off | Off, but some of its code or a thread of its own goes on until a restart. |
+| After restart | Could not join the running game and starts with the next one. |
+| Always on | The game or other mods do not work without it, for example Fabric API. |
+
+These always need a restart:
+
+- mods with new blocks, items or anything else in a registry
+- mods that have to run before the game starts, like Sodium or Lithium
+
+For those there is a quick restart. It closes the game, moves the files, starts the game again and brings you back to the same server or world.
+
+Boost is a setting that is off at first. With it LiveMods may change parts of the game that are already in use, so more mods can join without a restart.
+
+## Good to know
+
+- If two mods replace the same piece of the game, only one of them has it. Turning that one off gives you the original, not the other mod's.
+- Commands and data packs that a mod adds to a world show up after `/reload`.
+- A mod that looks for other mods only at the start does not see one that joined later.
+- If the game crashes at the start right after a change, LiveMods takes the file changes back. That does not help with a mod that has joined live and only crashes at a later start.
+
+## What it sends
+
+No statistics and no accounts. LiveMods talks to Modrinth, CurseForge and GitHub, and only for what you do in the menu. While the menu is open it looks for updates. For that it sends checksums of your mod files to Modrinth. The key for CurseForge is your own and stays on your computer.
+
+Downloads are compared with their checksum if the site has one. LiveMods cannot tell whether a mod is harmless, so only add what you trust.
+
+## Building
+
+You need Java 21.
+
+```
+./gradlew build
+```
+
+The mod is in `mod/build/libs`. How the parts fit together is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+LGPL-3.0-only with a few [additional terms](ADDITIONAL-TERMS.md), in short:
+
+- You may use, change and share it, also for money. Put it into modpacks as you like.
+- Whoever shares a changed version has to publish the source of LiveMods in it under the same license.
+- "LiveMods by QDHShamiro" stays visible in the menu.
+- A changed version needs its own name and has to say that it is not the original.
+
+You want to use the code in something closed? [Ask](COMMERCIAL.md).
+
+Letters: [Inter](https://rsms.me/inter/), SIL Open Font License. Icons: [Lucide](https://lucide.dev), ISC License.
+
+LiveMods is not an official Minecraft product and has nothing to do with Mojang or Microsoft.
