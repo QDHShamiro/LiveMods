@@ -49,4 +49,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: livemods-${{ matrix.minecraft }}
-          path: mod/versions/${{ matrix.minecraft }}/build/libs/*.jar
+          path: |
+            mod/versions/${{ matrix.minecraft }}/build/libs/*.jar
+            mod/versions/${{ matrix.minecraft }}/build/gametest/*.jar
