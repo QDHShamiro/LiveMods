@@ -14,6 +14,7 @@ import com.mojang.blaze3d.platform.Window;
 //import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
+//? if >=1.20
 import net.minecraft.client.gui.GuiGraphics;
 //? if >=1.21.2
 import net.minecraft.client.renderer.RenderPipelines;

@@ -1,6 +1,6 @@
 package dev.qdhshamiro.livemods.mixin;
 
-//? if >=1.20.2 {
+//? if >=1.20.3 {
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.SectionBufferBuilderPool;
 

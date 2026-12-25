@@ -21,7 +21,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
-import com.google.gson.Gson;
 
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
@@ -29,6 +28,7 @@ import org.spongepowered.asm.service.MixinService;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.event.SwitchableEvent;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
+import dev.qdhshamiro.livemods.engine.util.Json;
 
 /**
  * Some libraries call other mods without the events of Fabric API. For the ones that do it with plain lists there is a
@@ -82,7 +82,7 @@ public final class Libraries implements SwitchBoard.Part {
 	private static Library read(String name) {
 		try (InputStream file = Libraries.class.getResourceAsStream("/assets/livemods/libraries/" + name + ".json");
 				Reader text = new InputStreamReader(file, StandardCharsets.UTF_8)) {
-			return new Gson().fromJson(text, Library.class);
+			return Json.SHORT.fromJson(text, Library.class);
 		} catch (IOException e) {
 			throw new IllegalStateException(name, e);
 		}

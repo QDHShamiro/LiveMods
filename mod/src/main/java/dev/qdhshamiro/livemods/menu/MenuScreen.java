@@ -6,6 +6,7 @@ import java.util.List;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 
+//? if >=1.20
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 //? if >=1.21.9 {
@@ -35,18 +36,33 @@ public final class MenuScreen extends Screen {
 		this.parent = parent;
 	}
 
+	//? if <1.19.4 {
+	/*private boolean isShown;
+
+	// The game tells a screen that it is there only since 1.19.4. It calls this then, and on every change of size.
+	@Override
+	protected void init() {
+		if (isShown) return;
+		isShown = true;
+		isClosing = false;
+		menu.opened();
+	}
+	*///?} else {
 	@Override
 	public void added() {
 		super.added();
 		isClosing = false;
 		menu.opened();
 	}
+	//?}
 
 	@Override
 	public void removed() {
 		menu.closed();
 		canvas.close();
 		super.removed();
+		//? if <1.19.4
+		//isShown = false;
 	}
 
 	@Override
@@ -55,13 +71,18 @@ public final class MenuScreen extends Screen {
 	}
 
 	@Override
-	//? if <26.4 {
+	//? if <1.20 {
+	/*public void render(com.mojang.blaze3d.vertex.PoseStack poses, int mouseX, int mouseY, float partial) {
+		GuiGraphics graphics = new GuiGraphics(poses);
+	*///?} else if <26.4 {
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
 	//?} else {
 	/*public void render(GuiGraphics graphics) {
 	*///?}
 		Window window = minecraft.getWindow();
-		//? if <1.20.2
+		//? if <1.20
+		//renderBackground(poses);
+		//? else if <1.20.2
 		//renderBackground(graphics);
 		//? else if <1.21.6
 		//renderBackground(graphics, mouseX, mouseY, partial);
@@ -86,7 +107,7 @@ public final class MenuScreen extends Screen {
 		});
 	}
 
-	//? if >=1.20.2 {
+	//? if >=1.20.5 {
 	@Override
 	//? if <26.4 {
 	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partial) {

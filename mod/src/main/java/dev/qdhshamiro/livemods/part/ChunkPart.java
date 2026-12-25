@@ -8,10 +8,13 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.block.LiquidBlockRenderer;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
-//? if >=1.20.5
+//? if >=1.21 {
 import net.minecraft.client.renderer.chunk.SectionCompiler;
-//? else
-//import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
+//?} else if >=1.20.2 {
+/*import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+*///?} else {
+/*import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
+*///?}
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
@@ -23,8 +26,10 @@ import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 public final class ChunkPart implements SwitchBoard.Part {
 	private static final Set<String> BLOCK_LOOKS = Set.of(
 			LevelRenderer.class.getName(),
-			//? if >=1.20.5
+			//? if >=1.21
 			SectionCompiler.class.getName(),
+			//? else if >=1.20.2
+			//SectionRenderDispatcher.class.getName(),
 			//? else
 			//ChunkRenderDispatcher.class.getName(),
 			BlockRenderDispatcher.class.getName(),

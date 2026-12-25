@@ -6,7 +6,6 @@
     "AbstractNetworkAddonMixin",
     "ConnectScreenMixin",
     "GlobalReceiverRegistryMixin",
-    "KeyBindingRegistryMixin",
     "KeyMappingMixin",
     "MinecraftMixin",
     "OptionsAccess",

@@ -20,9 +20,15 @@ abstract class ConnectScreenMixin {
 	//? if >=1.20.5 {
 	@Inject(method = "startConnecting", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/ConnectScreen;connect(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/multiplayer/resolver/ServerAddress;Lnet/minecraft/client/multiplayer/ServerData;Lnet/minecraft/client/multiplayer/TransferState;)V"))
 	private static void livemods$joins(Screen parent, Minecraft client, ServerAddress address, ServerData server, boolean isQuickPlay, TransferState transfer, CallbackInfo info) {
-	//?} else {
+	//?} else if >=1.20 {
 	/*@Inject(method = "startConnecting", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/ConnectScreen;connect(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/multiplayer/resolver/ServerAddress;Lnet/minecraft/client/multiplayer/ServerData;)V"))
 	private static void livemods$joins(Screen parent, Minecraft client, ServerAddress address, ServerData server, boolean isQuickPlay, CallbackInfo info) {
+	*///?} else if >=1.19.3 {
+	/*@Inject(method = "startConnecting", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/ConnectScreen;connect(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/multiplayer/resolver/ServerAddress;Lnet/minecraft/client/multiplayer/ServerData;)V"))
+	private static void livemods$joins(Screen parent, Minecraft client, ServerAddress address, ServerData server, CallbackInfo info) {
+	*///?} else {
+	/*@Inject(method = "startConnecting", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/ConnectScreen;connect(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/multiplayer/resolver/ServerAddress;)V"))
+	private static void livemods$joins(Screen parent, Minecraft client, ServerAddress address, ServerData server, CallbackInfo info) {
 	*///?}
 		ServerWatch.joins(server.ip);
 	}

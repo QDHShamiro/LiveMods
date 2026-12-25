@@ -59,7 +59,7 @@ public final class GameBridge implements Game {
 
 	@Override
 	public void open(Path file) {
-		//? if <1.20.5
+		//? if <1.21
 		//Util.getPlatform().openFile(file.toFile());
 		//? else if <26.3
 		Util.getPlatform().openPath(file);

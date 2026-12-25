@@ -29,8 +29,13 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
+//? if >=1.19.3 {
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
+//?} else {
+/*import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.level.DataPackConfig;
+*///?}
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
@@ -218,6 +223,11 @@ public final class SmokeTest implements ClientModInitializer {
 	}
 
 	private void createWorld() {
+		//? if <1.19.3 {
+		/*RegistryAccess registries = RegistryAccess.builtinCopy().freeze();
+		LevelSettings settings = new LevelSettings("smoke", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), DataPackConfig.DEFAULT);
+		client.createWorldOpenFlows().createFreshLevel("smoke-" + System.currentTimeMillis(), settings, registries, WorldPresets.createNormalWorldFromPreset(registries));
+		*///?} else {
 		//? if >=1.21.2 {
 		GameRules rules = new GameRules(WorldDataConfiguration.DEFAULT.enabledFeatures());
 		WorldOptions options = WorldOptions.testWorldWithRandomSeed();
@@ -227,10 +237,11 @@ public final class SmokeTest implements ClientModInitializer {
 		*///?}
 		LevelSettings settings = new LevelSettings("smoke", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
 		String folder = "smoke-" + System.currentTimeMillis();
-		//? if >=1.20.5
+		//? if >=1.20.3
 		client.createWorldOpenFlows().createFreshLevel(folder, settings, options, WorldPresets::createNormalWorldDimensions, client.screen);
 		//? else
 		//client.createWorldOpenFlows().createFreshLevel(folder, settings, options, WorldPresets::createNormalWorldDimensions);
+		//?}
 	}
 
 	private static void copyLate() {
@@ -242,7 +253,10 @@ public final class SmokeTest implements ClientModInitializer {
 	}
 
 	private void command(String command) {
+		//? if >=1.19.3
 		client.getConnection().sendCommand(command);
+		//? else
+		//client.player.commandUnsigned(command);
 	}
 
 	private static boolean hasCommand(String name) {
