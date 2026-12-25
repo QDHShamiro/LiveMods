@@ -6,12 +6,14 @@
     python scripts/compat.py table > docs/compat.md
 
 It can be stopped at any time and goes on where it was. All of it is in run/compat, the launcher only lends the game.
+With --part 3/20 a computer only does its share, the table reads the results of all parts from folders in run/compat.
 """
 import argparse
 import hashlib
 import http.client
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -51,6 +53,11 @@ def read(path, empty):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else empty
 
 
+def read_all(name):
+    """What all parts have found, put together."""
+    return {key: value for path in sorted(HERE.rglob(name)) for key, value in read(path, {}).items()}
+
+
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
@@ -58,12 +65,13 @@ def write(path, value):
     part.replace(path)
 
 
-def fetch(minecraft, count):
+def fetch(minecraft, count, part):
     """Fills the index: project id -> title, mod id, version, jar and the projects it needs."""
+    share, parts = map(int, part.split("/"))
     index = read(INDEX, {})
     facets = [["project_type:mod"], ["categories:fabric"], [f"versions:{minecraft}"], ["client_side:required", "client_side:optional"]]
     wanted = [hit["project_id"] for offset in range(0, count, 100)
-              for hit in ask("search", facets=facets, index="downloads", limit=min(100, count - offset), offset=offset)["hits"]]
+              for hit in ask("search", facets=facets, index="downloads", limit=min(100, count - offset), offset=offset)["hits"]][share - 1::parts]
     todo = [(project, True) for project in wanted]
     # it may have been stopped between a mod and what that needs
     todo += [(need, False) for entry in index.values() for need in entry["needs"]]
@@ -149,6 +157,9 @@ def run(options):
                 found = {project: report[index[project]["jar"]] for project in batch if index[project]["jar"] in report}
             done.update(found)
             rest = [project for project in batch if project not in found]
+            if rest and (HERE / kind / "output.log").exists():
+                (HERE / "logs").mkdir(exist_ok=True)
+                shutil.copy2(HERE / kind / "output.log", HERE / "logs" / f"{kind}-{index[rest[0]]['slug']}-{len(batch)}.log")
             if len(batch) == 1 and rest:
                 done[rest[0]] = {"crash": why}
             elif rest:
@@ -182,8 +193,8 @@ def adding(found):
 
 
 def table(options):
-    index = read(INDEX, {})
-    results = {kind: read(HERE / f"{kind}.json", {}) for kind in ("toggle", "join")}
+    index = read_all("index.json")
+    results = {kind: read_all(f"{kind}.json") for kind in ("toggle", "join")}
     rows = []
     for project, entry in sorted(index.items(), key=lambda item: item[1]["title"].lower()):
         toggled, joined = results["toggle"].get(project), results["join"].get(project)
@@ -202,6 +213,7 @@ def main():
     parser.add_argument("action", choices=("fetch", "run", "table"))
     parser.add_argument("--version", default="1.21.11-0.19.5", help="folder in the launcher's versions")
     parser.add_argument("--count", type=int, default=100)
+    parser.add_argument("--part", default="1/1", help="like 3/20")
     parser.add_argument("--batch", type=int, default=12)
     parser.add_argument("--times", type=int, default=5)
     parser.add_argument("--timeout", type=int, default=600)
@@ -210,7 +222,7 @@ def main():
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     if options.action == "fetch":
-        fetch(options.version.split("-")[0], options.count)
+        fetch(options.version.split("-")[0], options.count, options.part)
     elif options.action == "run":
         run(options)
     else:
