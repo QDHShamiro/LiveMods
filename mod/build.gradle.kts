@@ -24,6 +24,7 @@ val versionMixins = buildList {
         add("HudElementRegistryMixin")
         add("HudRootLayerMixin")
     } else if (isTestable) {
+        add("HudAccess")
         add("HudLayersMixin")
     }
 }

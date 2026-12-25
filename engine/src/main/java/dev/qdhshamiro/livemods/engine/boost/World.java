@@ -118,6 +118,13 @@ final class World {
 		return null;
 	}
 
+	/** @return where {@code super.name()} finds the code of a method that looks for added versions first, or null if there is no such thing */
+	Shape findForwarding(Members members, String owner, String name, String desc) {
+		Members.Found found = members.find(owner, name, desc);
+		Shape shape = found == null ? null : shapes.get(found.owner().name);
+		return shape != null && shape.forwards.containsKey(name + desc) ? shape : null;
+	}
+
 	/** @return the added interface that gives this class a method it does not declare anywhere, or null */
 	String duckWith(Members members, String owner, String name, String desc) {
 		if (ducks.isEmpty() || owner.startsWith("[")) return null;

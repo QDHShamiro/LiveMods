@@ -19,6 +19,9 @@ import org.objectweb.asm.tree.ClassNode;
  * members it has. So everything new lives next to it: methods in a hidden class with the same rights, fields in {@link Slots}.
  */
 final class Shape {
+	/** In front of the name of a method whose code had to move. */
+	private static final String OWN = "livemods$own$";
+
 	/** A method that was added. {@code desc} is what the mod sees, {@code movedDesc} takes the object first. */
 	record Added(String name, String desc, String movedDesc, int access) {
 		boolean isStatic() {
@@ -49,6 +52,10 @@ final class Shape {
 	final List<Rebuild.Step> prepared = new ArrayList<>();
 	/** A method that something else than Mixin has changed, empty if there is none, null if nobody has checked yet. */
 	String difference;
+	/** For added methods that replace one of a parent: by name and desc, the internal name of the class that has it. */
+	final Map<String, String> overrides = new HashMap<>();
+	/** Methods of this class that a child got its own version of, by name and desc. The value is where their code is now. */
+	final Map<String, Added> forwards = new HashMap<>();
 	/** The hidden class with the added methods. */
 	Lookup code;
 
@@ -71,6 +78,8 @@ final class Shape {
 		next.late.addAll(late);
 		next.prepared.addAll(prepared);
 		next.difference = difference;
+		next.forwards.putAll(forwards);
+		forwards.values().forEach(own -> next.methods.put(own.name + own.desc, own));
 		return next;
 	}
 
@@ -87,6 +96,17 @@ final class Shape {
 	void add(String name, String desc, int access) {
 		boolean isStatic = (access & Opcodes.ACC_STATIC) != 0;
 		methods.put(name + desc, new Added(name, desc, isStatic ? desc : "(L" + loaded.name + ';' + desc.substring(1), access));
+	}
+
+	/**
+	 * Java would never call what a mod gave to a child of this class. So the method has to look for it first, and its own
+	 * code moves next to the class, where {@code super} still finds it.
+	 */
+	void forward(String name, String desc) {
+		String key = name + desc;
+		if (forwards.containsKey(key)) return;
+		add(OWN + name, desc, Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC);
+		forwards.put(key, added(OWN + name, desc));
 	}
 
 	/** @return the fields one mod added, null if none of them has this one */

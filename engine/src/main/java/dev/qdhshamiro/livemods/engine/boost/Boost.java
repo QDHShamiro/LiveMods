@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,6 +20,7 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import java.util.stream.Stream;
 
 import com.sun.jna.NativeLibrary;
 import com.sun.jna.Platform;
@@ -102,6 +104,11 @@ public final class Boost {
 			if (type.getClassLoader() == Boost.class.getClassLoader() && names.contains(type.getName().replace('.', '/'))) loaded.put(type.getName().replace('.', '/'), type);
 		}
 		return loaded;
+	}
+
+	/** @return all loaded classes that build on this one */
+	static synchronized List<Class<?>> childrenOf(Class<?> parent) {
+		return Stream.<Class<?>>of(instrumentation.getAllLoadedClasses()).filter(type -> type != parent && parent.isAssignableFrom(type)).toList();
 	}
 
 	/** The code these classes run with right now, all mixins included. */

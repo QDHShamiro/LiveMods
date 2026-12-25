@@ -70,6 +70,11 @@ public final class GateExtension implements IExtension {
 		exempt = exemptMods;
 	}
 
+	/** Lets a hook run although its mod is off. */
+	public static void open(MethodNode hook) {
+		GateWriter.unguard(hook);
+	}
+
 	@SuppressWarnings("unchecked")
 	private Collection<IMixinInfo> mixinsOf(ITargetClassContext context) {
 		try {

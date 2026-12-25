@@ -122,6 +122,11 @@ public final class LateMods {
 			hooks = HookRegistry.all();
 			try {
 				merge(configs);
+				if (needsParents()) {
+					reset(hooks);
+					all.clear();
+					return false;
+				}
 				write();
 			} catch (Throwable e) {
 				throw undo(hooks, e);
@@ -136,13 +141,44 @@ public final class LateMods {
 	}
 
 	private NotLiveException undo(Map<String, List<Hook>> hooks, Throwable problem) {
+		reset(hooks);
+		return problem instanceof NotLiveException reason ? reason : new NotLiveException("Java does not take its code while the game runs", problem);
+	}
+
+	private void reset(Map<String, List<Hook>> hooks) {
 		before.use();
 		synchronized (mixins.lock()) {
 			HookRegistry.reset(hooks, all.stream().map(each -> each.shape.type.getName()).collect(Collectors.toSet()));
 			mixins.remove(mixinFiles);
 			mixins.passed().stream().filter(targets::contains).forEach(LEFT_OVER::add);
 		}
-		return problem instanceof NotLiveException reason ? reason : new NotLiveException("Java does not take its code while the game runs", problem);
+	}
+
+	/**
+	 * A class that gets its own version of an inherited method needs help from the parent that has it.
+	 *
+	 * @return whether the code of such a parent is still unknown. Then everything has to start again with it
+	 */
+	private boolean needsParents() throws NotLiveException {
+		Map<String, Reshaper> known = new HashMap<>();
+		for (Reshaper each : all) known.put(each.shape.loaded.name, each);
+		boolean isNew = false;
+		for (Reshaper each : all) {
+			for (var override : each.shape.overrides.entrySet()) {
+				String parent = override.getValue();
+				if (known.containsKey(parent)) {
+					int split = override.getKey().indexOf('(');
+					known.get(parent).shape.forward(override.getKey().substring(0, split), override.getKey().substring(split));
+				} else if (targets.add(parent)) {
+					isNew = true;
+				} else if (!isNew) {
+					throw new NotLiveException("It changes what " + CodeChanger.shortName(each.shape.loaded.name) + " gets from " + CodeChanger.shortName(parent) + ", which Java only allows at the start");
+				}
+			}
+		}
+		if (isNew) return true;
+		for (Reshaper each : all) each.checkOverrides(known.keySet());
+		return false;
 	}
 
 	/** Puts the new mixins into the classes that were loaded too early. */
