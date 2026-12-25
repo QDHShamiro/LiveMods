@@ -62,7 +62,10 @@ public final class LateObjects {
 			// adds a renderer next to those of the game
 			"fi.dy.masa.malilib.mixin.render.MixinGameRenderer.malilib_injectSpecialGuiRenderer",
 			// waits for the end of the loading screen, which is long over
-			"dev.isxander.zoomify.mixins.hooks.MinecraftClientMixin.onReloadResources"));
+			"dev.isxander.zoomify.mixins.hooks.MinecraftClientMixin.onReloadResources",
+			// look up a folder in what the launcher has said
+			"com.minelittlepony.common.mixin.MixinMinecraftClient.onInit",
+			"com.illusivesoulworks.spectrelib.mixin.SpectreLibMixinMinecraft.spectrelib$init"));
 
 	/** Hooks that have nothing to do any more. */
 	static final Set<String> OVER = new HashSet<>(List.of(

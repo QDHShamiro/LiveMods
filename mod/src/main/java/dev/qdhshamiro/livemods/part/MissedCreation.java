@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.main.GameConfig;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -38,12 +39,20 @@ public final class MissedCreation extends LatePart {
 		}
 	};
 
+	private static GameConfig config;
+
+	/** What the launcher has said about the player, the window and the folders. */
+	public static void startedWith(GameConfig start) {
+		config = start;
+	}
+
 	/** Has to run before the first mod joins. Without a game, like in a test, nothing is there to be finished. */
 	public static void prepare() {
 		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, Window.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
 				SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
 		LateObjects.value(MultiBufferSource.BufferSource.class, () -> Minecraft.getInstance().renderBuffers().bufferSource());
 		LateObjects.value(ReloadInstance.class, () -> LOADED);
+		LateObjects.value(GameConfig.class, () -> config);
 	}
 
 	private static Stream<?> holders() {
