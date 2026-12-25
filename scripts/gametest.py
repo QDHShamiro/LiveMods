@@ -117,7 +117,14 @@ def main():
     natives.mkdir(exist_ok=True)
     report = game / "report.json"
     report.unlink(missing_ok=True)
-    (game / "options.txt").write_text("onboardAccessibility:false\nskipMultiplayerWarning:true\nrenderDistance:6\nsoundCategory_master:0.0\n")
+    options = "onboardAccessibility:false\nskipMultiplayerWarning:true\nsoundCategory_master:0.0\n"
+    if os.name == "nt":
+        options += "renderDistance:6\n"
+    else:
+        # GitHub's computers have no graphics card. Below 20 pictures a second the server is always late, and then it loads no chunks.
+        options += ("renderDistance:3\nmenuBackgroundBlurriness:0\npanoramaScrollSpeed:0.0\nenableVsync:false\nmaxFps:260\nmipmapLevels:0\n"
+                    'ao:false\nentityShadows:false\nparticles:2\nrenderClouds:"false"\n')
+    (game / "options.txt").write_text(options)
 
     folder = META / "versions" / args.version
     version = json.loads((folder / f"{args.version}.json").read_text(encoding="utf-8"))
