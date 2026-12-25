@@ -108,6 +108,7 @@ tasks.test {
     val groups = (mods + sourceSets.main.get()).joinToString(File.pathSeparator.repeat(2)) { paths(it) }
     val gamePath = paths(game, sourceSets.test.get())
     val gameDir = layout.buildDirectory.dir("minigame").get().asFile.path
+    doFirst { File(gameDir, "mods").mkdirs() } // the loader breaks if two tests create it at the same time
     systemProperty("fabric.classPathGroups", groups)
     systemProperty("fabric.skipMcProvider", "true")
     systemProperty("mini.gamePath", gamePath)

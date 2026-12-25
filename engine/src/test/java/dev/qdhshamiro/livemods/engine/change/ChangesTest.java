@@ -248,6 +248,17 @@ class ChangesTest {
 		assertTrue(Gates.isOn(NEW));
 		assertEquals(Map.of(), changes.movesAtExit());
 
+		Path fresh = Files.createDirectories(game.resolve("livemods/downloads")).resolve("new-2.jar");
+		Files.copy(added, fresh);
+		changes.update(NEW, List.of(fresh)).orElseThrow();
+		Map<Path, Path> update = Map.of(added, removed("new.jar"), fresh, added.resolveSibling("new-2.jar"));
+		assertEquals(update, changes.movesAtExit());
+		changes.turn(NEW, false);
+		changes.turn(NEW, true);
+		assertEquals(update, changes.movesAtExit(), "never two versions of it");
+		for (int i = 0; i < 3; i++) changes.undo();
+		assertEquals(Map.of(), changes.movesAtExit());
+
 		changes.undo();
 		assertEquals(Map.of(added, removed("new.jar")), changes.movesAtExit());
 		end();
