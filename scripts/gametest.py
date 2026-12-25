@@ -44,6 +44,7 @@ def main():
     parser.add_argument("--mods", type=Path, default=META.parent / "profiles" / "1.21.11" / "mods", help="where --with looks")
     parser.add_argument("--with", dest="jars", nargs="*", default=[], help="jars to copy from there, * works")
     parser.add_argument("--toggle", nargs="*", default=[], help="ids of the mods to turn off and on")
+    parser.add_argument("--shader", type=Path, help="shader pack to start with, needs Iris in --with")
     parser.add_argument("--times", type=int, default=20)
     parser.add_argument("--dir", type=Path, default=ROOT / "run" / "gametest")
     parser.add_argument("--ram", default="3g")
@@ -78,6 +79,13 @@ def main():
         shutil.copy2(jar, mods)
     for jar in others:
         shutil.copy2(jar, late if args.join else mods)
+    # what the test before has set does not count
+    (game / "config" / "iris.properties").unlink(missing_ok=True)
+    if args.shader:
+        for folder in ("config", "shaderpacks"):
+            (game / folder).mkdir(exist_ok=True)
+        shutil.copy2(args.shader, game / "shaderpacks")
+        (game / "config" / "iris.properties").write_text(f"shaderPack={args.shader.name}\nenableShaders=true\n")
     natives = game / "natives"
     natives.mkdir(exist_ok=True)
     report = game / "report.json"
@@ -104,6 +112,8 @@ def main():
         "--gameDir", str(game), "--assetsDir", str(META / "assets"), "--assetIndex", version["assetIndex"]["id"],
         "--width", "854", "--height", "480",
     ]
+    if args.shader:
+        command[1:1] = ["-Dlivemods.test.shader=true"]
     if args.audit:
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.audit={report}"]
     if args.restart:

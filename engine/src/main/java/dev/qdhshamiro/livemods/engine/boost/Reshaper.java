@@ -243,7 +243,7 @@ final class Reshaper {
 	private void check(IMixinInfo mixin) throws NotLiveException {
 		ClassNode node = mixin.getClassNode(ClassReader.SKIP_DEBUG);
 		for (MethodNode method : node.methods) {
-			if (mentionsStart(method.visibleAnnotations) || mentionsStart(method.invisibleAnnotations)) {
+			if (mentions(method, "<clinit>") || LateMods.isThereForGood(shape.type) && mentions(method, "<init>")) {
 				throw new NotLiveException("It changes how " + name() + " starts, and that has already happened");
 			}
 		}
@@ -253,10 +253,14 @@ final class Reshaper {
 		}
 	}
 
-	private static boolean mentionsStart(Object value) {
-		if (value instanceof String text) return text.startsWith("<clinit>");
-		if (value instanceof AnnotationNode annotation) return mentionsStart(annotation.values);
-		return value instanceof List<?> list && list.stream().anyMatch(Reshaper::mentionsStart);
+	private static boolean mentions(MethodNode hook, String method) {
+		return mentions(hook.visibleAnnotations, method) || mentions(hook.invisibleAnnotations, method);
+	}
+
+	private static boolean mentions(Object value, String method) {
+		if (value instanceof String text) return text.startsWith(method);
+		if (value instanceof AnnotationNode annotation) return mentions(annotation.values, method);
+		return value instanceof List<?> list && list.stream().anyMatch(each -> mentions(each, method));
 	}
 
 	private static boolean uses(String type, String owner) throws NotLiveException {
