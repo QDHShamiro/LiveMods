@@ -94,7 +94,7 @@ final class ModsTab implements Tab {
 	private static int rank(Mod mod) {
 		return switch (mod.state()) {
 			case NEW, LATER, BROKEN -> 0;
-			case LIVE, RESTART, OFF, PARTLY, UPDATING -> 1;
+			case LIVE, RESTART, STUCK, GOING, COMING, OFF, PARTLY, UPDATING -> 1;
 			case STORED -> 2;
 			case ALWAYS -> 3;
 			case REMOVED -> 4;
@@ -149,7 +149,7 @@ final class ModsTab implements Tab {
 	static int color(State state) {
 		return switch (state) {
 			case LIVE -> Look.GREEN;
-			case RESTART, PARTLY, LATER, UPDATING -> Look.AMBER;
+			case RESTART, STUCK, GOING, COMING, PARTLY, LATER, UPDATING -> Look.AMBER;
 			case NEW -> Look.BLUE;
 			case BROKEN -> Look.RED;
 			case OFF, ALWAYS, STORED, REMOVED -> Look.FAINT;

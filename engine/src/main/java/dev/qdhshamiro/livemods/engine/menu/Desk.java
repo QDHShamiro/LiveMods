@@ -53,7 +53,11 @@ public final class Desk {
 		/** Everything it does can go on and off right now. */
 		LIVE("Live"),
 		/** Parts of it have no switch. */
-		RESTART("Restart"), OFF("Off"), PARTLY("Partly off"), ALWAYS("Always on"), UPDATING("New version after restart"), REMOVED("Removed"),
+		RESTART("Restart"),
+		/** The game would crash if it changed now. */
+		STUCK("Restart"),
+		/** Changes with the next start. */
+		GOING("Off after restart"), COMING("On after restart"), OFF("Off"), PARTLY("Partly off"), ALWAYS("Always on"), UPDATING("New version after restart"), REMOVED("Removed"),
 		/** Its jar is there, but nobody has tried to let it join. */
 		NEW("New"), LATER("After restart"), STORED("Not loaded"), BROKEN("Damaged");
 
@@ -259,15 +263,18 @@ public final class Desk {
 			return new Mod(item, state, state == State.LATER, 0, List.of(), null);
 		}
 		int open = HookRegistry.open(id).size();
-		boolean on = Gates.isOn(id);
-		List<String> running = on ? List.of() : threads.getOrDefault(id, List.of());
+		boolean runs = Gates.isOn(id);
+		boolean on = changes.isWanted(id);
+		List<String> running = runs ? List.of() : threads.getOrDefault(id, List.of());
 		State state;
 		if (changes.isUpdating(id)) state = State.UPDATING;
 		else if (leaves) state = State.REMOVED;
-		else if (!SwitchBoard.hasSwitch(id)) state = State.ALWAYS;
+		else if (!SwitchBoard.hasSwitch(id) || changes.isFixed(id)) state = State.ALWAYS;
+		else if (on != runs) state = on ? State.COMING : State.GOING;
+		else if (changes.isStuck(id)) state = State.STUCK;
 		else if (on) state = open == 0 ? State.LIVE : State.RESTART;
 		else state = open == 0 && running.isEmpty() ? State.OFF : State.PARTLY;
-		return new Mod(item, state, on, open, running, state == State.UPDATING ? null : updates.get(id));
+		return new Mod(item, state, state == State.REMOVED ? runs : on, open, running, state == State.UPDATING ? null : updates.get(id));
 	}
 
 	/** The menu is a part of the frame, and in the middle of one a mod may have started something that only it can end. */
@@ -284,8 +291,8 @@ public final class Desk {
 			case REMOVED, BROKEN, ALWAYS -> { }
 			default -> next(() -> changes.turn(mod.item().id(), !mod.on()).ifPresent(outcome -> {
 				done(outcome);
-				if (!mod.on() || mod.open() == 0) return;
-				say(mod.name() + " is off. Parts of it stay until a restart.", Tone.WARNING, "Restart now", game::restart);
+				if (!outcome.missing().isEmpty()) say(mod.name() + (mod.on() ? " goes off" : " comes back") + " with a restart", Tone.WARNING, "Restart now", game::restart);
+				else if (mod.on() && mod.open() > 0) say(mod.name() + " is off. Parts of it stay until a restart.", Tone.WARNING, "Restart now", game::restart);
 			}));
 		}
 	}
@@ -293,7 +300,7 @@ public final class Desk {
 	/** Mods that would go off with this one, without itself. */
 	List<String> with(Mod mod) {
 		if (mod.item().place() != Place.LOADED || !mod.on()) return List.of();
-		return SwitchBoard.preview(mod.item().id(), false).stream().filter(id -> !id.equals(mod.item().id())).map(Desk::nameOf).sorted().toList();
+		return changes.offWith(mod.item().id()).stream().filter(id -> !id.equals(mod.item().id())).map(Desk::nameOf).sorted().toList();
 	}
 
 	boolean canRemove(Mod mod) {
@@ -441,7 +448,11 @@ public final class Desk {
 
 	/** Whether something is only finished after a restart. */
 	boolean needsRestart() {
-		return mods.stream().anyMatch(mod -> mod.state() == State.LATER || mod.state() == State.UPDATING || mod.state() == State.PARTLY);
+		return mods.stream().anyMatch(mod -> switch (mod.state()) {
+			case LATER, UPDATING, PARTLY, GOING, COMING -> true;
+			case REMOVED -> mod.on();
+			default -> false;
+		});
 	}
 
 	private void done(Outcome outcome) {

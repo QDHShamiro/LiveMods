@@ -177,6 +177,8 @@ def cell(text):
 def turning(found):
     if "crash" in found:
         return "not tested: " + cell(found["crash"])
+    if found.get("stuck"):
+        return "restart, the game would crash without it"
     if found["problems"]:
         return "restart" if found["problems"] == ["no switch"] else "problem: " + cell(found["problems"][0])
     if found["open"]:

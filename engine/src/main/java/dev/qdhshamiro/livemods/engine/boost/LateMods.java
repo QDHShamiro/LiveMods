@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.spongepowered.asm.mixin.FabricUtil;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
@@ -127,6 +128,7 @@ public final class LateMods {
 					all.clear();
 					return false;
 				}
+				checkStuck(configs);
 				write();
 			} catch (Throwable e) {
 				throw undo(hooks, e);
@@ -193,6 +195,13 @@ public final class LateMods {
 			Reshaper reshaper = new Reshaper(shape, members, mixins.mixinsFor(configs, name.replace('/', '.')), files::has);
 			all.add(reshaper);
 			reshaper.merge(mixins);
+		}
+	}
+
+	/** What such a mod takes away is still in use by objects that are there already. */
+	private void checkStuck(List<IMixinConfig> configs) throws NotLiveException {
+		for (IMixinConfig config : configs) {
+			if (HookRegistry.isStuck(FabricUtil.getModId(config))) throw new NotLiveException("It takes something away from the game, which only works from the start");
 		}
 	}
 

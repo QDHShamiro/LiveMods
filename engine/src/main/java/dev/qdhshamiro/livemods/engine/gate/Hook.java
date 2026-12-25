@@ -18,6 +18,8 @@ public record Hook(int id, String modId, String mixin, String target, String met
 		/** Keeps running on purpose: it only prepares fields the mod added, so that switching on later is safe. */
 		KEPT,
 		/** Cannot be switched off this way. */
-		OPEN
+		OPEN,
+		/** Took something away from the game. From now on its mod can only change with a restart, or the game crashes. */
+		STUCK
 	}
 }

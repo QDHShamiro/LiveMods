@@ -36,9 +36,10 @@ public final class ToggleTest implements FabricClientGameTest {
 	 * @param runsOn  calls into the mod while it was on, 0 means the test saw nothing of it
 	 * @param runsOff calls into the mod while it was off, has to be 0
 	 * @param open    hooks without a switch
+	 * @param stuck   whether only a restart can turn it off, because the game would crash
 	 * @param callbacks how many of its callbacks libraries like MaLiLib had while it was on
 	 */
-	private record Result(String mod, Set<String> moved, int hooks, List<String> open, long runsOn, long runsOff, int callbacks,
+	private record Result(String mod, Set<String> moved, int hooks, List<String> open, boolean stuck, long runsOn, long runsOff, int callbacks,
 			double firstMs, double maxMs, List<String> problems) {
 	}
 
@@ -85,12 +86,13 @@ public final class ToggleTest implements FabricClientGameTest {
 		Set<String> moved = context.computeOnClient(client -> SwitchBoard.preview(mod, false));
 		List<String> problems = new ArrayList<>();
 		if (moved.isEmpty()) problems.add("no switch");
+		boolean stuck = context.computeOnClient(client -> LiveMods.changes().isStuck(mod));
 		long runsOn = 0;
 		long runsOff = 0;
 		int callbacks = callbacks(context, mod);
 		double first = 0;
 		double max = 0;
-		for (int i = 0; i < TIMES && !moved.isEmpty(); i++) {
+		for (int i = 0; i < TIMES && !moved.isEmpty() && !stuck; i++) {
 			long before = HookRegistry.runs(mod);
 			context.waitTicks(2);
 			runsOn += HookRegistry.runs(mod) - before;
@@ -116,7 +118,7 @@ public final class ToggleTest implements FabricClientGameTest {
 		// how long a shader loads is up to Iris
 		if (max >= LIMIT_MS && !moved.contains("iris")) problems.add("slower than " + LIMIT_MS + " ms");
 		return new Result(mod, moved, HookRegistry.of(mod).size(), HookRegistry.open(mod).stream().map(Object::toString).toList(),
-				runsOn, runsOff, callbacks, first, max, problems.stream().distinct().toList());
+				stuck, runsOn, runsOff, callbacks, first, max, problems.stream().distinct().toList());
 	}
 
 	/** The ground can take a moment. */
@@ -139,6 +141,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	private static double change(ClientGameTestContext context, String mod, boolean on, List<String> problems) {
 		Outcome result = context.computeOnClient(client -> LiveMods.changes().turn(mod, on).orElseThrow());
 		problems.addAll(result.problems());
+		if (!result.missing().isEmpty()) problems.add("needs a restart: " + result.missing());
 		return result.nanos() / 1e6;
 	}
 
