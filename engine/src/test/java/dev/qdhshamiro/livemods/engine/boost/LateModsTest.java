@@ -34,6 +34,7 @@ import mini.game.Cellar;
 import mini.game.Game;
 import mini.game.Hut;
 import mini.game.Item;
+import mini.game.Menu;
 import mini.game.Named;
 import mini.game.Porch;
 import mini.game.Room;
@@ -78,6 +79,9 @@ class LateModsTest {
 		assertEquals("no x", oldPorch.redirected("x"));
 		assertEquals("a porch", oldPorch.title());
 		assertEquals(1, new Hut().empty());
+		assertEquals(List.of("soup"), Menu.dishes());
+		LateStart.TABLES.add("mini/game/Menu");
+		LateStart.OVER.add("mod.c.mixin.menu.OverMixin");
 		untouched(old);
 		for (List<Path> paths : List.of(C, D)) paths.forEach(path -> FabricLauncherBase.getLauncher().addToClassPath(path));
 		assertThrows(NotLiveException.class, () -> join("mod-c.mixins.json", "mod-c", C), "without Boost");
@@ -98,7 +102,7 @@ class LateModsTest {
 
 	@Order(1)
 	@ParameterizedTest
-	@ValueSource(strings = {"Start", "Once", "Inherited", "Between", "KnownInterface", "JavaInterface", "Missing", "Inner"})
+	@ValueSource(strings = {"Start", "StartFirst", "StartFinal", "Once", "Inherited", "Between", "KnownInterface", "JavaInterface", "Missing", "Inner"})
 	void saysNoAndChangesNothing(String name) {
 		Map<String, List<Hook>> hooks = HookRegistry.all();
 		NotLiveException problem = assertThrows(NotLiveException.class, () -> join("no-" + name + ".mixins.json", "mod-c", C));
@@ -381,5 +385,23 @@ class LateModsTest {
 		} finally {
 			Gates.set("heir-c", true);
 		}
+	}
+
+	/** The game itself does not start its class again, so what a mod does there has to happen on its own. */
+	@Order(9)
+	@Test
+	void addsToAListAlthoughItsClassHasStarted() throws Exception {
+		Gates.set("menu-c", false); // like all mods until they have started
+		join("menu-c.mixins.json", "menu-c", C);
+		assertEquals(List.of("soup", "cake"), Menu.dishes());
+		assertEquals(11, Menu.limit());
+		Gates.set("menu-c", true);
+		assertEquals(1100, Menu.limit());
+		assertEquals("room", Room.kind());
+
+		join("menu-d.mixins.json", "menu-d", D);
+		assertEquals(List.of("soup", "cake", "tea"), Menu.dishes());
+		assertEquals(1100, Menu.limit());
+		assertEquals("soup", Menu.first());
 	}
 }

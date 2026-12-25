@@ -248,6 +248,7 @@ final class LateMixins implements IExtension {
 		return mixinsFor(configs, target);
 	}
 
+	/** Leaves out what would only have mattered at the start of the class. */
 	SortedSet<IMixinInfo> mixinsFor(Collection<?> from, String target) throws NotLiveException {
 		SortedSet<IMixinInfo> mixins = new TreeSet<>();
 		try {
@@ -259,6 +260,7 @@ final class LateMixins implements IExtension {
 		} catch (ReflectiveOperationException e) {
 			throw new NotLiveException("Mixin does not tell its mixins", e);
 		}
+		mixins.removeIf(mixin -> LateStart.isOver(mixin.getClassName()));
 		return mixins;
 	}
 

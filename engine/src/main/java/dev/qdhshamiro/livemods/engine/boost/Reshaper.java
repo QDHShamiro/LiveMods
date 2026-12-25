@@ -38,6 +38,7 @@ import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.transformers.MixinClassWriter;
 import org.spongepowered.asm.util.asm.MarkerNode;
 
+import dev.qdhshamiro.livemods.engine.gate.GateExtension;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
@@ -61,6 +62,8 @@ final class Reshaper {
 	private final Members members;
 	private final SortedSet<IMixinInfo> mixins;
 	private final Predicate<String> isNew;
+	/** Whether a mod adds something at the end of the start of the class, see {@link LateStart}. */
+	private boolean startsLate;
 	/** What prepares the added static fields, null if there is nothing to do. */
 	private MethodNode start;
 	/** What prepares the added fields of an object, null if there is nothing to do. */
@@ -147,6 +150,7 @@ final class Reshaper {
 		boolean isInterface = (node.access & Opcodes.ACC_INTERFACE) != 0;
 		MethodNode probe = probe(node);
 		if (!isInterface) node.methods.add(probe);
+		if (startsLate) node.methods.add(emptyStart());
 		NotLiveException problem = null;
 		try {
 			mixin.apply(node, mixins);
@@ -214,6 +218,13 @@ final class Reshaper {
 		return probe;
 	}
 
+	/** What the game does at the start of the class is over. Here is only room for what the new mods add. */
+	private static MethodNode emptyStart() {
+		MethodNode start = new MethodNode(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+		start.instructions.add(new InsnNode(Opcodes.RETURN));
+		return start;
+	}
+
 	private static List<AbstractInsnNode> preparation(MethodNode probe) {
 		AbstractInsnNode tail = tail(probe);
 		List<AbstractInsnNode> code = new ArrayList<>();
@@ -254,7 +265,9 @@ final class Reshaper {
 	private void check(IMixinInfo mixin) throws NotLiveException {
 		ClassNode node = mixin.getClassNode(ClassReader.SKIP_DEBUG);
 		for (MethodNode method : node.methods) {
-			if (mentions(method, "<clinit>") || LateMods.isThereForGood(shape.type) && mentions(method, "<init>")) {
+			if (LateStart.canRun(shape.loaded.name, method)) {
+				startsLate = true;
+			} else if (mentions(method, "<clinit>") || LateMods.isThereForGood(shape.type) && mentions(method, "<init>")) {
 				throw new NotLiveException("It changes how " + name() + " starts, and that has already happened");
 			}
 		}
@@ -375,6 +388,7 @@ final class Reshaper {
 				method.visibleAnnotations = method.invisibleAnnotations = null;
 				method.visibleParameterAnnotations = method.invisibleParameterAnnotations = null;
 				method.visibleAnnotableParameterCount = method.invisibleAnnotableParameterCount = 0;
+				if (startsLate && isCalledAtStart(method.name)) GateExtension.open(method);
 				hidden.methods.add(method);
 			}
 		}
@@ -392,6 +406,14 @@ final class Reshaper {
 		} catch (RuntimeException | LinkageError e) {
 			throw new NotLiveException("Its code for " + name() + " needs a restart", e);
 		}
+	}
+
+	/** The mods are still off then, but this is the only time that it runs. */
+	private boolean isCalledAtStart(String method) {
+		for (AbstractInsnNode insn : start.instructions) {
+			if (insn instanceof MethodInsnNode call && call.owner.equals(shape.loaded.name) && call.name.equals(method)) return true;
+		}
+		return false;
 	}
 
 	/** The code goes next to the class. What stays only decides which code to run. */
