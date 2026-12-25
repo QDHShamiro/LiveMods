@@ -53,6 +53,18 @@ public final class SwitchBoard {
 		return on ? mods.onWith(modId, Gates::isOn) : mods.offWith(modId, Gates::isOn);
 	}
 
+	/** The mods that the next start cannot load without the jar of this one, itself included. Empty if it does not run. */
+	public static synchronized Set<String> goneWith(String modId) {
+		ModGraph mods = graph();
+		return mods.get(modId) == null ? Set.of() : mods.goneWith(modId);
+	}
+
+	/** Whether the player can turn this mod off and on. */
+	public static synchronized boolean hasSwitch(String modId) {
+		ModNode mod = graph().get(modId);
+		return mod != null && !mod.alwaysOn();
+	}
+
 	public static synchronized SwitchResult set(String modId, boolean on) {
 		Set<String> mods = preview(modId, on);
 		List<String> problems = new ArrayList<>();

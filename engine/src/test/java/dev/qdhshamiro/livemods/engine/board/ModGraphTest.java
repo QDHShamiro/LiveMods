@@ -55,6 +55,14 @@ class ModGraphTest {
 	}
 
 	@Test
+	void theLoaderMissesMoreThanTheSwitches() {
+		assertEquals(Set.of("litematica", "litematica-printer", "own-part", "part-of-part", "used-lib", "alone"), mods.goneWith("litematica"));
+		off.addAll(off("malilib"));
+		assertEquals(Set.of("malilib", "minihud", "litematica", "litematica-printer", "own-part", "part-of-part", "used-lib", "alone"), mods.goneWith("malilib"));
+		assertEquals(Set.of("minihud"), mods.goneWith("minihud"));
+	}
+
+	@Test
 	void fabricApiNeverMoves() {
 		assertEquals(Set.of(), off("fabric-api"));
 	}

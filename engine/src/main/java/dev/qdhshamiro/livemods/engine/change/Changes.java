@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,12 +20,16 @@ import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
 import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.change.Change.Kind;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.engine.load.Joined;
 import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import dev.qdhshamiro.livemods.engine.load.NewMods;
 
 /** Everything a player can do with a mod. It works at once, is still there after the next start, and can be taken back. */
 public final class Changes {
+	/** The loader does not look at files with this ending, and the Modrinth App uses it for the same purpose. */
+	public static final String STORED = ".disabled";
 	private static final String REMOVED = "livemods/removed/";
 
 	/**
@@ -49,7 +55,40 @@ public final class Changes {
 		SwitchResult result = SwitchBoard.set(mod, on);
 		if (result.moved().isEmpty()) return Optional.empty();
 		List<String> moved = List.copyOf(result.moved());
-		return Optional.of(keep(new Change(on ? Kind.ON : Kind.OFF, mod, on ? moved : List.of(), on ? List.of() : moved, on ? staying(moved) : List.of()), result));
+		return Optional.of(keep(new Change(on ? Kind.ON : Kind.OFF, mod, on ? moved : List.of(), on ? List.of() : moved, on ? staying(moved) : leaving(moved)), result));
+	}
+
+	/**
+	 * Turns many mods at once, as one step to take back. Mods in neither list stay as they are.
+	 *
+	 * @param on they win if one of them needs a mod that shall be off
+	 */
+	public Optional<Outcome> profile(String name, Collection<String> on, Collection<String> off) {
+		Set<String> before = Set.copyOf(Gates.off());
+		List<String> problems = new ArrayList<>();
+		long nanos = move(off, false, problems) + move(on, true, problems);
+		Set<String> after = new LinkedHashSet<>(Gates.off());
+		List<String> came = before.stream().filter(mod -> !after.contains(mod)).toList();
+		List<String> went = after.stream().filter(mod -> !before.contains(mod)).toList();
+		if (came.isEmpty() && went.isEmpty()) return Optional.empty();
+		List<Move> moves = new ArrayList<>(staying(came));
+		moves.addAll(leaving(went));
+		Change change = new Change(Kind.PROFILE, name, came, went, moves);
+		save(change, problems);
+		return Optional.of(new Outcome(change, nanos, missing(came), problems));
+	}
+
+	/** Mods with code that no switch reaches are only completely off if the next start does not load them. */
+	private List<Move> leaving(List<String> mods) {
+		Set<String> gone = new LinkedHashSet<>();
+		mods.stream().filter(mod -> !HookRegistry.open(mod).isEmpty() && jarOf(mod).isPresent()).forEach(mod -> gone.addAll(SwitchBoard.goneWith(mod)));
+		return storing(gone);
+	}
+
+	private List<Move> storing(Set<String> mods) {
+		Map<Path, Path> leaving = journal.pending();
+		return mods.stream().map(this::jarOf).flatMap(Optional::stream).filter(jar -> !leaving.containsKey(jar))
+				.map(jar -> new Move(name(jar), freeName("mods/", jar.getFileName() + STORED))).toList();
 	}
 
 	private List<Move> staying(List<String> mods) {
@@ -71,28 +110,111 @@ public final class Changes {
 	/**
 	 * Lets new mods join.
 	 *
+	 * @param moved files that have moved for this and go back when it is taken back. Jars that are not among them get out of
+	 *              the way then
 	 * @return with the mods that failed at their start as missing
 	 */
-	public Outcome add(NewMods found) throws NotLiveException {
+	public Outcome add(NewMods found, List<Move> moved) throws NotLiveException {
 		Joined joined = loader.join(found);
 		List<String> on = new ArrayList<>(joined.on());
 		on.addAll(joined.woken());
-		List<Move> moves = found.jars().stream().map(jar -> new Move(freeName(jar), name(jar))).toList();
 		List<String> problems = new ArrayList<>(joined.problems());
-		Change change = new Change(Kind.ADD, found.first(), on, List.of(), moves);
+		Change change = new Change(Kind.ADD, found.first(), on, List.of(), arrived(found.jars(), moved));
 		save(change, problems);
 		return new Outcome(change, joined.nanos(), List.copyOf(joined.broken()), problems);
 	}
 
-	/** Turns the mod off. Its jar goes into a folder of LiveMods when the game ends, so nothing is lost. */
+	/** The jars are in the folder for mods and run after the next start. */
+	public Outcome addLater(String mod, List<Path> jars, List<Move> moved) {
+		List<String> problems = new ArrayList<>();
+		Change change = new Change(Kind.ADD, mod, List.of(), List.of(), arrived(jars, moved));
+		save(change, problems);
+		return new Outcome(change, 0, List.of(mod), problems);
+	}
+
+	private List<Move> arrived(List<Path> jars, List<Move> moved) {
+		List<Move> moves = new ArrayList<>(moved);
+		Set<String> known = moved.stream().map(Move::to).collect(Collectors.toSet());
+		jars.stream().filter(jar -> !known.contains(name(jar))).forEach(jar -> moves.add(new Move(freeName(REMOVED, jar.getFileName().toString()), name(jar))));
+		return List.copyOf(moves);
+	}
+
+	/** Puts a file into the folder for mods, under another name if this one is taken. Any thread. */
+	public Move bring(Path file) throws IOException {
+		String name = file.getFileName().toString();
+		return moveNow(file, freeName("mods/", name.endsWith(STORED) ? name.substring(0, name.length() - STORED.length()) : name));
+	}
+
+	/** Puts a file that the game does not use where removed mods go. Any thread. */
+	public Move putAway(Path file) throws IOException {
+		return moveNow(file, freeName(REMOVED, file.getFileName().toString()));
+	}
+
+	/** Takes back {@link #bring} and {@link #putAway}. */
+	public void takeBack(Move move) throws IOException {
+		Files.move(fileOf(move), game.resolve(move.from()));
+	}
+
+	/** Where the file is after the move. */
+	public Path fileOf(Move move) {
+		return game.resolve(move.to());
+	}
+
+	private Move moveNow(Path from, String to) throws IOException {
+		Path target = game.resolve(to);
+		Files.createDirectories(target.getParent());
+		Files.move(from, target);
+		return new Move(name(from), to);
+	}
+
+	/**
+	 * Another version takes the place of a mod with the next start.
+	 *
+	 * @param fresh its new jar and those it needs, somewhere in the folder of the game, but not among the mods
+	 * @return empty if the mod has no jar of its own or leaves already
+	 */
+	public Optional<Outcome> update(String mod, List<Path> fresh) {
+		Path jar = jarOf(mod).filter(file -> !journal.pending().containsKey(file)).orElse(null);
+		if (jar == null) return Optional.empty();
+		List<Move> moves = new ArrayList<>(List.of(new Move(name(jar), freeName(REMOVED, jar.getFileName().toString()))));
+		for (Path file : fresh) {
+			String name = file.getFileName().toString();
+			moves.add(new Move(name(file), name.equals(jar.getFileName().toString()) ? name(jar) : freeName("mods/", name)));
+		}
+		List<String> problems = new ArrayList<>();
+		Change change = new Change(Kind.UPDATE, mod, List.of(), List.of(), moves);
+		save(change, problems);
+		return Optional.of(new Outcome(change, 0, List.of(mod), problems));
+	}
+
+	/**
+	 * Turns the mod off. Its jar goes into a folder of LiveMods when the game ends, so nothing is lost. Mods that need it
+	 * are stored, because the loader would not start with them.
+	 */
 	public Optional<Outcome> remove(String mod) {
 		return jarOf(mod).flatMap(jar -> remove(mod, jar));
 	}
 
-	Optional<Outcome> remove(String mod, Path jar) {
-		if (journal.pending().containsKey(jar)) return Optional.empty();
+	/** @param jar can also be one that does not run */
+	public Optional<Outcome> remove(String mod, Path jar) {
+		Path going = journal.pending().get(jar);
+		if (going != null && isRemoved(going)) return Optional.empty();
+		Set<String> gone = new LinkedHashSet<>(SwitchBoard.goneWith(mod));
+		gone.remove(mod);
 		SwitchResult result = SwitchBoard.set(mod, false);
-		return Optional.of(keep(new Change(Kind.REMOVE, mod, List.of(), List.copyOf(result.moved()), List.of(new Move(name(jar), freeName(jar)))), result));
+		List<Move> moves = new ArrayList<>(storing(gone));
+		moves.add(new Move(name(going == null ? jar : going), freeName(REMOVED, jar.getFileName().toString())));
+		return Optional.of(keep(new Change(Kind.REMOVE, mod, List.of(), List.copyOf(result.moved()), moves), result));
+	}
+
+	private boolean isRemoved(Path file) {
+		return file.startsWith(game.resolve(REMOVED));
+	}
+
+	/** Whether this file will be gone after the game has ended. */
+	public boolean isLeaving(Path jar) {
+		Path going = journal.pending().get(jar);
+		return going != null && isRemoved(going);
 	}
 
 	/** The jar of a mod in the folder for mods. Empty for the game, for mods inside other jars and for everything elsewhere. */
@@ -167,7 +289,7 @@ public final class Changes {
 		}
 	}
 
-	private static long move(List<String> mods, boolean on, List<String> problems) {
+	private static long move(Collection<String> mods, boolean on, List<String> problems) {
 		long nanos = 0;
 		for (String mod : mods) {
 			SwitchResult result = SwitchBoard.set(mod, on);
@@ -181,12 +303,11 @@ public final class Changes {
 		return mods.stream().filter(mod -> !FabricLoader.getInstance().isModLoaded(mod)).toList();
 	}
 
-	private String freeName(Path jar) {
-		String name = REMOVED + jar.getFileName();
+	/** @param folder inside the folder of the game, with a slash at the end */
+	private String freeName(String folder, String file) {
+		String name = folder + file;
 		Set<Path> taken = Set.copyOf(journal.pending().values());
-		for (int i = 2; Files.exists(game.resolve(name)) || taken.contains(game.resolve(name)); i++) {
-			name = REMOVED + i + "-" + jar.getFileName();
-		}
+		for (int i = 2; Files.exists(game.resolve(name)) || taken.contains(game.resolve(name)); i++) name = folder + i + "-" + file;
 		return name;
 	}
 }

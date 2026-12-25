@@ -155,6 +155,17 @@ class ChangesTest {
 		assertEquals(Journal.STEPS, steps);
 	}
 
+	@Test
+	void aProfileIsOneStep() {
+		assertEquals(List.of(A), changes.profile("pvp", List.of(), List.of(A)).orElseThrow().change().off());
+		assertFalse(Gates.isOn(A));
+		assertTrue(changes.profile("pvp", List.of(), List.of(A)).isEmpty(), "nothing to do");
+		assertEquals(List.of(A), changes.profile("all", List.of(A, GONE), List.of()).orElseThrow().change().on());
+		assertTrue(Gates.isOn(A));
+		changes.undo();
+		assertFalse(Gates.isOn(A));
+	}
+
 	/** One test, because a mod cannot join the same game twice. */
 	@Test
 	void anAddedModCanGoAndComeBack() throws Exception {
@@ -164,7 +175,7 @@ class ChangesTest {
 			out.write("{\"schemaVersion\": 1, \"id\": \"new-mod\", \"version\": \"1.0.0\", \"depends\": {\"mod-a\": \"*\"}}".getBytes(StandardCharsets.UTF_8));
 		}
 		changes.turn(A, false);
-		Outcome outcome = changes.add(changes.look(List.of(added)));
+		Outcome outcome = changes.add(changes.look(List.of(added)), List.of());
 		assertEquals(List.of(), outcome.problems());
 		assertEquals(new Change(Kind.ADD, NEW, List.of(NEW, A), List.of(), List.of(new Move("livemods/removed/new.jar", "mods/new.jar"))), outcome.change());
 		assertTrue(Gates.isOn(NEW) && Gates.isOn(A));

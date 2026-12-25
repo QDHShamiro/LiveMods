@@ -1,0 +1,282 @@
+package dev.qdhshamiro.livemods.engine.library;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
+
+import net.fabricmc.loader.api.FabricLoader;
+
+import org.spongepowered.asm.logging.ILogger;
+import org.spongepowered.asm.service.MixinService;
+
+import dev.qdhshamiro.livemods.engine.boost.Boost;
+import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
+import dev.qdhshamiro.livemods.engine.change.Changes;
+import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
+import dev.qdhshamiro.livemods.engine.change.Move;
+import dev.qdhshamiro.livemods.engine.load.NewMods;
+import dev.qdhshamiro.livemods.engine.source.Basket;
+import dev.qdhshamiro.livemods.engine.source.Modrinth;
+import dev.qdhshamiro.livemods.engine.source.Release;
+import dev.qdhshamiro.livemods.engine.source.Source;
+
+/**
+ * Brings mods into the running game, one after the other, because the next one may need this one. Files and the internet
+ * wait in the background, the mods join on the main thread of the game. Every result comes on the main thread.
+ */
+public final class Installer {
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
+
+	/**
+	 * @param mod   its name
+	 * @param later why it only runs after a restart, null if it runs now
+	 */
+	public record Report(String mod, Outcome outcome, String later) {
+	}
+
+	/** Gets a file from the internet, see {@code Downloads}. */
+	public interface Fetch {
+		Path get(Release release, Path folder) throws IOException;
+	}
+
+	private interface Work<T> {
+		T run() throws IOException, NotLiveException;
+	}
+
+	/** Files on their way into the game. */
+	private static final class Cargo {
+		private final JarInfo mod;
+		/** All in the folder for mods, the one the player wants first. */
+		private final List<Path> jars = new ArrayList<>();
+		/** What goes back to its place if this is taken back. */
+		private final List<Move> moved = new ArrayList<>();
+		/** Came from a download or as a copy, so nobody misses them. */
+		private final List<Path> ours = new ArrayList<>();
+
+		private Cargo(JarInfo mod) {
+			this.mod = mod;
+		}
+	}
+
+	private final Path game;
+	private final Path folder;
+	private final String version;
+	private final Library library;
+	private final Changes changes;
+	private final Fetch fetch;
+	private final Executor background;
+	private final Executor main;
+	private final BooleanSupplier boost;
+	private CompletableFuture<?> last = CompletableFuture.completedFuture(null);
+	private volatile String step = "";
+
+	/**
+	 * @param version of Minecraft
+	 * @param boost   whether the player allows changes to parts of the game that are already in use
+	 */
+	public Installer(Path game, String version, Library library, Changes changes, Fetch fetch, Executor background, Executor main, BooleanSupplier boost) {
+		this.game = game.toAbsolutePath().normalize();
+		folder = this.game.resolve("livemods/downloads");
+		this.version = version;
+		this.library = library;
+		this.changes = changes;
+		this.fetch = fetch;
+		this.background = background;
+		this.main = main;
+		this.boost = boost;
+	}
+
+	/** What it does right now, empty if it has nothing to do. */
+	public String step() {
+		return step;
+	}
+
+	/** Deletes what is left of earlier downloads. For the start of the game. */
+	public void clean() {
+		if (!Files.isDirectory(folder)) return;
+		Set<Path> needed = changes.movesAtExit().keySet();
+		try (Stream<Path> files = Files.list(folder)) {
+			for (Path file : files.filter(file -> !needed.contains(file)).toList()) Files.delete(file);
+		} catch (IOException e) {
+			LOG.warn("Old downloads stay in {}: {}", folder, e.toString());
+		}
+	}
+
+	/** Downloads a mod with everything it needs. If an older version runs, the new one takes its place after a restart. */
+	public CompletableFuture<Report> install(Source source, Release wanted) {
+		return start(() -> {
+			step = "Looking for what " + wanted.file() + " needs";
+			Basket basket = Basket.fill(source, wanted, source instanceof Modrinth modrinth ? library.projects(modrinth) : Set.of(), version);
+			List<Path> files = new ArrayList<>();
+			for (Release release : basket.releases()) {
+				step = "Downloading " + release.file() + (basket.releases().size() == 1 ? "" : " (" + (files.size() + 1) + " of " + basket.releases().size() + ")");
+				files.add(fetch.get(release, folder));
+			}
+			return arrange(files);
+		});
+	}
+
+	/** Takes a copy of a jar from anywhere, for example one that was dropped onto the window. */
+	public CompletableFuture<Report> copy(Path file) {
+		return start(() -> {
+			Files.createDirectories(folder);
+			Path copy = folder.resolve(file.getFileName());
+			Files.deleteIfExists(copy);
+			return arrange(List.of(Files.copy(file, copy)));
+		});
+	}
+
+	/** A jar that is in the folder for mods already, but does not run. */
+	public CompletableFuture<Report> join(Path jar) {
+		return start(() -> {
+			Cargo cargo = new Cargo(JarInfo.read(jar));
+			cargo.jars.add(jar);
+			return check(cargo, List.of(cargo.mod));
+		});
+	}
+
+	/** A jar the loader ignores gets its real name back and joins. */
+	public CompletableFuture<Report> wake(Path stored) {
+		return start(() -> {
+			JarInfo about = JarInfo.read(stored);
+			if (runs(about)) throw new IOException("Another version of " + about.name() + " is running");
+			Cargo cargo = new Cargo(about);
+			wake(cargo, stored);
+			return check(cargo, List.of(about));
+		});
+	}
+
+	private void wake(Cargo cargo, Path stored) throws IOException {
+		Move move = changes.bring(stored);
+		cargo.moved.add(move);
+		cargo.jars.add(changes.fileOf(move));
+	}
+
+	/** @param files outside of the folder for mods, the one the player wants first */
+	private Work<Report> arrange(List<Path> files) throws IOException {
+		JarInfo first = JarInfo.read(files.get(0));
+		Map<Path, JarInfo> fresh = new LinkedHashMap<>(Map.of(files.get(0), first));
+		for (Path file : files.subList(1, files.size())) {
+			JarInfo about = JarInfo.read(file);
+			if (runs(about)) Files.delete(file); // the source did not know that it is there
+			else fresh.put(file, about);
+		}
+		if (runs(first)) return () -> update(first, List.copyOf(fresh.keySet()));
+
+		Cargo cargo = new Cargo(first);
+		Map<String, Path> stored = library.stored();
+		for (Map.Entry<Path, JarInfo> file : fresh.entrySet()) {
+			Path twin = stored.get(file.getValue().id());
+			if (twin != null) cargo.moved.add(changes.putAway(twin));
+			Path jar = changes.fileOf(changes.bring(file.getKey()));
+			cargo.jars.add(jar);
+			cargo.ours.add(jar);
+		}
+		return check(cargo, fresh.values());
+	}
+
+	private static boolean runs(JarInfo mod) {
+		return FabricLoader.getInstance().isModLoaded(mod.id());
+	}
+
+	private Report update(JarInfo mod, List<Path> fresh) throws IOException {
+		String running = FabricLoader.getInstance().getModContainer(mod.id()).orElseThrow().getMetadata().getVersion().getFriendlyString();
+		if (running.equals(mod.version())) throw new IOException(mod.name() + " " + running + " is running already");
+		Outcome outcome = changes.update(mod.id(), fresh)
+				.orElseThrow(() -> new IOException(mod.name() + " cannot be replaced, its file is somewhere else or changes already"));
+		return new Report(mod.name(), outcome, "Version " + mod.version() + " takes the place of " + running);
+	}
+
+	private Work<Report> check(Cargo cargo, Collection<JarInfo> mods) throws IOException {
+		step = "Checking " + cargo.mod.name();
+		boolean isFine = false;
+		try {
+			wakeNeeds(cargo, mods);
+			if (boost.getAsBoolean()) Boost.start(game.resolve("livemods"));
+			NewMods found = changes.look(cargo.jars);
+			isFine = true;
+			return () -> add(cargo, found);
+		} catch (NotLiveException e) {
+			isFine = true;
+			return () -> later(cargo, e);
+		} finally {
+			if (!isFine) goBack(cargo);
+		}
+	}
+
+	/** The player may have what these mods need, just not in use. */
+	private void wakeNeeds(Cargo cargo, Collection<JarInfo> mods) throws IOException {
+		Map<String, Path> stored = library.stored();
+		Set<Path> woken = new LinkedHashSet<>();
+		Deque<JarInfo> open = new ArrayDeque<>(mods);
+		while (!open.isEmpty()) {
+			for (String need : open.poll().needs()) {
+				Path jar = stored.get(need);
+				if (jar != null && !FabricLoader.getInstance().isModLoaded(need) && woken.add(jar)) open.add(JarInfo.read(jar));
+			}
+		}
+		for (Path jar : woken) wake(cargo, jar);
+	}
+
+	private Report add(Cargo cargo, NewMods found) throws NotLiveException {
+		try {
+			Outcome outcome = changes.add(found, cargo.moved);
+			return new Report(cargo.mod.name(), outcome, outcome.missing().isEmpty() ? null : "It failed at its start");
+		} catch (NotLiveException e) {
+			return later(cargo, e);
+		}
+	}
+
+	private Report later(Cargo cargo, NotLiveException reason) throws NotLiveException {
+		if (reason.fits()) return new Report(cargo.mod.name(), changes.addLater(cargo.mod.id(), cargo.jars, cargo.moved), reason.getMessage());
+		goBack(cargo);
+		throw reason;
+	}
+
+	/** The next start could fail with these files. Those the player has put there stay. */
+	private void goBack(Cargo cargo) {
+		try {
+			for (Path jar : cargo.ours) Files.deleteIfExists(jar);
+			for (Move move : cargo.moved) changes.takeBack(move);
+		} catch (IOException e) {
+			LOG.warn("Not everything went back", e);
+		}
+	}
+
+	private CompletableFuture<Report> start(Work<Work<Report>> work) {
+		CompletableFuture<Report> done = last.handle((before, problem) -> null).thenApplyAsync(none -> attempt(work), background)
+				.thenApplyAsync(Installer::attempt, main).whenComplete((report, problem) -> step = "");
+		last = done;
+		return done;
+	}
+
+	private static <T> T attempt(Work<T> work) {
+		try {
+			return work.run();
+		} catch (IOException | NotLiveException e) {
+			throw new CompletionException(e);
+		}
+	}
+
+	/** @return what the player should read when something went wrong */
+	public static String reason(Throwable problem) {
+		Throwable cause = problem instanceof CompletionException && problem.getCause() != null ? problem.getCause() : problem;
+		boolean isForPlayers = cause instanceof NotLiveException || cause.getClass() == IOException.class;
+		if (!isForPlayers) LOG.error("LiveMods has a problem", cause);
+		return isForPlayers && cause.getMessage() != null ? cause.getMessage() : cause.toString();
+	}
+}
