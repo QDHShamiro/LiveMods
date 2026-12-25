@@ -98,6 +98,10 @@ fun paths(vararg sets: SourceSet) = sets.joinToString(File.pathSeparator) { it.o
 
 tasks.test {
     useJUnitPlatform()
+    // Gradle itself needs a newer Java than the oldest game
+    findProperty("test_java")?.let { wanted ->
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(wanted.toString()) }
+    }
     // A mod that has joined stays in its Java, so every class gets a fresh one.
     setForkEvery(1)
     maxParallelForks = 3
