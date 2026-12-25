@@ -22,7 +22,9 @@ Not every mod can do this live, and the card of the mod says so.
 | Card | Meaning |
 | --- | --- |
 | Live | Goes off and on right away. |
-| Restart | Goes off right away except for some parts, which stop after a restart. |
+| Restart | Goes off right away except for some parts, which stop after a restart. Or it cannot go off at all while the game runs, because the game would crash. Click the card to see which. |
+| Off after restart | Still runs, the next start leaves it out. |
+| On after restart | Comes back with the next start. |
 | Partly off | Off, but some of its code or a thread of its own goes on until a restart. |
 | After restart | Could not join the running game and starts with the next one. |
 | Always on | The game or other mods do not work without it, for example Fabric API. |
@@ -32,7 +34,7 @@ These cannot join a running game, they start with the next one:
 - mods with new blocks, items or anything else in a registry
 - mods that have to run before the game starts, like Sodium or Lithium
 
-Once they are in the game, many of them still go off and on live. Sodium does.
+Once they are in the game, many of them still go off and on live. Sodium does. Lithium does not: it takes tables away from the game that it no longer needs, and without Lithium the game would miss them.
 
 For everything else there is a quick restart. It closes the game, moves the files, starts the game again and brings you back to the same server or world.
 

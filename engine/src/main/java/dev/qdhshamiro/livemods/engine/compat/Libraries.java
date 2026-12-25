@@ -35,7 +35,7 @@ import dev.qdhshamiro.livemods.engine.util.Json;
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore");
+	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib");
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final Set<String> CHANGED = ConcurrentHashMap.newKeySet();
 

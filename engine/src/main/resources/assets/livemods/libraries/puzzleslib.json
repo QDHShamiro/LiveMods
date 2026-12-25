@@ -1,0 +1,3 @@
+{
+	"missedEvents": ["fuzs.puzzleslib.fabric.api.event.v1.FabricLifecycleEvents#LOAD_COMPLETE"]
+}

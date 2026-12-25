@@ -51,9 +51,15 @@ abstract class LanternMixin {
 		oil = null;
 	}
 
-	@Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lmini/game/Lantern;fresh(Ljava/lang/String;)Ljava/util/List;"))
+	@Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lmini/game/Lantern;fresh(Ljava/lang/String;)Ljava/util/List;", ordinal = 0))
 	private List<String> noWick(String text) {
 		return null;
+	}
+
+	/** Harmless, because the normal game keeps what it has. */
+	@Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lmini/game/Lantern;fresh(Ljava/lang/String;)Ljava/util/List;", ordinal = 1))
+	private List<String> onlyNowAndThen(String text) {
+		return text.isEmpty() ? null : List.of(text);
 	}
 
 	/** This one is harmless, nobody misses anything. */

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.once",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["DeskMixin", "LobbyMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

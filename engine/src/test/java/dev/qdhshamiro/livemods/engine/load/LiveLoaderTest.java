@@ -162,6 +162,21 @@ class LiveLoaderTest {
 		assertTrue(refuse(jar(id, null, more)).getMessage().contains(reason));
 	}
 
+	static List<Arguments> accepted() {
+		return List.of(
+				arguments("notifier", "\"entrypoints\": {\"preLaunch\": [\"me.shedaniel.errornotifier.fabric.ErrorNotifierFabric\"]}"),
+				arguments("fabric-permissions-api-v0", ""));
+	}
+
+	@Order(1)
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("accepted")
+	void takesWhatOnlyLooksLikeAPartOfTheStart(String id, String more) throws Exception {
+		assertEquals(List.of(), bring(jar(id, null, more)).problems());
+		assertTrue(FabricLoader.getInstance().isModLoaded(id));
+		assertTrue(SwitchBoard.hasSwitch(id));
+	}
+
 	static List<Arguments> tooClosed() {
 		return List.of(
 				arguments("clean", "extendable method mini/game/Room clean (Ljava/lang/String;)Ljava/lang/String;", "clean"),
@@ -234,15 +249,20 @@ class LiveLoaderTest {
 	@Test
 	@Order(2)
 	void buildsOnWhatTheGameKeepsForItself() throws Exception {
+		assertEquals("one lock, 10 kg", new Safe().locks());
 		Path jar = withTweaks("mod-open", "mod/open", """
 				accessWidener v2 official
 				extendable class mini/game/Safe
 				accessible method mini/game/Safe <init> (I)V
+				extendable method mini/game/Safe weight ()I
+				extendable method mini/game/Safe method_7 ()Ljava/lang/String;
 				accessible class mini/game/Vault
 				""");
 		assertEquals(Set.of("mod-open"), bring(jar).on());
 		assertEquals(9, Robber.size());
 		assertEquals(6, Robber.rob());
+		assertEquals("two locks, 500 kg", Robber.locks());
+		assertEquals("one lock, 10 kg", new Safe().locks());
 	}
 
 	@Test
@@ -323,6 +343,18 @@ class LiveLoaderTest {
 	@MethodSource("tooClosed")
 	void evenBoostDoesNotOpenEverything(String classes, String line, String reason) throws IOException {
 		checkTooClosed(classes, line, reason);
+	}
+
+	@Test
+	@Order(7)
+	void mixinsStillFitIntoWhatWasOpened() throws Exception {
+		assertEquals("a gray door", new Safe().look());
+		assertEquals(Set.of("mod-rust"), bring(jar("mod-rust", "mod/rust", Map.of(
+				"mod-rust.mixins.json", text(mixins("mod.rust.mixin", "SafeMixin")),
+				"fabric.mod.json", text(about("mod-rust", "\"mixins\": [\"mod-rust.mixins.json\"]"))))).on());
+		assertEquals("a rusty gray door", new Safe().look());
+		SwitchBoard.set("mod-rust", false);
+		assertEquals("a gray door", new Safe().look());
 	}
 
 	@Test

@@ -2,7 +2,7 @@ name: compat
 # Tries popular mods of Modrinth, see scripts/compat.py. Each computer downloads its own share of them.
 on:
   pull_request:
-    paths: [scripts/compat.py, .github/workflows/compat.yml]
+    paths: [scripts/compat.py, .github/workflows/compat.yml, engine/src/main/**]
   workflow_dispatch:
 concurrency:
   group: compat-${{ github.head_ref || github.ref }}

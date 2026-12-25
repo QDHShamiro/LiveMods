@@ -35,6 +35,8 @@ val lateMods = listOf(modC, modD)
 // access widener.
 val wide = sourceSets.create("wide")
 val live = sourceSets.create("live")
+// Before 26.1 the game does not say which variables it has, and Mixin has to find out.
+tasks.named<JavaCompile>(game.compileJavaTaskName) { options.debugOptions.debugLevel = "source,lines" }
 
 val loaderVersion = property("loader_version") as String
 val loaderLibraries = listOf(

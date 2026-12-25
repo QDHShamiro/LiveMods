@@ -8,6 +8,10 @@ public class Robber {
 		return new BigSafe().size();
 	}
 
+	public static String locks() {
+		return new BigSafe().locks();
+	}
+
 	public static int rob() {
 		Safe safe = new BigSafe();
 		return safe.vault().gold() + new Vault().gold();
