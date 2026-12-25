@@ -12,7 +12,7 @@ import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.commands.CommandBuildContext;
-//? if <1.21.9
+//? if <1.21.10
 //import net.minecraft.network.protocol.game.ClientboundCommandsPacket;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
@@ -43,7 +43,7 @@ public final class CommandPart implements SwitchBoard.Part {
 		ClientCommandInternals.finalizeInit();
 		//? else
 		//ClientCommandInternals.finalizeInit((FabricClientCommandSource) connection.getSuggestionsProvider());
-		//? if >=1.21.9 {
+		//? if >=1.21.10 {
 		if (((ClientCommandInternals.LastReceivedCommandsPacketAccessor) connection).fabric_api$getLastReceivedCommandsPacket() != null) {
 			ClientCommandManager.refreshCommandCompletions();
 		}
@@ -53,7 +53,7 @@ public final class CommandPart implements SwitchBoard.Part {
 		*///?}
 	}
 
-	//? if <1.21.9 {
+	//? if <1.21.10 {
 	/*// The commands of the server, Fabric puts the ones of the client next to them.
 	public interface Received {
 		ClientboundCommandsPacket livemods$commands();

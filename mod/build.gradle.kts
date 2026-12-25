@@ -18,7 +18,7 @@ val isTestable = stonecutter.current.parsed >= "1.21.4"
 
 /** Hooks only some versions of the game need. */
 val versionMixins = buildList {
-    if (stonecutter.current.parsed < "1.21.9") add("CommandsMixin")
+    if (stonecutter.current.parsed < "1.21.10") add("CommandsMixin")
     // Fabric takes keys at any time before that, nothing has to be changed then
     if (stonecutter.current.parsed >= "1.19.4") add("KeyBindingRegistryMixin")
     if (stonecutter.current.parsed >= "1.20.3") add("RenderBuffersAccess")

@@ -1,6 +1,6 @@
 package dev.qdhshamiro.livemods.mixin;
 
-//? if <1.21.9 {
+//? if <1.21.10 {
 /*import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundCommandsPacket;
 

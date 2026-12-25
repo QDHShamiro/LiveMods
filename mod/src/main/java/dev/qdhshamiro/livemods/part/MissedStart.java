@@ -31,8 +31,19 @@ public final class MissedStart extends LatePart {
 		if (client.level == null) return;
 		Listeners.of(CommonLifecycleEvents.TAGS_LOADED, mods).onTagsLoaded(client.level.registryAccess(), true);
 		//? if >=1.21
-		Listeners.of(ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE, mods).afterWorldChange(client, client.level);
+		worldChanged(client, mods);
 	}
+
+	//? if >=1.21 {
+	/** Fabric API for 1.21 and 1.21.2 lacks this event, and those versions share a jar with the next one. */
+	private static void worldChanged(Minecraft client, BitSet mods) {
+		try {
+			Listeners.of(ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE, mods).afterWorldChange(client, client.level);
+		} catch (NoClassDefFoundError missing) {
+			// no mod can have asked for an event that is not there
+		}
+	}
+	//?}
 
 	private static void tell(MinecraftServer server, BitSet mods) {
 		Listeners.of(ServerLifecycleEvents.SERVER_STARTING, mods).onServerStarting(server);
