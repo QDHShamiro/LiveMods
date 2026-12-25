@@ -2,5 +2,6 @@
   "schemaVersion": 1,
   "id": "mod-b",
   "version": "1.0.0",
-  "mixins": ["mod-b.mixins.json"]
+  "mixins": ["mod-b.mixins.json"],
+  "custom": { "modmenu": { "badges": ["library"] } }
 }

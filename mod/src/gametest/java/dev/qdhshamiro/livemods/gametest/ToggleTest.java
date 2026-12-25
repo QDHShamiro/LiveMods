@@ -17,6 +17,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
+import dev.qdhshamiro.livemods.engine.compat.Libraries;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.probe.Probe;
@@ -31,8 +32,9 @@ public final class ToggleTest implements FabricClientGameTest {
 	 * @param runsOn  calls into the mod while it was on, 0 means the test saw nothing of it
 	 * @param runsOff calls into the mod while it was off, has to be 0
 	 * @param open    hooks without a switch
+	 * @param callbacks how many of its callbacks libraries like MaLiLib had while it was on
 	 */
-	private record Result(String mod, Set<String> moved, int hooks, List<String> open, long runsOn, long runsOff,
+	private record Result(String mod, Set<String> moved, int hooks, List<String> open, long runsOn, long runsOff, int callbacks,
 			double firstMs, double maxMs, List<String> problems) {
 	}
 
@@ -72,6 +74,7 @@ public final class ToggleTest implements FabricClientGameTest {
 		if (moved.isEmpty()) problems.add("no switch");
 		long runsOn = 0;
 		long runsOff = 0;
+		int callbacks = callbacks(context, mod);
 		double first = 0;
 		double max = 0;
 		for (int i = 0; i < TIMES && !moved.isEmpty(); i++) {
@@ -84,6 +87,7 @@ public final class ToggleTest implements FabricClientGameTest {
 			before = HookRegistry.runs(mod);
 			context.waitTicks(3);
 			runsOff += HookRegistry.runs(mod) - before;
+			if (callbacks(context, mod) > 0) problems.add("a library still calls it");
 
 			double on = change(context, mod, true, problems);
 			if (i == 0) first = Math.max(off, on);
@@ -92,10 +96,19 @@ public final class ToggleTest implements FabricClientGameTest {
 		}
 		context.waitTicks(5);
 		problems.addAll(log.take());
+		if (callbacks(context, mod) != callbacks) problems.add("not all callbacks came back");
 		if (runsOff > 0) problems.add(runsOff + " calls while off");
 		if (max >= LIMIT_MS) problems.add("slower than " + LIMIT_MS + " ms");
 		return new Result(mod, moved, HookRegistry.of(mod).size(), HookRegistry.open(mod).stream().map(Object::toString).toList(),
-				runsOn, runsOff, first, max, problems.stream().distinct().toList());
+				runsOn, runsOff, callbacks, first, max, problems.stream().distinct().toList());
+	}
+
+	private static int callbacks(ClientGameTestContext context, String mod) {
+		try {
+			return context.computeOnClient(client -> new Libraries(() -> client).callbacks(Gates.gateOf(mod)));
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
 	}
 
 	private static double change(ClientGameTestContext context, String mod, boolean on, List<String> problems) {

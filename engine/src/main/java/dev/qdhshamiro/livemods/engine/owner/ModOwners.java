@@ -7,11 +7,15 @@ import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.BitSet;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.metadata.CustomValue;
+import net.fabricmc.loader.api.metadata.ModMetadata;
 import net.fabricmc.loader.impl.ModContainerImpl;
 
 import dev.qdhshamiro.livemods.engine.boot.AlwaysOn;
@@ -27,6 +31,7 @@ public final class ModOwners {
 
 	private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 	private static final Map<Path, Integer> BY_JAR = new ConcurrentHashMap<>();
+	private static final Set<Integer> LIBRARIES = ConcurrentHashMap.newKeySet();
 	private static final Map<String, Integer> BY_URL = new ConcurrentHashMap<>();
 	private static final Map<String, Integer> BY_MERGED_METHOD = new ConcurrentHashMap<>();
 	private static final WeakIdentityMap<Integer> BY_OBJECT = new WeakIdentityMap<>();
@@ -42,7 +47,7 @@ public final class ModOwners {
 	static {
 		for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
 			if (mod instanceof ModContainerImpl known && !mod.getMetadata().getType().equals("builtin")) {
-				known.getCodeSourcePaths().forEach(jar -> add(jar, mod.getMetadata().getId()));
+				known.getCodeSourcePaths().forEach(jar -> add(jar, mod.getMetadata()));
 			}
 		}
 	}
@@ -51,8 +56,20 @@ public final class ModOwners {
 	}
 
 	/** For jars that join while the game runs. Has to happen before their first class loads. */
-	public static void add(Path jar, String modId) {
-		BY_JAR.put(real(jar), AlwaysOn.MODS.test(modId) ? FIXED : Gates.gateOf(modId));
+	public static void add(Path jar, ModMetadata mod) {
+		int gate = AlwaysOn.MODS.test(mod.getId()) ? FIXED : Gates.gateOf(mod.getId());
+		if (gate != FIXED && isLibrary(mod)) LIBRARIES.add(gate);
+		BY_JAR.put(real(jar), gate);
+	}
+
+	/** Libraries say so themselves, for the list of Mod Menu. MaLiLib does not. */
+	private static boolean isLibrary(ModMetadata mod) {
+		if (mod.getId().equals("malilib")) return true;
+		if (!(mod.getCustomValue("modmenu") instanceof CustomValue.CvObject about) || !(about.get("badges") instanceof CustomValue.CvArray badges)) return false;
+		for (CustomValue badge : badges) {
+			if (badge.getType() == CustomValue.CvType.STRING && badge.getAsString().equals("library")) return true;
+		}
+		return false;
 	}
 
 	/** Remembers that a mixin put this method into a class of the game. */
@@ -101,19 +118,24 @@ public final class ModOwners {
 	}
 
 	/**
-	 * Looks past Java, libraries and Fabric API. Code of the game ends the search, what it does is not the work of a mod
-	 * that happens to be further out.
+	 * Looks past Java, Fabric API and mods that are libraries, unless nobody else is there. Code of the game ends the
+	 * search, what it does is not the work of a mod that happens to be further out.
 	 *
 	 * @return the gate of the mod that is calling, or {@link #UNKNOWN}
 	 */
 	public static int ofCaller() {
-		return WALKER.walk(frames -> frames
-				.mapToInt(frame -> {
-					int gate = of(frame);
-					return gate == UNKNOWN && frame.getDeclaringClass().getClassLoader() != ModOwners.class.getClassLoader() ? FIXED : gate;
-				})
-				.filter(gate -> gate != FIXED)
-				.findFirst().orElse(UNKNOWN));
+		return WALKER.walk(frames -> {
+			int library = UNKNOWN;
+			for (Iterator<StackWalker.StackFrame> each = frames.iterator(); each.hasNext();) {
+				StackWalker.StackFrame frame = each.next();
+				int gate = of(frame);
+				if (gate == FIXED || gate == UNKNOWN && frame.getDeclaringClass().getClassLoader() != ModOwners.class.getClassLoader()) continue;
+				if (gate == UNKNOWN) break;
+				if (!LIBRARIES.contains(gate)) return gate;
+				if (library == UNKNOWN) library = gate;
+			}
+			return library;
+		});
 	}
 
 	private static int of(StackWalker.StackFrame frame) {

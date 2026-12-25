@@ -1,9 +1,14 @@
 package dev.qdhshamiro.livemods.engine.event;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collections;
+import java.util.List;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 
@@ -12,6 +17,9 @@ import dev.qdhshamiro.livemods.engine.owner.ModOwners;
  * itself stays complete, so everybody is back in the old order afterwards.
  */
 public final class EventSwitch {
+	/** Events of other libraries. Those of Fabric API are already in a list of their own. */
+	private static final Set<SwitchableEvent> TRACKED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
 	private EventSwitch() {
 	}
 
@@ -19,6 +27,35 @@ public final class EventSwitch {
 	public static Object[] active(Object[] listeners) {
 		if (allOn(listeners)) return listeners;
 		return Arrays.stream(listeners).filter(ModOwners::isOn).toArray(size -> Arrays.copyOf(listeners, size));
+	}
+
+	/** The same for a library that keeps its listeners in a list. */
+	public static ArrayList<?> active(ArrayList<?> listeners) {
+		Object[] plain = unwrap(listeners);
+		if (allOn(plain)) return listeners;
+		ArrayList<Object> active = new ArrayList<>();
+		for (int i = 0; i < plain.length; i++) {
+			if (ModOwners.isOn(plain[i])) active.add(listeners.get(i));
+		}
+		return active;
+	}
+
+	/** Architectury puts a listener and its priority into a record since Minecraft 26. */
+	public static Object[] unwrap(List<?> listeners) {
+		return listeners.stream().map(listener -> {
+			if (!(listener instanceof Record pair)) return listener;
+			try {
+				Method inner = pair.getClass().getDeclaredMethod("listener");
+				inner.setAccessible(true);
+				return inner.invoke(pair);
+			} catch (ReflectiveOperationException aRecordOfTheMod) {
+				return listener;
+			}
+		}).toArray();
+	}
+
+	public static void track(Object event) {
+		TRACKED.add((SwitchableEvent) event);
 	}
 
 	public static boolean allOn(Object[] listeners) {
@@ -40,8 +77,13 @@ public final class EventSwitch {
 		return Arrays.stream(listeners).filter(listener -> ModOwners.isFrom(listener, gates)).toArray(size -> Arrays.copyOf(listeners, size));
 	}
 
-	/** Makes a change of these switches visible in all events. Without Fabric API there is nothing to do. */
+	/** Makes a change of these switches visible in all events. */
 	public static void refresh(BitSet gates) throws ReflectiveOperationException {
+		List<SwitchableEvent> tracked;
+		synchronized (TRACKED) {
+			tracked = List.copyOf(TRACKED);
+		}
+		tracked.forEach(event -> event.livemods$refresh(gates));
 		Field all;
 		try {
 			all = Class.forName("net.fabricmc.fabric.impl.base.event.EventFactoryImpl").getDeclaredField("ARRAY_BACKED_EVENTS");
