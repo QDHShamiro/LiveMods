@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "livemods-engine",
+  "version": "${version}",
+  "name": "LiveMods Engine",
+  "description": "Switches in front of every place where a mod reaches into the game.",
+  "authors": ["QDHShamiro"],
+  "license": "LGPL-3.0-only",
+  "environment": "*",
+  "mixins": ["livemods-engine.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.17.0",
+    "java": ">=17"
+  }
+}

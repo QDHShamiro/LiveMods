@@ -1,0 +1,34 @@
+package dev.qdhshamiro.livemods.engine.boot;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
+
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+
+/** Mods that never get a switch: the game, Java, the loader, Fabric API and LiveMods. */
+public final class AlwaysOn implements Predicate<String> {
+	private static final Set<String> IDS = Set.of("fabricloader", "mixinextras", "fabric-api", "fabric", "livemods", "livemods-engine");
+	private static final Pattern FABRIC_API_MODULE = Pattern.compile("fabric-(api-base|[a-z-]+-v\\d+)");
+
+	private final Map<String, Boolean> known = new ConcurrentHashMap<>();
+
+	@Override
+	public boolean test(String modId) {
+		return known.computeIfAbsent(modId, AlwaysOn::check);
+	}
+
+	private static boolean check(String modId) {
+		if (IDS.contains(modId) || FABRIC_API_MODULE.matcher(modId).matches()) return true;
+		Optional<ModContainer> mod = FabricLoader.getInstance().getModContainer(modId);
+		if (mod.isEmpty() || mod.get().getMetadata().getType().equals("builtin")) return true;
+		for (Optional<ModContainer> outer = mod.get().getContainingMod(); outer.isPresent(); outer = outer.get().getContainingMod()) {
+			if (outer.get().getMetadata().getId().equals("fabric-api")) return true;
+		}
+		return false;
+	}
+}

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.a.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["InjectorMixin", "ExtrasMixin", "RedirectMixin", "OverwriteMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

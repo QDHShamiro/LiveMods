@@ -1,0 +1,6 @@
+{
+  "required": false,
+  "package": "dev.qdhshamiro.livemods.engine.mixin",
+  "plugin": "dev.qdhshamiro.livemods.engine.boot.EnginePlugin",
+  "compatibilityLevel": "JAVA_17"
+}

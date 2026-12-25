@@ -1,0 +1,23 @@
+package dev.qdhshamiro.livemods.engine.gate;
+
+/**
+ * One place where a mod reaches into the game.
+ *
+ * @param id     running number, also the slot in {@link Gates#runs(int)}
+ * @param mixin  class name of the mixin
+ * @param target class name of the changed class
+ * @param method name and descriptor of the merged method
+ * @param note   why the outcome is not {@link Outcome#GATED}, otherwise empty
+ */
+public record Hook(int id, String modId, String mixin, String target, String method, Kind kind, Outcome outcome, String note) {
+	public enum Outcome {
+		/** Off means the game behaves as if the hook was never there. */
+		GATED,
+		/** Off works, but hooks of other mods inside the replaced method pause as well. */
+		PARTIAL,
+		/** Keeps running on purpose: it only prepares fields the mod added, so that switching on later is safe. */
+		KEPT,
+		/** Cannot be switched off this way. */
+		OPEN
+	}
+}
