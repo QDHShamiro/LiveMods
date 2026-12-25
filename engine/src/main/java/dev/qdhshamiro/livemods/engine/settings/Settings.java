@@ -4,17 +4,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
 
+import dev.qdhshamiro.livemods.engine.util.Json;
+
 /** What the player has chosen, kept in {@code config/livemods.json}. Belongs to the main thread of the game. */
 public final class Settings {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
-	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
 	/** The content of the file. */
 	private static final class Values {
@@ -35,7 +34,7 @@ public final class Settings {
 	private static Values read(Path file) {
 		if (Files.exists(file)) {
 			try {
-				Values values = GSON.fromJson(Files.readString(file), Values.class);
+				Values values = Json.PRETTY.fromJson(Files.readString(file), Values.class);
 				if (values != null) return values;
 			} catch (IOException | JsonParseException e) {
 				LOG.warn("{} cannot be read, everything is back to normal: {}", file, e.getClass().getSimpleName()); // the message could show the key
@@ -76,6 +75,6 @@ public final class Settings {
 
 	private void write() throws IOException {
 		Files.createDirectories(file.getParent());
-		Files.writeString(file, GSON.toJson(values));
+		Files.writeString(file, Json.PRETTY.toJson(values));
 	}
 }

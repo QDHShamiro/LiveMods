@@ -89,13 +89,27 @@ public final class Entrances {
 		//return screen instanceof TitleScreen || screen instanceof PauseScreen;
 	}
 
+	private static int left(AbstractWidget widget) {
+		//? if >=1.19.3
+		return widget.getX();
+		//? else
+		//return widget.x;
+	}
+
+	private static int top(AbstractWidget widget) {
+		//? if >=1.19.3
+		return widget.getY();
+		//? else
+		//return widget.y;
+	}
+
 	/** At the end of the last row. Other mods move the rows around, so their places are not known before. */
 	private static void addButton(List<AbstractWidget> widgets) {
 		widgets.stream().filter(widget -> widget.visible && widget.getHeight() == MenuButton.SIZE && widget.getWidth() > WIDE)
-				.max(Comparator.comparingInt(AbstractWidget::getY)).ifPresent(last -> {
-					int right = widgets.stream().filter(widget -> widget.visible && widget.getY() < last.getY() + last.getHeight() && widget.getY() + widget.getHeight() > last.getY())
-							.mapToInt(widget -> widget.getX() + widget.getWidth()).max().orElseThrow();
-					widgets.add(new MenuButton(right + GAP, last.getY()));
+				.max(Comparator.comparingInt(Entrances::top)).ifPresent(last -> {
+					int right = widgets.stream().filter(widget -> widget.visible && top(widget) < top(last) + last.getHeight() && top(widget) + widget.getHeight() > top(last))
+							.mapToInt(widget -> left(widget) + widget.getWidth()).max().orElseThrow();
+					widgets.add(new MenuButton(right + GAP, top(last)));
 				});
 	}
 }

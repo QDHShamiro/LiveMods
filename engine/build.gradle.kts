@@ -39,7 +39,7 @@ val loaderLibraries = listOf(
     "org.ow2.asm:asm-util:${property("asm_version")}",
 )
 val fabricEvents = "net.fabricmc.fabric-api:fabric-api-base:${property("fabric_base_version")}"
-val gson = "com.google.code.gson:gson:2.10.1" // the game brings it, this is the oldest one
+val gson = "com.google.code.gson:gson:2.8.9" // the game brings it, this is the oldest one
 val jna = "net.java.dev.jna:jna:5.12.1" // the game brings it too
 val mixinExtras = "io.github.llamalad7:mixinextras-fabric:${property("mixinextras_version")}"
 

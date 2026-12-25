@@ -17,12 +17,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+
+import dev.qdhshamiro.livemods.engine.util.Json;
 
 /** Asks the internet. Only over encrypted connections, and no answer can go on forever. */
 final class Web {
-	private static final Gson GSON = new Gson();
 	private static final int TIMEOUT = 20_000;
 	private static final int MOST_HOPS = 5;
 	private static final long LONGEST_TEXT = 32 << 20;
@@ -75,14 +75,14 @@ final class Web {
 	}
 
 	<T> T post(URI address, Object body, Class<T> type) throws IOException {
-		return json(connect(address, GSON.toJson(body).getBytes(StandardCharsets.UTF_8)), type);
+		return json(connect(address, Json.SHORT.toJson(body).getBytes(StandardCharsets.UTF_8)), type);
 	}
 
 	private <T> T json(HttpURLConnection connection, Class<T> type) throws IOException {
 		ByteArrayOutputStream text = new ByteArrayOutputStream();
 		copy(connection, text, LONGEST_TEXT);
 		try {
-			T answer = GSON.fromJson(text.toString(StandardCharsets.UTF_8), type);
+			T answer = Json.SHORT.fromJson(text.toString(StandardCharsets.UTF_8), type);
 			if (answer != null) return answer;
 		} catch (JsonParseException e) {
 			throw new IOException(source + " gave an answer that makes no sense", e);
