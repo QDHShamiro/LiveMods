@@ -87,6 +87,13 @@ tasks.processResources {
     filesMatching("fabric.mod.json") { expand("version" to version) }
 }
 
+tasks.jar {
+    into("META-INF/licenses/livemods") {
+        from(listOf("LICENSE", "COPYING", "ADDITIONAL-TERMS.md").map(rootProject::file))
+        from(rootProject.file("fonts")) { include("*.txt") }
+    }
+}
+
 fun paths(vararg sets: SourceSet) = sets.joinToString(File.pathSeparator) { it.output.asPath }
 
 tasks.test {
