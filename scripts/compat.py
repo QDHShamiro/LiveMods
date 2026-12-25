@@ -3,7 +3,7 @@
 
     python scripts/compat.py fetch --count 100
     python scripts/compat.py run
-    python scripts/compat.py table > docs/compat.md
+    python scripts/compat.py table > docs/compat-1.21.11.md
 
 It can be stopped at any time and goes on where it was. All of it is in run/compat, the launcher only lends the game.
 With --part 3/20 a computer only does its share, the table reads the results of all parts from folders in run/compat.
@@ -124,7 +124,7 @@ def play(index, projects, kind, options):
                "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout)]
     if options.java:
         command += ["--java", options.java]
-    command += ["--join"] if kind == "join" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
+    command += ["--join"] if kind == "join" else ["--join-world"] if kind == "world" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
     subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return read(folder / "report.json", [] if kind == "toggle" else {}), reason(folder / "output.log")
 
@@ -186,25 +186,35 @@ def turning(found):
     return "live" if found["runsOn"] or found["callbacks"] else "live, the test saw nothing of it"
 
 
-def adding(found):
+def adding(found, world):
+    """@param found what the test without a window says, it looks at every changed class"""
     if "crash" in found:
         return "not tested: " + cell(found["crash"])
     if found["broken"]:
         return "problem: " + cell(found["broken"][0])
-    return "restart: " + cell(found["problem"]) if found["problem"] else "live"
+    if world.get("crash"):
+        return "problem: " + cell(world["crash"])
+    if not found["problem"] and not world["problem"]:
+        return "live, with errors: " + cell(world["notes"][0]) if world["notes"] else "live"
+    problem = found["problem"] or world["problem"]
+    missing = sorted(set(re.findall(r" of (?:mod '[^']*' \()?([\w-]+)\)?, which is missing", problem)))
+    return "restart: " + (f"it needs {' and '.join(missing)}, which is not in the game" if missing else cell(problem))
 
 
 def table(options):
     index = read_all("index.json")
-    results = {kind: read_all(f"{kind}.json") for kind in ("toggle", "join")}
+    results = {kind: read_all(f"{kind}.json") for kind in ("toggle", "join", "world")}
     rows = []
     for project, entry in sorted(index.items(), key=lambda item: item[1]["title"].lower()):
-        toggled, joined = results["toggle"].get(project), results["join"].get(project)
-        if toggled and joined:
-            rows.append((entry, turning(toggled), adding(joined)))
+        toggled, joined, world = (results[kind].get(project) for kind in ("toggle", "join", "world"))
+        if toggled and joined and world:
+            rows.append((entry, turning(toggled), adding(joined, world)))
     live = [sum(row[column].startswith("live") for row in rows) for column in (1, 2)]
     print(f"# Compatibility\n\n{len(rows)} popular mods from Modrinth in Minecraft {options.version.split('-')[0]}, tried by `scripts/compat.py`. "
           f"{live[0]} of them turn off and on live, {live[1]} can be added while the game runs.\n")
+    print("\"live\" works right away, \"restart\" waits for the next start. A mod that needs another one can be added together with it, "
+          "if that one is live too. \"The test saw nothing of it\" means that the mod did nothing while the test ran, so nobody could see it stop. "
+          "\"With errors\" means that the game went on, but the mod or another one complained in the log within a second.\n")
     print("| Mod | Version | Off and on | Adding |\n|---|---|---|---|")
     for entry, off, new in rows:
         print(f"| [{cell(entry['title'])}](https://modrinth.com/mod/{entry['slug']}) | {cell(entry['version'])} | {off} | {new} |")
@@ -219,7 +229,7 @@ def main():
     parser.add_argument("--batch", type=int, default=12)
     parser.add_argument("--times", type=int, default=5)
     parser.add_argument("--timeout", type=int, default=600)
-    parser.add_argument("--only", nargs="*", choices=("toggle", "join"), default=["toggle", "join"])
+    parser.add_argument("--only", nargs="*", choices=("toggle", "join", "world"), default=["toggle", "join", "world"])
     parser.add_argument("--java")
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")

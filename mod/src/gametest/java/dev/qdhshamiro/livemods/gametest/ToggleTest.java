@@ -28,6 +28,8 @@ public final class ToggleTest implements FabricClientGameTest {
 	private static final int TIMES = Integer.getInteger("livemods.test.times", 20);
 	/** Many mods are tried one after the other, LiveMods itself has been tested before. */
 	private static final boolean ONLY_TOGGLE = Boolean.getBoolean("livemods.test.only");
+	/** No mod is turned off, those in the folder {@code late} are added instead. */
+	private static final boolean ONLY_JOIN = Boolean.getBoolean("livemods.test.join");
 	private static final double LIMIT_MS = 100;
 	private static final int MOST_TICKS = 400;
 	private static final Path REPORT = Path.of(System.getProperty("livemods.test.report", "livemods-report.json"));
@@ -64,6 +66,10 @@ public final class ToggleTest implements FabricClientGameTest {
 				MenuChecks.inWorld(context);
 				AddingChecks.run(context);
 				ShaderChecks.run(context, world);
+			}
+			if (ONLY_JOIN) {
+				new WorldJoin(context, log, REPORT).run();
+				return;
 			}
 			log.take();
 			mods().forEach(mod -> {
@@ -122,7 +128,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	}
 
 	/** The ground can take a moment. */
-	private static boolean isDrawn(ClientGameTestContext context) {
+	static boolean isDrawn(ClientGameTestContext context) {
 		for (int i = 0; i < MOST_TICKS; i++) {
 			if (context.computeOnClient(client -> client.levelRenderer.countRenderedSections()) > 0) return true;
 			context.waitTick();
