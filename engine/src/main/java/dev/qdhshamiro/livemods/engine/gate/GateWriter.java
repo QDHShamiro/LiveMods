@@ -37,6 +37,19 @@ final class GateWriter {
 		method.instructions.insert(head);
 	}
 
+	/** Takes away what {@link #guard} has written, if it is there. */
+	static void unguard(MethodNode method) {
+		AbstractInsnNode gate = method.instructions.getFirst();
+		while (gate != null && gate.getOpcode() < 0) gate = gate.getNext();
+		if (gate == null || !(gate.getNext() instanceof MethodInsnNode call) || !call.owner.equals(GATES) || !call.name.equals("on")) return;
+		LabelNode open = ((JumpInsnNode) call.getNext()).label;
+		while (gate != open) {
+			AbstractInsnNode next = gate.getNext();
+			method.instructions.remove(gate);
+			gate = next;
+		}
+	}
+
 	static InsnList returnVoid() {
 		InsnList out = new InsnList();
 		out.add(new InsnNode(Opcodes.RETURN));

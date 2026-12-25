@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.engine.boost;
 
+import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodHandles.Lookup;
 import java.lang.invoke.MethodType;
@@ -7,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -14,6 +16,7 @@ import java.util.stream.Stream;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -23,6 +26,7 @@ import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
@@ -34,6 +38,7 @@ import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.transformers.MixinClassWriter;
 import org.spongepowered.asm.util.asm.MarkerNode;
 
+import dev.qdhshamiro.livemods.engine.gate.GateExtension;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
@@ -48,12 +53,17 @@ final class Reshaper {
 	private static final String START = "livemods$start";
 	private static final String CALLBACK = "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
 	private static final String FIELDS = "livemods$fields";
+	private static final Handle FORWARD = new Handle(Opcodes.H_INVOKESTATIC, Type.getInternalName(Links.class), "forward",
+			MethodType.methodType(CallSite.class, Lookup.class, String.class, MethodType.class, String.class, String.class).toMethodDescriptorString(), false);
+	private static final int NOT_FORWARDED = Opcodes.ACC_FINAL | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE | Opcodes.ACC_SYNCHRONIZED;
 	private static final int ADDED = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC;
 
 	final Shape shape;
 	private final Members members;
 	private final SortedSet<IMixinInfo> mixins;
 	private final Predicate<String> isNew;
+	/** Whether a mod adds something at the end of the start of the class, see {@link LateStart}. */
+	private boolean startsLate;
 	/** What prepares the added static fields, null if there is nothing to do. */
 	private MethodNode start;
 	/** What prepares the added fields of an object, null if there is nothing to do. */
@@ -91,6 +101,10 @@ final class Reshaper {
 	/** Step 1: finds out what the class would look like and what is new. */
 	void merge(LateMixins mixin) throws NotLiveException {
 		members.know(shape.loaded);
+		if (mixins.isEmpty()) { // only here because of what a child gets
+			accept(read(shape.complete, ClassReader.EXPAND_FRAMES));
+			return;
+		}
 		for (IMixinInfo each : mixins) check(each);
 		Map<String, List<Hook>> untouched = HookRegistry.all();
 		ClassNode node = read(shape.complete, ClassReader.EXPAND_FRAMES);
@@ -136,6 +150,7 @@ final class Reshaper {
 		boolean isInterface = (node.access & Opcodes.ACC_INTERFACE) != 0;
 		MethodNode probe = probe(node);
 		if (!isInterface) node.methods.add(probe);
+		if (startsLate) node.methods.add(emptyStart());
 		NotLiveException problem = null;
 		try {
 			mixin.apply(node, mixins);
@@ -203,6 +218,13 @@ final class Reshaper {
 		return probe;
 	}
 
+	/** What the game does at the start of the class is over. Here is only room for what the new mods add. */
+	private static MethodNode emptyStart() {
+		MethodNode start = new MethodNode(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+		start.instructions.add(new InsnNode(Opcodes.RETURN));
+		return start;
+	}
+
 	private static List<AbstractInsnNode> preparation(MethodNode probe) {
 		AbstractInsnNode tail = tail(probe);
 		List<AbstractInsnNode> code = new ArrayList<>();
@@ -243,7 +265,9 @@ final class Reshaper {
 	private void check(IMixinInfo mixin) throws NotLiveException {
 		ClassNode node = mixin.getClassNode(ClassReader.SKIP_DEBUG);
 		for (MethodNode method : node.methods) {
-			if (mentions(method, "<clinit>") || LateMods.isThereForGood(shape.type) && mentions(method, "<init>")) {
+			if (LateStart.canRun(shape.loaded.name, method)) {
+				startsLate = true;
+			} else if (mentions(method, "<clinit>") || LateMods.isThereForGood(shape.type) && mentions(method, "<init>")) {
 				throw new NotLiveException("It changes how " + name() + " starts, and that has already happened");
 			}
 		}
@@ -283,7 +307,7 @@ final class Reshaper {
 		for (String parent : node.interfaces) addInterface(parent);
 	}
 
-	/** The game never calls an added method by itself. That is a problem if it should replace one of a parent. */
+	/** The game never calls an added method by itself. If it should replace one of a parent, that one has to help. */
 	private void checkAdded(MethodNode method) throws NotLiveException {
 		if ((method.access & (Opcodes.ACC_SYNCHRONIZED | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
 			throw new NotLiveException("It adds " + method.name + " to " + name() + " in a way that needs a restart");
@@ -291,7 +315,52 @@ final class Reshaper {
 		if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) != 0) return;
 		Members.Found inherited = members.find(shape.loaded.name, method.name, method.desc);
 		if (inherited == null || inherited.has(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) return;
-		throw new NotLiveException("It gives " + name() + " its own " + method.name + ", which Java only allows at the start");
+		ClassNode parent = inherited.owner();
+		boolean isInterface = (parent.access & Opcodes.ACC_INTERFACE) != 0;
+		if (parent.name.startsWith("java/") || inherited.has(NOT_FORWARDED) || !inherited.has(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)
+				|| isInterface && !isOnlyIn(parent.name, shape.loaded.name, method.name, method.desc)) throw tooLateFor(method.name);
+		shape.overrides.put(method.name + method.desc, parent.name);
+	}
+
+	private NotLiveException tooLateFor(String method) {
+		return new NotLiveException("It gives " + name() + " its own " + method + ", which Java only allows at the start");
+	}
+
+	/** Whether no other interface of the class has something to say about the method. */
+	private boolean isOnlyIn(String parent, String type, String name, String desc) {
+		return members.interfacesWith(type, name, desc).stream().allMatch(each -> members.isImplemented(parent, each));
+	}
+
+	/**
+	 * Makes sure that Java gets to a method through the parent that has it, and only for the right objects.
+	 *
+	 * @param changed internal names of the classes whose code gets links
+	 */
+	void checkOverrides(Set<String> changed) throws NotLiveException {
+		for (var each : shape.overrides.entrySet()) {
+			int split = each.getKey().indexOf('(');
+			String name = each.getKey().substring(0, split);
+			String desc = each.getKey().substring(split);
+			String parent = each.getValue();
+			for (String type = members.parent(shape.loaded.name); type != null && !type.equals(parent) && !type.startsWith("java/"); type = members.parent(type)) {
+				if (!changed.contains(type) && callsParent(type, name, desc)) throw tooLateFor(name);
+			}
+			if ((members.raw(parent).access & Opcodes.ACC_INTERFACE) == 0) continue;
+			for (Class<?> child : Boost.childrenOf(shape.type)) {
+				String type = child.getName().replace('.', '/');
+				Members.Found found = members.find(type, name, desc);
+				if (found != null && (found.owner().access & Opcodes.ACC_INTERFACE) != 0 && !isOnlyIn(parent, type, name, desc)) throw tooLateFor(name);
+			}
+		}
+	}
+
+	private static boolean callsParent(String type, String name, String desc) throws NotLiveException {
+		for (MethodNode method : read(Members.code(type), ClassReader.SKIP_DEBUG).methods) {
+			for (AbstractInsnNode insn : method.instructions) {
+				if (insn.getOpcode() == Opcodes.INVOKESPECIAL && insn instanceof MethodInsnNode call && call.name.equals(name) && call.desc.equals(desc)) return true;
+			}
+		}
+		return false;
 	}
 
 	/** Step 2: writes the code, now that all classes are known. */
@@ -308,6 +377,8 @@ final class Reshaper {
 		for (MethodNode method : complete.methods) {
 			Shape.Added added = shape.added(method.name, method.desc);
 			if (added == null) {
+				Shape.Added own = shape.forwards.get(method.name + method.desc);
+				if (own != null) forward(method, own, hidden);
 				inPlace.change(method);
 				replace(Members.method(result, method.name, method.desc), method);
 			} else {
@@ -317,6 +388,7 @@ final class Reshaper {
 				method.visibleAnnotations = method.invisibleAnnotations = null;
 				method.visibleParameterAnnotations = method.invisibleParameterAnnotations = null;
 				method.visibleAnnotableParameterCount = method.invisibleAnnotableParameterCount = 0;
+				if (startsLate && isCalledAtStart(method.name)) GateExtension.open(method);
 				hidden.methods.add(method);
 			}
 		}
@@ -334,6 +406,34 @@ final class Reshaper {
 		} catch (RuntimeException | LinkageError e) {
 			throw new NotLiveException("Its code for " + name() + " needs a restart", e);
 		}
+	}
+
+	/** The mods are still off then, but this is the only time that it runs. */
+	private boolean isCalledAtStart(String method) {
+		for (AbstractInsnNode insn : start.instructions) {
+			if (insn instanceof MethodInsnNode call && call.owner.equals(shape.loaded.name) && call.name.equals(method)) return true;
+		}
+		return false;
+	}
+
+	/** The code goes next to the class. What stays only decides which code to run. */
+	private void forward(MethodNode method, Shape.Added own, ClassNode hidden) {
+		MethodNode moved = asStatic(own.name(), own.movedDesc(), method.instructions, method);
+		moved.localVariables = method.localVariables;
+		hidden.methods.add(moved);
+		InsnList code = new InsnList();
+		int slot = 0;
+		for (Type argument : Type.getArgumentTypes(own.movedDesc())) {
+			code.add(new VarInsnNode(argument.getOpcode(Opcodes.ILOAD), slot));
+			slot += argument.getSize();
+		}
+		code.add(new InvokeDynamicInsnNode(method.name, own.movedDesc(), FORWARD, shape.loaded.name, method.desc));
+		code.add(new InsnNode(Type.getReturnType(method.desc).getOpcode(Opcodes.IRETURN)));
+		method.instructions = code;
+		method.tryCatchBlocks = new ArrayList<>();
+		method.localVariables = null;
+		method.maxLocals = slot;
+		method.maxStack = slot + 2;
 	}
 
 	private static void replace(MethodNode old, MethodNode next) {

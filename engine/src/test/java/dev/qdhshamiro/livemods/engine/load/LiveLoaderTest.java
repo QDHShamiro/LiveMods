@@ -44,6 +44,7 @@ import mini.game.Safe;
 import mod.e.ModE;
 import mod.f.Shelf;
 import mod.g.ModG;
+import mod.open.Robber;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
@@ -163,8 +164,6 @@ class LiveLoaderTest {
 
 	static List<Arguments> tooClosed() {
 		return List.of(
-				arguments("safe", "extendable class mini/game/Safe", "Safe"),
-				arguments("vault", "accessible class mini/game/Vault", "Vault"),
 				arguments("clean", "extendable method mini/game/Room clean (Ljava/lang/String;)Ljava/lang/String;", "clean"),
 				arguments(null, "inject-interface mini/game/Room mini/game/Named", "Named"),
 				arguments(null, "extend-enum mini/game/Room NEW", "Room"));
@@ -229,6 +228,21 @@ class LiveLoaderTest {
 		assertTrue(mod.findPath("fabric.mod.json").isPresent());
 		assertTrue(refuse(jar).getMessage().contains("running already"));
 		Files.delete(jar);
+	}
+
+	/** Java has these classes for a long time. It works because they were open from the start. */
+	@Test
+	@Order(2)
+	void buildsOnWhatTheGameKeepsForItself() throws Exception {
+		Path jar = withTweaks("mod-open", "mod/open", """
+				accessWidener v2 official
+				extendable class mini/game/Safe
+				accessible method mini/game/Safe <init> (I)V
+				accessible class mini/game/Vault
+				""");
+		assertEquals(Set.of("mod-open"), bring(jar).on());
+		assertEquals(9, Robber.size());
+		assertEquals(6, Robber.rob());
 	}
 
 	@Test
