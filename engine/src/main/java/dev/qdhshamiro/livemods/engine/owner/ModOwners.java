@@ -1,13 +1,17 @@
 package dev.qdhshamiro.livemods.engine.owner;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Path;
 import java.security.CodeSource;
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,6 +40,16 @@ public final class ModOwners {
 	private static final Map<String, Integer> BY_URL = new ConcurrentHashMap<>();
 	private static final Map<String, Integer> BY_MERGED_METHOD = new ConcurrentHashMap<>();
 	private static final WeakIdentityMap<Integer> BY_OBJECT = new WeakIdentityMap<>();
+	private static final WeakIdentityMap<Integer> BY_WRAPPED = new WeakIdentityMap<>();
+	/** Libraries that do not wear the badge of one. */
+	private static final Set<String> UNMARKED = Set.of("malilib", "almanac", "kuma_api", "libipn");
+	/** What a lambda or an inner class without a name took with it. Empty for every other class. */
+	private static final ClassValue<List<Field>> CAPTURED = new ClassValue<>() {
+		@Override
+		protected List<Field> computeValue(Class<?> type) {
+			return captured(type);
+		}
+	};
 	private static final ClassValue<Integer> BY_CLASS = new ClassValue<>() {
 		@Override
 		protected Integer computeValue(Class<?> type) {
@@ -63,9 +77,9 @@ public final class ModOwners {
 		BY_JAR.put(real(jar), gate);
 	}
 
-	/** Libraries say so themselves, for the list of Mod Menu. MaLiLib does not. */
+	/** Libraries say so themselves, for the list of Mod Menu. */
 	private static boolean isLibrary(ModMetadata mod) {
-		if (mod.getId().equals("malilib")) return true;
+		if (UNMARKED.contains(mod.getId())) return true;
 		if (!(mod.getCustomValue("modmenu") instanceof CustomValue.CvObject about) || !(about.get("badges") instanceof CustomValue.CvArray badges)) return false;
 		for (CustomValue badge : badges) {
 			if (badge.getType() == CustomValue.CvType.STRING && badge.getAsString().equals("library")) return true;
@@ -89,12 +103,67 @@ public final class ModOwners {
 		return BY_CLASS.get(type);
 	}
 
-	/** Like {@link #of(Class)}, but also for things that carry a class of the game and were handed to {@link #remember}. */
+	/**
+	 * Like {@link #of(Class)}, but also for things that carry a class of the game and were handed to {@link #remember},
+	 * and for the callbacks a library wraps around those of another mod.
+	 */
 	public static int ofObject(Object thing) {
 		int gate = of(thing.getClass());
-		if (gate != UNKNOWN) return gate;
-		Integer known = BY_OBJECT.get(thing);
-		return known == null ? UNKNOWN : known;
+		if (gate == UNKNOWN) {
+			Integer known = BY_OBJECT.get(thing);
+			return known == null ? UNKNOWN : known;
+		}
+		if (!LIBRARIES.contains(gate) || CAPTURED.get(thing.getClass()).isEmpty()) return gate;
+		Integer wrapped = BY_WRAPPED.get(thing);
+		if (wrapped == null) {
+			int inside = ofCaptured(thing, 3);
+			wrapped = inside == UNKNOWN ? gate : inside;
+			BY_WRAPPED.put(thing, wrapped);
+		}
+		return wrapped;
+	}
+
+	/**
+	 * A library that registers {@code x -> callback.run()} does it in the name of whoever made the callback. What all
+	 * mods share takes nothing of a mod with it and stays the work of the library.
+	 *
+	 * @return the gate of the mod whose thing was taken along, or {@link #UNKNOWN}
+	 */
+	private static int ofCaptured(Object wrapper, int depth) {
+		for (Field field : CAPTURED.get(wrapper.getClass())) {
+			Object value;
+			try {
+				value = field.get(wrapper);
+			} catch (IllegalAccessException closed) {
+				continue;
+			}
+			if (value == null) continue;
+			int gate = of(value.getClass());
+			if (gate == UNKNOWN) {
+				Integer known = BY_OBJECT.get(value);
+				if (known != null) return known;
+			} else if (gate >= 0 && !LIBRARIES.contains(gate)) {
+				return gate;
+			} else if (gate >= 0 && depth > 1) {
+				int inside = ofCaptured(value, depth - 1);
+				if (inside != UNKNOWN) return inside;
+			}
+		}
+		return UNKNOWN;
+	}
+
+	private static List<Field> captured(Class<?> type) {
+		String name = type.getName();
+		if (!type.isHidden() && !type.isSynthetic() && !name.substring(name.lastIndexOf('$') + 1).matches("\\d+")) return List.of();
+		List<Field> fields = new ArrayList<>();
+		try {
+			for (Field field : type.getDeclaredFields()) {
+				if (!Modifier.isStatic(field.getModifiers()) && !field.getType().isPrimitive() && field.trySetAccessible()) fields.add(field);
+			}
+		} catch (LinkageError aTypeThatIsNotThere) {
+			return List.of();
+		}
+		return List.copyOf(fields);
 	}
 
 	/** Has to be called while the mod that made this is still among the callers. */
