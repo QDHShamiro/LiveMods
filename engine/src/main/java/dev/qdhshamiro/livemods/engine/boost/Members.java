@@ -12,11 +12,12 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
 
+import dev.qdhshamiro.livemods.engine.boot.OpenGame;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 /**
- * What classes look like in their jar, before any mod. Mods only ever open members up, so a member that is public here
- * is public for sure. For all others {@link Links#member} finds a way.
+ * What classes look like in their jar, before any mod, and with what LiveMods has opened. Mods only ever open members
+ * up, so a member that is public here is public for sure. For all others {@link Links#member} finds a way.
  */
 final class Members {
 	private final Map<String, ClassNode> known = new HashMap<>();
@@ -46,6 +47,7 @@ final class Members {
 	ClassNode raw(String name) {
 		if (known.containsKey(name)) return known.get(name);
 		byte[] code = load(name);
+		if (code != null && OpenGame.isOpen(name)) OpenGame.open(code);
 		ClassNode node = code == null ? null : Reshaper.read(code, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
 		known.put(name, node);
 		return node;

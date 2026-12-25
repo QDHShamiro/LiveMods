@@ -34,6 +34,7 @@ import org.spongepowered.asm.mixin.transformer.ext.ITargetClassContext;
 import org.spongepowered.asm.util.ReEntranceLock;
 
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
+import dev.qdhshamiro.livemods.engine.boot.OpenGame;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
@@ -106,11 +107,12 @@ final class LateMixins implements IExtension {
 
 	/** The loader gives every class to Mixin through here. */
 	private void watch() throws ReflectiveOperationException {
-		ClassLoader game = FabricLauncherBase.getLauncher().getTargetClassLoader();
-		Object loader = field(game.getClass(), "delegate").get(game);
-		field(loader.getClass(), "mixinTransformer").set(loader, Proxy.newProxyInstance(IMixinTransformer.class.getClassLoader(), new Class<?>[] {IMixinTransformer.class}, (proxy, method, arguments) -> {
+		Object loader = OpenGame.loader();
+		Field field = OpenGame.transformer(loader);
+		Object current = field.get(loader);
+		field.set(loader, Proxy.newProxyInstance(IMixinTransformer.class.getClassLoader(), new Class<?>[] {IMixinTransformer.class}, (proxy, method, arguments) -> {
 			synchronized (transformer) {
-				Object result = call(transformer, method, arguments);
+				Object result = call(current, method, arguments);
 				if (method.getName().equals("transformClassBytes")) passed.add(((String) arguments[0]).replace('.', '/'));
 				return result;
 			}

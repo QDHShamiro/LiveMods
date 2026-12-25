@@ -37,6 +37,12 @@ public final class LiveEngine {
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			problem = e.toString();
 			LOG.error("Live switching is off, this Fabric Loader version is not supported", e);
+			return;
+		}
+		try {
+			OpenGame.watch();
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			LOG.warn("Some mods will need a restart, because this Fabric Loader version does not let LiveMods open the game", e);
 		}
 	}
 
