@@ -59,6 +59,8 @@ public final class LateObjects {
 			// nobody can add to its lists from here on, and all mods have started
 			"io.wispforest.owo.mixin.MinecraftMixin.afterFabricHook",
 			"io.wispforest.owo.mixin.MinecraftMixin.afterQuiltHook",
+			// creates what the mod itself draws with, for a window that has to be there
+			"io.wispforest.owo.mixin.ui.MinecraftMixin.initBlurRenderer",
 			// adds a renderer next to those of the game
 			"fi.dy.masa.malilib.mixin.render.MixinGameRenderer.malilib_injectSpecialGuiRenderer",
 			// waits for the end of the loading screen, which is long over
@@ -78,6 +80,11 @@ public final class LateObjects {
 			"fi.dy.masa.malilib.mixin.client.MixinMinecraft.malilib_onPreGameInit",
 			"fi.dy.masa.malilib.mixin.client.MixinMinecraft.malilib_onInitComplete",
 			"fuzs.puzzleslib.fabric.mixin.client.MinecraftFabricMixin.init"));
+
+	/** Fields that nobody but their own object looks at, and each time anew. Internal names of old and new versions of the game. */
+	static final Set<String> OWN_PARTS = new HashSet<>(List.of(
+			// where packs come from
+			"net/minecraft/class_3283.field_14227", "net/minecraft/server/packs/repository/PackRepository.sources"));
 
 	/** Types in the order in which the game creates them. */
 	private static final Set<Class<?>> TYPES = new LinkedHashSet<>();
@@ -113,12 +120,13 @@ public final class LateObjects {
 	}
 
 	/**
+	 * @param type  internal name of the class with the constructor
 	 * @param isNew whether a class belongs to the new mods
 	 * @return whether this hook into the constructor of such an object is no reason for a restart
 	 */
-	static boolean canWait(ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
+	static boolean canWait(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
 		if (isOver(mixin, hook)) return true;
-		return (ALSO_LATER.contains(name(mixin, hook)) || isAtTheEnd(hook) && !replacesParts(mixin, hook, isNew)) && hasAllValues(hook);
+		return (ALSO_LATER.contains(name(mixin, hook)) || isAtTheEnd(hook) && !replacesParts(type, mixin, hook, isNew)) && hasAllValues(hook);
 	}
 
 	static boolean isOver(ClassNode mixin, MethodNode hook) {
@@ -143,13 +151,13 @@ public final class LateObjects {
 	}
 
 	/** Others have taken what was in a field of the game long ago, and would go on with that. */
-	private static boolean replacesParts(ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
+	private static boolean replacesParts(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
 		Set<MethodNode> seen = new HashSet<>(List.of(hook));
 		Deque<MethodNode> open = new ArrayDeque<>(seen);
 		while (!open.isEmpty()) {
 			for (AbstractInsnNode insn : open.pop().instructions) {
 				if (insn instanceof FieldInsnNode field && (field.getOpcode() == Opcodes.PUTFIELD || field.getOpcode() == Opcodes.PUTSTATIC)) {
-					if (field.owner.equals(mixin.name) ? isShadow(mixin, field) : !isNew.test(field.owner)) return true;
+					if (field.owner.equals(mixin.name) ? isShadow(mixin, field) && !OWN_PARTS.contains(type + '.' + field.name) : !isNew.test(field.owner)) return true;
 				} else if (insn instanceof MethodInsnNode call && call.owner.equals(mixin.name)) {
 					follow(mixin, call.name, call.desc, seen, open);
 				} else if (insn instanceof InvokeDynamicInsnNode dynamic) {

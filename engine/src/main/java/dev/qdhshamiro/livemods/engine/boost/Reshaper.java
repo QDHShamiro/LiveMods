@@ -279,7 +279,7 @@ final class Reshaper {
 		for (MethodNode method : node.methods) {
 			if (LateStart.canRun(shape.loaded.name, method)) {
 				startsLate = true;
-			} else if (LateObjects.isThereForGood(shape.type) && mentions(method, "<init>") && LateObjects.canWait(node, method, isNew)) {
+			} else if (LateObjects.isThereForGood(shape.type) && mentions(method, "<init>") && LateObjects.canWait(shape.loaded.name, node, method, isNew)) {
 				if (!LateObjects.isOver(node, method)) tooLate.computeIfAbsent(mixin.getClassName(), key -> new ArrayList<>()).add(method.name);
 			} else if (mentions(method, "<clinit>") || LateObjects.isThereForGood(shape.type) && mentions(method, "<init>")) {
 				throw tooLate();

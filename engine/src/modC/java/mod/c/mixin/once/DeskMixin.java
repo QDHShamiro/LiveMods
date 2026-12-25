@@ -16,9 +16,12 @@ abstract class DeskMixin {
 	@Shadow
 	@Final
 	public List<String> log;
+	@Shadow
+	public int drawers;
 
 	@Inject(method = "<init>", at = @At("RETURN"))
 	private void ready(CallbackInfo info) {
 		log.add("desk");
+		drawers *= 2;
 	}
 }

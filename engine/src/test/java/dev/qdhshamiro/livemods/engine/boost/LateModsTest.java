@@ -96,6 +96,7 @@ class LateModsTest {
 		LateObjects.value(String.class, () -> "later");
 		LateObjects.ALSO_LATER.add("mod.c.mixin.once.LobbyMixin.named");
 		LateObjects.OVER.add("mod.c.mixin.once.LobbyMixin.over");
+		LateObjects.OWN_PARTS.add("mini/game/Desk.drawers");
 		assertTrue(Boost.isOn());
 	}
 
@@ -430,6 +431,7 @@ class LateModsTest {
 		IllegalStateException problem = assertThrows(IllegalStateException.class, () -> LateObjects.run(gates));
 		assertTrue(problem.getMessage().contains("broken <init>"), problem.getMessage());
 		assertEquals(List.of("oak", "desk"), oldLobby.desk.log);
+		assertEquals(6, oldLobby.desk.drawers);
 		assertEquals(List.of("main3", "named later", "ready 8 [oak, desk]"), oldLobby.log);
 		assertFalse(LateObjects.isWaiting(Desk.class, gates));
 		LateObjects.run(gates);
