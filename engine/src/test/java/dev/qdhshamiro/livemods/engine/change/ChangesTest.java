@@ -81,6 +81,29 @@ class ChangesTest {
 		assertFalse(Gates.isOn(B));
 	}
 
+	@Test
+	void aRemovedModStaysAway() throws IOException {
+		aTookB();
+		changes.remove(B, jar);
+		assertEquals(List.of(A), changes.turn(A, true).orElseThrow().change().on());
+		assertFalse(Gates.isOn(B));
+		assertTrue(changes.isLeaving(jar));
+		changes.undo();
+		changes.undo();
+		assertEquals(List.of(A, B), changes.turn(A, true).orElseThrow().change().on(), "nobody has removed it any more");
+	}
+
+	@Test
+	void whatAProfileWantsOffStaysOff() throws IOException {
+		aTookB();
+		changes.profile("pvp", List.of(), List.of(B));
+		restart(false);
+		assertEquals(List.of(A), changes.turn(A, true).orElseThrow().change().on());
+		changes.turn(B, true);
+		aTookB();
+		assertEquals(List.of(A, B), changes.turn(A, true).orElseThrow().change().on(), "the player had it on since then");
+	}
+
 	/** As if mod B needed mod A. */
 	private void aTookB() throws IOException {
 		new Journal(game).add(new Change(Kind.OFF, A, List.of(), List.of(A, B), List.of()));

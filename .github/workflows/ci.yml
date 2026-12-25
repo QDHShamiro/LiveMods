@@ -8,8 +8,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  # Maven Central answers so many builds at once with "too many requests" for a while
-  RETRY: -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
+  GRADLE: -I .github/mirror.init.gradle --stacktrace -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
   JAVAS: -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64
 jobs:
   engine:
@@ -36,7 +35,7 @@ jobs:
         with:
           cache-read-only: false
       - run: >
-          ./gradlew :engine:build --stacktrace $RETRY $JAVAS -Ptest_java=${{ matrix.java }}
+          ./gradlew :engine:build $GRADLE $JAVAS -Ptest_java=${{ matrix.java }}
           -Ploader_version=${{ matrix.loader }} -Pmixin_version=${{ matrix.mixin }} -Pfabric_base_version=${{ matrix.events }}
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -75,7 +74,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
-      - run: ./gradlew :mod:${{ matrix.minecraft }}:build --configure-on-demand --stacktrace $RETRY
+      - run: ./gradlew :mod:${{ matrix.minecraft }}:build --configure-on-demand $GRADLE
       - uses: actions/upload-artifact@v4
         with:
           name: livemods-${{ matrix.minecraft }}
@@ -97,5 +96,6 @@ jobs:
           path: |
             run/gametest/*.log
             run/gametest/*.json
+            run/gametest/threads.txt
             run/gametest/screenshots
             run/gametest/crash-reports

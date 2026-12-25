@@ -14,7 +14,9 @@ public final class LayerSwitch {
 	}
 
 	public static IdentifiedLayer added(IdentifiedLayer layer) {
-		return choose(ModOwners.ofObject(ModOwners.remember(layer)), layer, nothing(layer));
+		int gate = ModOwners.ofObject(ModOwners.remember(layer));
+		// most of them are a class of Fabric around the code of the mod
+		return choose(gate < 0 ? ModOwners.ofCaller() : gate, layer, nothing(layer));
 	}
 
 	public static Function<IdentifiedLayer, IdentifiedLayer> replacing(Function<IdentifiedLayer, IdentifiedLayer> replacer) {
