@@ -1,0 +1,349 @@
+package dev.qdhshamiro.livemods.engine.boost;
+
+import java.lang.invoke.CallSite;
+import java.lang.invoke.ConstantCallSite;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandleInfo;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodHandles.Lookup;
+import java.lang.invoke.MethodType;
+import java.lang.invoke.MutableCallSite;
+import java.lang.invoke.SwitchPoint;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.objectweb.asm.Opcodes;
+
+/**
+ * Connects code to things that Java cannot reach by itself, because they came while the game was running. The code that
+ * LiveMods changes calls these methods, each place in the code only once. After that Java runs it like a normal call.
+ */
+public final class Links {
+	private static final Lookup SELF = MethodHandles.lookup();
+	/** In front of the name of an added method when it stands in for a method handle. */
+	static final String ADDED = "\0livemods:";
+	/** What the default method of an interface is called when it takes the object as an argument. */
+	static final String DEFAULT = "livemods$default$";
+
+	private static final MethodHandle FIND_IMPLEMENTATION;
+	private static final MethodHandle FIND_DIRECT;
+	private static final MethodHandle IS_CLASS;
+	private static final MethodHandle IMPLEMENTS;
+	private static SwitchPoint current = new SwitchPoint();
+
+	static {
+		try {
+			FIND_IMPLEMENTATION = SELF.findVirtual(Virtual.class, "find", MethodType.methodType(MethodHandle.class, Object.class));
+			FIND_DIRECT = SELF.findVirtual(Direct.class, "find", MethodType.methodType(MethodHandle.class));
+			IS_CLASS = SELF.findStatic(Links.class, "isClass", MethodType.methodType(boolean.class, Class.class, Object.class));
+			IMPLEMENTS = SELF.findVirtual(Implements.class, "test", MethodType.methodType(boolean.class, Object.class));
+		} catch (ReflectiveOperationException e) {
+			throw new ExceptionInInitializerError(e);
+		}
+	}
+
+	private Links() {
+	}
+
+	/** Calls that already found their target have to look again, because a class got more members. */
+	static synchronized void refresh() {
+		SwitchPoint old = current;
+		current = new SwitchPoint();
+		SwitchPoint.invalidateAll(new SwitchPoint[] {old});
+	}
+
+	private static synchronized SwitchPoint current() {
+		return current;
+	}
+
+	/** A method that a mod added to a loaded class. */
+	public static CallSite method(Lookup caller, String name, MethodType type, String owner, String desc, int opcode) throws ReflectiveOperationException {
+		Class<?> target = load(caller, owner);
+		Shape.Added added = added(target, name, desc);
+		if (added.isVirtual() && opcode != Opcodes.INVOKESPECIAL) return new Virtual(caller, target, name, type, desc);
+		return new Direct(target, name, type, desc);
+	}
+
+	private static Shape.Added added(Class<?> owner, String name, String desc) {
+		Shape shape = Shape.of(owner);
+		Shape.Added added = shape == null ? null : shape.added(name, desc);
+		if (added == null) throw new NoSuchMethodError(owner.getName() + '.' + name + desc);
+		return added;
+	}
+
+	/** A field that a mod added to a loaded class. */
+	public static CallSite field(Lookup caller, String name, MethodType type, String owner, String desc, int opcode) throws ReflectiveOperationException {
+		Shape shape = shape(caller, owner);
+		Slots slots = shape == null ? null : shape.slotsWith(name, desc);
+		if (slots == null) throw new NoSuchFieldError(owner + '.' + name + ' ' + desc);
+		int index = slots.indexOf(name, desc);
+		boolean read = opcode == Opcodes.GETFIELD || opcode == Opcodes.GETSTATIC;
+		return new ConstantCallSite((read ? slots.getter(index) : slots.setter(index)).asType(type));
+	}
+
+	/**
+	 * A member of a loaded class that is not public. With the mod there from the start it would be, or the code would sit
+	 * in the class itself.
+	 *
+	 * @param from the class that is allowed to use the member, usually the owner
+	 */
+	public static CallSite member(Lookup caller, String name, MethodType type, String owner, String desc, int opcode, String from) throws ReflectiveOperationException {
+		Class<?> target = load(caller, owner);
+		Class<?> user = load(caller, from);
+		MethodType wanted = desc.startsWith("(") ? methodType(desc, target) : null;
+		ReflectiveOperationException problem;
+		try {
+			return new ConstantCallSite(find(MethodHandles.privateLookupIn(user, SELF), target, name, type, wanted, opcode).asType(type));
+		} catch (ReflectiveOperationException e) {
+			problem = e;
+		}
+		if (opcode == Opcodes.INVOKESPECIAL && target.isInterface() && user != target) return member(caller, name, type, owner, desc, opcode, owner);
+		if (opcode != Opcodes.NEW && opcode != Opcodes.INVOKESPECIAL) {
+			for (Class<?> parent = target; parent != null; parent = parent.getSuperclass()) {
+				try {
+					return new ConstantCallSite(find(MethodHandles.privateLookupIn(parent, SELF), parent, name, type, wanted, opcode).asType(type));
+				} catch (ReflectiveOperationException next) {
+					problem.addSuppressed(next);
+				}
+			}
+		}
+		throw problem;
+	}
+
+	private static MethodHandle find(Lookup in, Class<?> owner, String name, MethodType type, MethodType wanted, int opcode) throws ReflectiveOperationException {
+		return switch (opcode) {
+			case Opcodes.GETFIELD -> in.findGetter(owner, name, type.returnType());
+			case Opcodes.GETSTATIC -> in.findStaticGetter(owner, name, type.returnType());
+			case Opcodes.PUTFIELD -> findSetter(in, owner, name, type.parameterType(1));
+			case Opcodes.PUTSTATIC -> in.findStaticSetter(owner, name, type.parameterType(0));
+			case Opcodes.INVOKESTATIC -> in.findStatic(owner, name, wanted);
+			case Opcodes.INVOKESPECIAL -> in.findSpecial(owner, name, wanted, in.lookupClass());
+			case Opcodes.NEW -> in.findConstructor(owner, wanted);
+			default -> in.findVirtual(owner, name, wanted);
+		};
+	}
+
+	/** Mods may write into fields that do not change in the normal game. */
+	private static MethodHandle findSetter(Lookup in, Class<?> owner, String name, Class<?> type) throws ReflectiveOperationException {
+		try {
+			return in.findSetter(owner, name, type);
+		} catch (IllegalAccessException isFinal) {
+			Field field = owner.getDeclaredField(name);
+			if (Modifier.isStatic(field.getModifiers())) throw isFinal;
+			field.setAccessible(true);
+			return in.unreflectSetter(field);
+		}
+	}
+
+	/** A lambda or something similar whose code is an added method. */
+	public static CallSite rebind(Lookup caller, String name, MethodType type, MethodHandle bootstrap, String owner, Object... arguments) throws Throwable {
+		Shape shape = shape(caller, owner);
+		if (shape == null) throw new NoSuchMethodError(owner);
+		Object[] all = new Object[arguments.length + 3];
+		all[0] = shape.code;
+		all[1] = name;
+		all[2] = type;
+		for (int i = 0; i < arguments.length; i++) {
+			if (arguments[i] instanceof String text && text.startsWith(ADDED)) {
+				int split = text.indexOf('(');
+				Shape.Added added = shape.added(text.substring(ADDED.length(), split), text.substring(split));
+				if (added == null) throw new NoSuchMethodError(owner + '.' + text.substring(ADDED.length()));
+				all[i + 3] = shape.find(added);
+			} else {
+				all[i + 3] = arguments[i];
+			}
+		}
+		return (CallSite) bootstrap.invokeWithArguments(all);
+	}
+
+	/** A method of an interface that a mod gave to a class of the game. */
+	public static CallSite duck(Lookup caller, String name, MethodType type, String owner, String desc) throws ReflectiveOperationException {
+		return new Virtual(caller, load(caller, owner), name, type, desc);
+	}
+
+	/** Whether an object would be an instance of this interface if the mod had been there from the start. */
+	public static CallSite isDuck(Lookup caller, String name, MethodType type, String owner) throws ReflectiveOperationException {
+		return new ConstantCallSite(IMPLEMENTS.bindTo(new Implements(load(caller, owner))).asType(type));
+	}
+
+	private static boolean isClass(Class<?> expected, Object thing) {
+		return thing != null && thing.getClass() == expected;
+	}
+
+	private static Shape shape(Lookup caller, String owner) throws ClassNotFoundException {
+		return Shape.of(load(caller, owner));
+	}
+
+	private static Class<?> load(Lookup caller, String name) throws ClassNotFoundException {
+		return Class.forName(name.replace('/', '.'), false, caller.lookupClass().getClassLoader());
+	}
+
+	private static MethodType methodType(String desc, Class<?> near) {
+		return MethodType.fromMethodDescriptorString(desc, near.getClassLoader() == null ? Links.class.getClassLoader() : near.getClassLoader());
+	}
+
+	/** The class itself, its parents and everything they implement, closest first. */
+	private static Set<Class<?>> family(Class<?> type) {
+		Set<Class<?>> all = new LinkedHashSet<>();
+		for (Class<?> parent = type; parent != null; parent = parent.getSuperclass()) all.add(parent);
+		for (Class<?> parent : List.copyOf(all)) addInterfaces(parent, all);
+		return all;
+	}
+
+	private static void addInterfaces(Class<?> type, Set<Class<?>> all) {
+		for (Class<?> parent : type.getInterfaces()) {
+			if (all.add(parent)) addInterfaces(parent, all);
+		}
+	}
+
+	private static final class Implements {
+		private final Class<?> duck;
+		private volatile ClassValue<Boolean> known;
+		private volatile SwitchPoint valid;
+
+		Implements(Class<?> duck) {
+			this.duck = duck;
+		}
+
+		boolean test(Object thing) {
+			if (thing == null || duck.isInstance(thing)) return thing != null;
+			if (valid == null || valid.hasBeenInvalidated()) {
+				valid = current();
+				known = new ClassValue<>() {
+					@Override
+					protected Boolean computeValue(Class<?> type) {
+						return family(type).stream().map(Shape::of).anyMatch(shape -> shape != null && shape.interfaces.contains(duck.getName().replace('.', '/')));
+					}
+				};
+			}
+			return known.get(thing.getClass());
+		}
+	}
+
+	/** Always the same method, until the next mod joins. */
+	private static final class Direct extends MutableCallSite {
+		private final Class<?> owner;
+		private final String name;
+		private final String desc;
+		private final MethodHandle search;
+		private MethodHandle last;
+
+		Direct(Class<?> owner, String name, MethodType type, String desc) throws ReflectiveOperationException {
+			super(type);
+			this.owner = owner;
+			this.name = name;
+			this.desc = desc;
+			search = MethodHandles.foldArguments(MethodHandles.exactInvoker(type), FIND_DIRECT.bindTo(this));
+			find();
+		}
+
+		private synchronized MethodHandle find() throws ReflectiveOperationException {
+			SwitchPoint valid = current();
+			Shape shape = Shape.of(owner);
+			// old code that is still running may need something that Mixin calls by another name now
+			boolean outdated = last != null && shape != null && shape.added(name, desc) == null;
+			if (!outdated) last = Shape.of(owner).find(added(owner, name, desc)).asType(type());
+			setTarget(valid.guardWithTest(last, search));
+			return last;
+		}
+	}
+
+	/** Depends on the object. Remembers the class it saw first, which is the only one at most places. */
+	private static final class Virtual extends MutableCallSite {
+		private final Lookup caller;
+		private final Class<?> owner;
+		private final String name;
+		private final String desc;
+		private final MethodHandle search;
+		private boolean seenOne;
+		private ClassValue<MethodHandle> known;
+		private SwitchPoint valid;
+
+		Virtual(Lookup caller, Class<?> owner, String name, MethodType type, String desc) {
+			super(type);
+			this.caller = caller;
+			this.owner = owner;
+			this.name = name;
+			this.desc = desc;
+			MethodHandle find = FIND_IMPLEMENTATION.bindTo(this).asType(MethodType.methodType(MethodHandle.class, type.parameterType(0)));
+			search = MethodHandles.foldArguments(MethodHandles.exactInvoker(type), find);
+			setTarget(search);
+		}
+
+		private synchronized MethodHandle find(Object thing) {
+			if (thing == null) throw new NullPointerException("Cannot call " + owner.getName() + '.' + name + "() because the object is null");
+			if (valid == null || valid.hasBeenInvalidated()) {
+				valid = current();
+				seenOne = false;
+				known = new ClassValue<>() {
+					@Override
+					protected MethodHandle computeValue(Class<?> type) {
+						try {
+							return implementation(type).asType(type());
+						} catch (ReflectiveOperationException e) {
+							throw (Error) new IncompatibleClassChangeError(type.getName() + " has no " + owner.getName() + '.' + name + desc).initCause(e);
+						}
+					}
+				};
+			}
+			MethodHandle found = known.get(thing.getClass());
+			if (!seenOne) {
+				seenOne = true;
+				MethodHandle isClass = IS_CLASS.bindTo(thing.getClass()).asType(MethodType.methodType(boolean.class, type().parameterType(0)));
+				setTarget(valid.guardWithTest(MethodHandles.guardWithTest(isClass, found, search), search));
+			}
+			return found;
+		}
+
+		/** The closest parent wins, no matter whether it had the method all along or got it from a mod. */
+		private MethodHandle implementation(Class<?> type) throws ReflectiveOperationException {
+			MethodType plain = methodType(desc, owner);
+			for (Class<?> parent = type; parent != null; parent = parent.getSuperclass()) {
+				Shape shape = Shape.of(parent);
+				Shape.Added added = shape == null ? null : shape.added(name, desc);
+				if (added != null && added.isVirtual()) return shape.find(added);
+				MethodHandle own = declared(parent, plain);
+				if (own != null) return own;
+			}
+			if (owner.isAssignableFrom(type)) return caller.findVirtual(owner, name, plain);
+			MethodHandle found = defaultFor(type, plain.insertParameterTypes(0, Object.class));
+			if (found == null) throw new NoSuchMethodException(owner.getName() + '.' + name + desc);
+			return found;
+		}
+
+		private MethodHandle declared(Class<?> parent, MethodType plain) {
+			try {
+				Lookup in = MethodHandles.privateLookupIn(parent, SELF);
+				MethodHandle found = in.findVirtual(parent, name, plain);
+				MethodHandleInfo info = in.revealDirect(found);
+				return info.getDeclaringClass() == parent && !Modifier.isPrivate(info.getModifiers()) ? found : null;
+			} catch (ReflectiveOperationException e) {
+				return null;
+			}
+		}
+
+		/** @return the default method of the most precise interface that mods gave to this class, or null */
+		private MethodHandle defaultFor(Class<?> type, MethodType wanted) throws ReflectiveOperationException {
+			Class<?> best = null;
+			MethodHandle found = null;
+			for (Class<?> parent = type; parent != null; parent = parent.getSuperclass()) {
+				Shape shape = Shape.of(parent);
+				if (shape == null) continue;
+				for (String each : shape.interfaces) {
+					Class<?> duck = Class.forName(each.replace('/', '.'), false, parent.getClassLoader());
+					if (best != null && !best.isAssignableFrom(duck)) continue;
+					try {
+						found = MethodHandles.privateLookupIn(duck, SELF).findStatic(duck, DEFAULT + name, wanted);
+						best = duck;
+					} catch (NoSuchMethodException | IllegalAccessException notHere) {
+						// one of the others
+					}
+				}
+			}
+			return found;
+		}
+	}
+}

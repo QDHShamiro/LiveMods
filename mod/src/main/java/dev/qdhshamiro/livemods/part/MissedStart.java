@@ -1,0 +1,44 @@
+package dev.qdhshamiro.livemods.part;
+
+import java.util.BitSet;
+
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+
+/** The game and the world have started without the new mods. {@link SessionPart} goes on from here. */
+public final class MissedStart extends LatePart {
+	@Override
+	public String name() {
+		return "start";
+	}
+
+	@Override
+	void tell(Minecraft client, BitSet mods) {
+		Listeners.of(ClientLifecycleEvents.CLIENT_STARTED, mods).onClientStarted(client);
+		MinecraftServer server = client.getSingleplayerServer();
+		if (server != null) server.execute(() -> tell(server, mods));
+		if (client.level == null) return;
+		Listeners.of(CommonLifecycleEvents.TAGS_LOADED, mods).onTagsLoaded(client.level.registryAccess(), true);
+		Listeners.of(ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE, mods).afterWorldChange(client, client.level);
+	}
+
+	private static void tell(MinecraftServer server, BitSet mods) {
+		Listeners.of(ServerLifecycleEvents.SERVER_STARTING, mods).onServerStarting(server);
+		for (ServerLevel level : server.getAllLevels()) Listeners.of(ServerWorldEvents.LOAD, mods).onWorldLoad(server, level);
+		Listeners.of(ServerLifecycleEvents.SERVER_STARTED, mods).onServerStarted(server);
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			Listeners.of(ServerPlayConnectionEvents.INIT, mods).onPlayInit(player.connection, server);
+			Listeners.of(ServerPlayConnectionEvents.JOIN, mods).onPlayReady(player.connection, ServerPlayNetworking.getSender(player), server);
+		}
+	}
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "livemods-late",
+  "version": "1.0.0",
+  "name": "LiveMods late mod",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.qdhshamiro.livemods.late.Late"]
+  },
+  "mixins": ["livemods-late.mixins.json"],
+  "depends": {
+    "fabric-api": "*"
+  }
+}

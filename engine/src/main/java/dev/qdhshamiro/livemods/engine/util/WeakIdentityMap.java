@@ -1,4 +1,4 @@
-package dev.qdhshamiro.livemods.engine.owner;
+package dev.qdhshamiro.livemods.engine.util;
 
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
@@ -6,8 +6,8 @@ import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Remembers a number for an object without keeping the object alive and without calling its equals or hashCode. */
-final class WeakIdentityMap {
+/** Remembers something about an object without keeping the object alive and without calling its equals or hashCode. */
+public final class WeakIdentityMap<V> {
 	private static final class Key extends WeakReference<Object> {
 		private final int hash;
 
@@ -29,19 +29,20 @@ final class WeakIdentityMap {
 		}
 	}
 
-	private final Map<Key, Integer> values = new ConcurrentHashMap<>();
+	private final Map<Key, V> values = new ConcurrentHashMap<>();
 	private final ReferenceQueue<Object> dead = new ReferenceQueue<>();
 
-	void put(Object object, int value) {
+	public void put(Object object, V value) {
 		for (Reference<?> gone = dead.poll(); gone != null; gone = dead.poll()) values.remove(gone);
 		values.put(new Key(object, dead), value);
 	}
 
-	int get(Object object, int fallback) {
-		return values.getOrDefault(new Key(object, null), fallback);
+	/** @return null if nothing is known about it */
+	public V get(Object object) {
+		return values.get(new Key(object, null));
 	}
 
-	int size() {
+	public int size() {
 		return values.size();
 	}
 }

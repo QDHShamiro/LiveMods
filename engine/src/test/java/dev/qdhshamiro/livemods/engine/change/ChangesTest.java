@@ -2,27 +2,35 @@ package dev.qdhshamiro.livemods.engine.change;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import dev.qdhshamiro.livemods.engine.change.Change.Kind;
+import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 
 class ChangesTest {
 	private static final String A = "mod-a";
 	private static final String GONE = "not-loaded";
+	private static final String NEW = "new-mod";
 
-	@TempDir
+	/** Nobody can delete the copy of a mod that has joined. */
+	@TempDir(cleanup = CleanupMode.NEVER)
 	Path temp;
 	private Path game;
 	private Path jar;
@@ -145,6 +153,35 @@ class ChangesTest {
 		int steps = 0;
 		while (changes.undo().isPresent()) steps++;
 		assertEquals(Journal.STEPS, steps);
+	}
+
+	/** One test, because a mod cannot join the same game twice. */
+	@Test
+	void anAddedModCanGoAndComeBack() throws Exception {
+		Path added = jar.resolveSibling("new.jar");
+		try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(added))) {
+			out.putNextEntry(new ZipEntry("fabric.mod.json"));
+			out.write("{\"schemaVersion\": 1, \"id\": \"new-mod\", \"version\": \"1.0.0\", \"depends\": {\"mod-a\": \"*\"}}".getBytes(StandardCharsets.UTF_8));
+		}
+		changes.turn(A, false);
+		Outcome outcome = changes.add(changes.look(List.of(added)));
+		assertEquals(List.of(), outcome.problems());
+		assertEquals(new Change(Kind.ADD, NEW, List.of(NEW, A), List.of(), List.of(new Move("livemods/removed/new.jar", "mods/new.jar"))), outcome.change());
+		assertTrue(Gates.isOn(NEW) && Gates.isOn(A));
+		assertEquals(Map.of(), changes.movesAtExit(), "it is there already");
+		assertEquals(added, changes.jarOf(NEW).orElseThrow());
+
+		changes.undo();
+		assertFalse(Gates.isOn(NEW) || Gates.isOn(A));
+		assertEquals(Map.of(added, removed("new.jar")), changes.movesAtExit());
+		changes.turn(NEW, true);
+		assertTrue(Gates.isOn(NEW) && Gates.isOn(A));
+		assertEquals(Map.of(), changes.movesAtExit(), "it stays");
+		changes.undo();
+		assertEquals(Map.of(added, removed("new.jar")), changes.movesAtExit());
+		end();
+		assertTrue(Files.exists(removed("new.jar")));
+		assertThrows(IllegalArgumentException.class, () -> changes.look(List.of(removed("new.jar"))));
 	}
 
 	@Test

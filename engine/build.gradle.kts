@@ -13,12 +13,20 @@ java {
     withSourcesJar()
 }
 
-// A tiny game and two mods, so that the tests run with the real loader and the real Mixin but without Minecraft.
+// A tiny game and four mods, so that the tests run with the real loader and the real Mixin but without Minecraft.
 val harness = sourceSets.create("harness")
 val game = sourceSets.create("game")
 val modA = sourceSets.create("modA")
 val modB = sourceSets.create("modB")
 val mods = listOf(modA, modB)
+// These two are not there at the start, the tests add them to the running game.
+val modC = sourceSets.create("modC")
+val modD = sourceSets.create("modD")
+val lateMods = listOf(modC, modD)
+// These join as real jars, packed by the tests. They are written against the open classes in "wide", like mods with an
+// access widener.
+val wide = sourceSets.create("wide")
+val live = sourceSets.create("live")
 
 val loaderVersion = property("loader_version") as String
 val loaderLibraries = listOf(
@@ -32,23 +40,31 @@ val loaderLibraries = listOf(
 )
 val fabricEvents = "net.fabricmc.fabric-api:fabric-api-base:${property("fabric_base_version")}"
 val gson = "com.google.code.gson:gson:2.10.1" // the game brings it, this is the oldest one
+val jna = "net.java.dev.jna:jna:5.12.1" // the game brings it too
 val mixinExtras = "io.github.llamalad7:mixinextras-fabric:${property("mixinextras_version")}"
 
 dependencies {
     loaderLibraries.forEach {
         compileOnly(it)
         testImplementation(it)
-        (mods + harness).forEach { set -> set.compileOnlyConfigurationName(it) }
+        (mods + lateMods + harness + live).forEach { set -> set.compileOnlyConfigurationName(it) }
     }
     compileOnly(mixinExtras)
     compileOnly(gson)
     testImplementation(gson)
-    mods.forEach {
+    compileOnly(jna)
+    testImplementation(jna)
+    wide.compileOnlyConfigurationName(game.output)
+    live.compileOnlyConfigurationName(wide.output)
+    live.compileOnlyConfigurationName(game.output)
+    live.compileOnlyConfigurationName(fabricEvents) { isTransitive = false }
+    live.compileOnlyConfigurationName(mixinExtras)
+    (mods + lateMods).forEach {
         it.compileOnlyConfigurationName(mixinExtras)
         it.compileOnlyConfigurationName(game.output)
     }
     testImplementation(game.output)
-    mods.forEach { testCompileOnly(it.output) }
+    (mods + lateMods + live).forEach { testCompileOnly(it.output) }
     testImplementation(fabricEvents) { isTransitive = false }
     testRuntimeOnly("com.google.guava:guava:33.3.1-jre")
     testRuntimeOnly("org.slf4j:slf4j-nop:2.0.17")
@@ -75,6 +91,9 @@ fun paths(vararg sets: SourceSet) = sets.joinToString(File.pathSeparator) { it.o
 
 tasks.test {
     useJUnitPlatform()
+    // A mod that has joined stays in its Java, so every class gets a fresh one.
+    setForkEvery(1)
+    maxParallelForks = 3
     val groups = (mods + sourceSets.main.get()).joinToString(File.pathSeparator.repeat(2)) { paths(it) }
     val gamePath = paths(game, sourceSets.test.get())
     val gameDir = layout.buildDirectory.dir("minigame").get().asFile.path
@@ -82,7 +101,12 @@ tasks.test {
     systemProperty("fabric.skipMcProvider", "true")
     systemProperty("mini.gamePath", gamePath)
     systemProperty("mini.gameDir", gameDir)
+    systemProperty("java.io.tmpdir", temporaryDir) // some files stay locked until the end, so they belong in here
     systemProperty("livemods.trace", "true")
+    systemProperty("mini.modC", paths(modC))
+    systemProperty("mini.modD", paths(modD))
+    systemProperty("mini.live", live.output.classesDirs.asPath)
+    inputs.files((lateMods + live).map { it.output })
     testLogging {
         events("failed")
         exceptionFormat = TestExceptionFormat.FULL

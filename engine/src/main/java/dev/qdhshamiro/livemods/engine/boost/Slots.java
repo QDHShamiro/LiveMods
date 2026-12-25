@@ -1,0 +1,119 @@
+package dev.qdhshamiro.livemods.engine.boost;
+
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.util.List;
+
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.FieldNode;
+
+import dev.qdhshamiro.livemods.engine.util.WeakIdentityMap;
+
+/** The fields one mod adds to a class. A loaded class cannot get new fields, so they are kept next to its objects. */
+final class Slots {
+	private static final MethodHandle VALUES;
+
+	static {
+		try {
+			VALUES = MethodHandles.lookup().findVirtual(Slots.class, "values", MethodType.methodType(Object[].class, Object.class));
+		} catch (ReflectiveOperationException e) {
+			throw new ExceptionInInitializerError(e);
+		}
+	}
+
+	private static final class Entry {
+		final Object[] values;
+		final Thread maker = Thread.currentThread();
+		volatile boolean ready;
+
+		Entry(Object[] values) {
+			this.values = values;
+		}
+	}
+
+	private final List<FieldNode> fields;
+	private final Object[] fresh;
+	private final Object[] statics;
+	private final WeakIdentityMap<Entry> objects = new WeakIdentityMap<>();
+	private MethodHandle setup;
+
+	Slots(List<FieldNode> fields) {
+		this.fields = fields;
+		fresh = fields.stream().map(Slots::initial).toArray();
+		statics = fresh.clone();
+	}
+
+	/** @param setup what the constructor of the mod's class does with these fields, takes the object */
+	void setup(MethodHandle setup) {
+		this.setup = setup;
+	}
+
+	/** Name and desc of each field. */
+	List<String> names() {
+		return fields.stream().map(field -> field.name + field.desc).toList();
+	}
+
+	int indexOf(String name, String desc) {
+		for (int i = 0; i < fields.size(); i++) {
+			if (fields.get(i).name.equals(name) && fields.get(i).desc.equals(desc)) return i;
+		}
+		return -1;
+	}
+
+	boolean isStatic(int index) {
+		return (fields.get(index).access & Opcodes.ACC_STATIC) != 0;
+	}
+
+	/** Reads the field. Takes the object, or nothing for a static field. */
+	MethodHandle getter(int index) {
+		return onValues(index, MethodHandles.insertArguments(MethodHandles.arrayElementGetter(Object[].class), 1, index));
+	}
+
+	/** Writes the field. Takes the object, or nothing for a static field, and the value. */
+	MethodHandle setter(int index) {
+		return onValues(index, MethodHandles.insertArguments(MethodHandles.arrayElementSetter(Object[].class), 1, index));
+	}
+
+	private MethodHandle onValues(int index, MethodHandle access) {
+		return isStatic(index) ? access.bindTo(statics) : MethodHandles.filterArguments(access, 0, VALUES.bindTo(this));
+	}
+
+	/** Objects that were there before the mod get their fields filled when somebody looks for the first time. */
+	private Object[] values(Object owner) {
+		Entry entry = objects.get(owner);
+		if (entry != null && (entry.ready || entry.maker == Thread.currentThread())) return entry.values;
+		synchronized (this) {
+			entry = objects.get(owner);
+			if (entry != null) return entry.values;
+			entry = new Entry(fresh.clone());
+			objects.put(owner, entry);
+			try {
+				if (setup != null) setup.invoke(owner);
+			} catch (RuntimeException | Error e) {
+				throw e;
+			} catch (Throwable e) {
+				throw new IllegalStateException(e);
+			} finally {
+				entry.ready = true;
+			}
+			return entry.values;
+		}
+	}
+
+	private static Object initial(FieldNode field) {
+		Object value = field.value;
+		return switch (Type.getType(field.desc).getSort()) {
+			case Type.BOOLEAN -> value instanceof Integer number && number != 0;
+			case Type.CHAR -> (char) (value instanceof Integer number ? number : 0);
+			case Type.BYTE -> (byte) (value instanceof Integer number ? number : 0);
+			case Type.SHORT -> (short) (value instanceof Integer number ? number : 0);
+			case Type.INT -> value == null ? (Object) 0 : value;
+			case Type.LONG -> value == null ? (Object) 0L : value;
+			case Type.FLOAT -> value == null ? (Object) 0F : value;
+			case Type.DOUBLE -> value == null ? (Object) 0D : value;
+			default -> value;
+		};
+	}
+}

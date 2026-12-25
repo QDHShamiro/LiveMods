@@ -1,0 +1,332 @@
+package dev.qdhshamiro.livemods.engine.load;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.junit.jupiter.api.io.CleanupMode;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
+import dev.qdhshamiro.livemods.engine.boost.Boost;
+import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
+import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
+import mini.game.Attic;
+import mini.game.Cellar;
+import mini.game.Room;
+import mini.game.Safe;
+import mod.e.ModE;
+import mod.f.Shelf;
+import mod.g.ModG;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+
+/** Real jars join the running mini game, first without Boost and then with it. */
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class LiveLoaderTest {
+	private static final Path CLASSES = Path.of(System.getProperty("mini.live"));
+	private static final String LAMP = " and a lamp";
+
+	@TempDir(cleanup = CleanupMode.NEVER)
+	static Path game;
+	private static LiveLoader loader;
+	private static Room old;
+
+	@BeforeAll
+	static void gameRuns() {
+		assertNull(LiveEngine.problem());
+		loader = new LiveLoader(game);
+		old = new Room(4);
+		new Safe().vault();
+		new Cellar();
+	}
+
+	private static String about(String id, String more) {
+		return "{\"schemaVersion\": 1, \"id\": \"" + id + "\", \"version\": \"1.0.0\"" + (more.isEmpty() ? "" : ", " + more) + "}";
+	}
+
+	private static String mixins(String type, String name) {
+		return "{\"required\": true, \"package\": \"" + type + "\", \"compatibilityLevel\": \"JAVA_17\", \"mixins\": [\"" + name + "\"]}";
+	}
+
+	private static byte[] text(String text) {
+		return text.getBytes(StandardCharsets.UTF_8);
+	}
+
+	/** @param classes a folder with classes, or null */
+	private static Path jar(String name, String classes, Map<String, byte[]> files) throws IOException {
+		Path jar = Files.createDirectories(game.resolve("mods")).resolve(name + ".jar");
+		try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
+			Map<String, byte[]> all = new TreeMap<>(files);
+			if (classes != null) {
+				try (Stream<Path> found = Files.walk(CLASSES.resolve(classes))) {
+					for (Path file : found.filter(Files::isRegularFile).toList()) all.put(CLASSES.relativize(file).toString().replace('\\', '/'), Files.readAllBytes(file));
+				}
+			}
+			for (Map.Entry<String, byte[]> file : all.entrySet()) {
+				ZipEntry entry = new ZipEntry(file.getKey());
+				entry.setTime(0); // the same mod is the same file every time
+				out.putNextEntry(entry);
+				out.write(file.getValue());
+			}
+		}
+		return jar;
+	}
+
+	private static Path jar(String id, String classes, String more) throws IOException {
+		return jar(id, classes, Map.of("fabric.mod.json", text(about(id, more))));
+	}
+
+	private static Path withTweaks(String id, String classes, String tweaks) throws IOException {
+		return jar(id, classes, Map.of("fabric.mod.json", text(about(id, "\"accessWidener\": \"some.accesswidener\"")), "some.accesswidener", text(tweaks)));
+	}
+
+	private static Path modE() throws IOException {
+		Path inner = jar("inner", "mod/f", Map.of("fabric.mod.json", text(about("mod-f", """
+				"entrypoints": {"main": ["mod.f.Shelf"]}, "languageAdapters": {"loud": "mod.f.Loud"}"""))));
+		byte[] library = Files.readAllBytes(inner);
+		Files.delete(inner);
+		return jar("mod-e", "mod/e", Map.of(
+				"META-INF/jars/f.jar", library,
+				"mod-e.mixins.json", text(mixins("mod.e.mixin", "RoomMixin")),
+				"mod-e.accesswidener", text("""
+						accessWidener v2 official
+						accessible field mini/game/Room size I
+						accessible method mini/game/Room clean (Ljava/lang/String;)Ljava/lang/String;
+						accessible method mini/game/Room <init> (Ljava/lang/String;)V
+						"""),
+				"fabric.mod.json", text(about("mod-e", """
+						"entrypoints": {"main": ["mod.e.ModE"], "client": [{"adapter": "loud", "value": "mod.e.ClientE"}]},
+						"mixins": ["mod-e.mixins.json"], "accessWidener": "mod-e.accesswidener",
+						"depends": {"mod-a": "*", "mod-f": ">=1.0.0", "minigame": "1.0.0"}, "jars": [{"file": "META-INF/jars/f.jar"}]"""))));
+	}
+
+	private static Joined bring(Path... jars) throws NotLiveException {
+		return loader.join(loader.look(List.of(jars)));
+	}
+
+	private static NotLiveException refuse(Path... jars) {
+		List<ModContainer> before = List.copyOf(FabricLoader.getInstance().getAllMods());
+		NotLiveException problem = assertThrows(NotLiveException.class, () -> bring(jars));
+		System.out.println("INFO " + jars[0].getFileName() + ": " + problem.getMessage() + (problem.getCause() == null ? "" : " <- " + problem.getCause()));
+		assertEquals(before, List.copyOf(FabricLoader.getInstance().getAllMods()));
+		assertEquals("room", old.describe());
+		return problem;
+	}
+
+	static List<Arguments> refused() {
+		return List.of(
+				arguments("needs", "\"depends\": {\"mod-z\": \"*\"}", "mod-z"),
+				arguments("breaks", "\"breaks\": {\"mod-a\": \"*\"}", "mod-a"),
+				arguments("early", "\"entrypoints\": {\"preLaunch\": [\"some.Type\"]}", "before the game starts"),
+				arguments("server", "\"environment\": \"server\"", "only for servers"),
+				arguments("mod-a", "", "running already"),
+				arguments("fabric-events-v9", "", "from the start"),
+				arguments("language", "\"entrypoints\": {\"main\": [{\"adapter\": \"kotlin\", \"value\": \"some.Type\"}]}", "language kotlin"),
+				arguments("mixins", "\"mixins\": [\"missing.mixins.json\"]", "mixins"),
+				arguments("widener", "\"accessWidener\": \"missing.accesswidener\"", "missing.accesswidener"),
+				arguments("provides", "\"provides\": [\"mod-a\"]", "replaces mod-a"));
+	}
+
+	@Order(1)
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("refused")
+	void saysNoToWhatDoesNotFit(String id, String more, String reason) throws IOException {
+		assertTrue(refuse(jar(id, null, more)).getMessage().contains(reason));
+	}
+
+	static List<Arguments> tooClosed() {
+		return List.of(
+				arguments("safe", "extendable class mini/game/Safe", "Safe"),
+				arguments("vault", "accessible class mini/game/Vault", "Vault"),
+				arguments("clean", "extendable method mini/game/Room clean (Ljava/lang/String;)Ljava/lang/String;", "clean"),
+				arguments(null, "inject-interface mini/game/Room mini/game/Named", "Named"),
+				arguments(null, "extend-enum mini/game/Room NEW", "Room"));
+	}
+
+	private static void checkTooClosed(String classes, String line, String reason) throws IOException {
+		boolean isNew = line.startsWith("inject") || line.startsWith("extend-");
+		Path jar = withTweaks("closed-" + reason.toLowerCase(), classes == null ? null : "mod/no/" + classes, (isNew ? "classTweaker v2 official\n" : "accessWidener v2 official\n") + line + "\n");
+		assertTrue(refuse(jar).getMessage().contains(reason));
+	}
+
+	@Order(1)
+	@ParameterizedTest(name = "{1}")
+	@MethodSource("tooClosed")
+	void saysNoToWhatStaysClosed(String classes, String line, String reason) throws IOException {
+		checkTooClosed(classes, line, reason);
+	}
+
+	@Test
+	@Order(1)
+	void saysNoToOtherFiles() throws IOException {
+		assertTrue(refuse(jar("other", null, Map.of("plugin.yml", text("name: Other")))).getMessage().contains("not a Fabric mod"));
+		assertTrue(refuse(jar("broken", null, Map.of("fabric.mod.json", text("{")))).getMessage().contains("damaged"));
+		assertTrue(refuse(Files.writeString(game.resolve("mods/text.jar"), "no jar")).getMessage().contains("damaged"));
+		assertTrue(refuse(game.resolve("mods/missing.jar")).getMessage().contains("read"));
+		assertTrue(refuse(withTweaks("names", null, "accessWidener v2 intermediary\n")).getMessage().contains("this version of the game"));
+	}
+
+	@Test
+	@Order(2)
+	void joinsWithoutBoost() throws Exception {
+		Path jar = jar("mod-g", "mod/g", Map.of(
+				"mod-g.mixins.json", text(mixins("mod.g.mixin", "AtticMixin")),
+				"g.accesswidener", text("""
+						accessWidener v2 official
+						accessible field mini/game/Attic boxes I
+						accessible method mini/game/Attic dust (I)Ljava/lang/String;
+						"""),
+				"fabric.mod.json", text(about("mod-g", """
+						"entrypoints": {"main": ["mod.g.ModG"]}, "mixins": ["mod-g.mixins.json"], "accessWidener": "g.accesswidener\""""))));
+		NewMods found = loader.look(List.of(jar));
+		assertEquals(Set.of("mod-g"), found.ids());
+		assertFalse(FabricLoader.getInstance().isModLoaded("mod-g"));
+
+		Joined joined = loader.join(found);
+		assertEquals(List.of(), joined.problems());
+		assertEquals(Set.of("mod-g"), joined.on());
+		assertEquals("attic with 7", ModG.atStart, "its mixins wait until it is ready");
+		assertEquals("attic with 7" + LAMP, new Attic().describe());
+		assertEquals("dust7", ModG.peek(new Attic()));
+		assertEquals(List.of("g"), ModG.heard());
+
+		SwitchBoard.set("mod-g", false);
+		assertEquals("attic with 7", new Attic().describe());
+		assertEquals(List.of(), ModG.heard());
+		SwitchBoard.set("mod-g", true);
+		assertEquals("attic with 7" + LAMP, new Attic().describe());
+		assertEquals(List.of("g"), ModG.heard());
+
+		ModContainer mod = FabricLoader.getInstance().getModContainer("mod-g").orElseThrow();
+		assertEquals(List.of(jar.toAbsolutePath().normalize()), mod.getOrigin().getPaths());
+		assertTrue(mod.findPath("fabric.mod.json").isPresent());
+		assertTrue(refuse(jar).getMessage().contains("running already"));
+		Files.delete(jar);
+	}
+
+	@Test
+	@Order(3)
+	void joinsTogether() throws Exception {
+		Path user = jar("mod-i", null, "\"depends\": {\"mod-j\": \"*\"}");
+		assertTrue(refuse(user).getMessage().contains("mod-j"));
+		List<String> seen = new ArrayList<>();
+		SwitchBoard.add(new SwitchBoard.Part() {
+			@Override
+			public String name() {
+				return "seen";
+			}
+
+			@Override
+			public void joined(BitSet gates) {
+				seen.add("joined " + names(gates) + (Gates.isOn("mod-i") || Gates.isOn("mod-j") ? " on" : " off"));
+			}
+
+			@Override
+			public void after(BitSet gates, boolean on) {
+				seen.add((on ? "on " : "off ") + names(gates));
+			}
+		});
+		assertEquals(Set.of("mod-i", "mod-j"), bring(user, jar("mod-j", null, "")).on());
+		assertEquals(List.of("joined [mod-i, mod-j] off", "on [mod-i, mod-j]"), seen);
+	}
+
+	private static List<String> names(BitSet gates) {
+		return gates.stream().mapToObj(Gates::nameOf).sorted().toList();
+	}
+
+	@Test
+	@Order(4)
+	void aBrokenModStaysOff() throws Exception {
+		SwitchBoard.set("mod-a", false);
+		Joined joined = bring(jar("mod-h", "mod/h", "\"entrypoints\": {\"main\": [\"mod.h.ModH\"]}, \"depends\": {\"mod-a\": \"*\"}"), jar("mod-n", null, "\"depends\": {\"mod-h\": \"*\"}"));
+		assertEquals(Set.of("mod-h", "mod-n"), joined.broken());
+		assertEquals(Set.of(), joined.on());
+		assertEquals(Set.of(), joined.woken());
+		assertEquals(1, joined.problems().size());
+		assertFalse(Gates.isOn("mod-h") || Gates.isOn("mod-n") || Gates.isOn("mod-a"));
+		SwitchBoard.set("mod-a", true);
+	}
+
+	@Test
+	@Order(5)
+	void joinsWithBoostAfterItWasRefused() throws Exception {
+		Path jar = modE();
+		assertTrue(refuse(jar).getMessage().contains("Boost"));
+		assertEquals(1, old.doors());
+		Boost.start(game);
+		SwitchBoard.set("mod-a", false);
+
+		Joined joined = bring(jar);
+		System.out.println("INFO joined in " + joined.nanos() / 1_000_000 + " ms");
+		assertEquals(List.of(), joined.problems());
+		assertEquals(Set.of("mod-e", "mod-f"), joined.on());
+		assertEquals(Set.of("mod-a"), joined.woken());
+		assertTrue(Gates.isOn("mod-a"));
+		assertEquals(List.of("main of e", "shelf", "MOD-E", "client of e"), Shelf.THINGS);
+		assertEquals(11, old.doors());
+		assertEquals("size5", ModE.peek(old));
+		assertEquals("cellar", ModE.peek(new Cellar()));
+		assertEquals("me4", ModE.make("me").later().get());
+
+		assertEquals(Set.of("mod-f", "mod-e"), SwitchBoard.set("mod-f", false).moved());
+		assertEquals(1, old.doors());
+		SwitchBoard.set("mod-e", true);
+		assertTrue(Gates.isOn("mod-f"));
+		assertEquals(11, old.doors());
+	}
+
+	@Order(6)
+	@ParameterizedTest(name = "{1}")
+	@MethodSource("tooClosed")
+	void evenBoostDoesNotOpenEverything(String classes, String line, String reason) throws IOException {
+		checkTooClosed(classes, line, reason);
+	}
+
+	@Test
+	@Order(7)
+	void looksAgainIfSomebodyWasFaster() throws Exception {
+		NewMods first = loader.look(List.of(jar("mod-x", null, "")));
+		NewMods second = loader.look(List.of(jar("mod-y", null, "\"breaks\": {\"mod-x\": \"*\"}")));
+		assertEquals(Set.of("mod-x"), loader.join(first).on());
+		assertThrows(NotLiveException.class, () -> loader.join(second));
+		assertThrows(NotLiveException.class, () -> loader.join(first), "twice");
+	}
+
+	@Test
+	@Order(8)
+	void cleansUpAtTheNextStart() throws IOException {
+		Path other = Files.createDirectories(game.resolve("other"));
+		Path copy = Files.createDirectories(other.resolve("livemods/live/0123")).resolve("mod.jar");
+		Files.writeString(copy, "old");
+		new LiveLoader(other).clean();
+		assertFalse(Files.exists(other.resolve("livemods/live")));
+		assertTrue(Files.exists(other.resolve("livemods")));
+	}
+}

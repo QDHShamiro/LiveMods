@@ -10,8 +10,11 @@ version = "${property("version")}+${property("minecraft_version")}"
 val probe = sourceSets.create("probe") {
     compileClasspath += sourceSets.main.get().compileClasspath
 }
+val late = sourceSets.create("late") {
+    compileClasspath += sourceSets.main.get().compileClasspath
+}
 val gametest = sourceSets.create("gametest") {
-    compileClasspath += sourceSets.main.get().run { compileClasspath + output } + probe.output
+    compileClasspath += sourceSets.main.get().run { compileClasspath + output } + probe.output + late.output
 }
 val gametestMods = configurations.create("gametestMods") {
     isTransitive = false
@@ -46,7 +49,7 @@ tasks.processResources {
 }
 
 // For the game test LiveMods, the test and the probe are normal mods, so they run next to the original jars of others.
-val gametestJars = listOf(probe, gametest).map { set ->
+val (probeJar, gametestJar, lateJar) = listOf(probe, gametest, late).map { set ->
     val dev = tasks.register<Jar>(set.getTaskName(null, "devJar")) {
         from(set.output)
         archiveClassifier = "${set.name}-dev"
@@ -61,7 +64,11 @@ val gametestJars = listOf(probe, gametest).map { set ->
 }
 val gametestMod = tasks.register<Sync>("gametestMod") {
     description = "Collects everything scripts/gametest.py needs"
-    from(tasks.remapJar, gametestJars, gametestMods)
+    from(tasks.remapJar, probeJar, gametestJar, gametestMods)
+    from(lateJar) {
+        into("late")
+        rename { "livemods-late.jar" }
+    }
     into(layout.buildDirectory.dir("gametest"))
 }
 tasks.assemble { dependsOn(gametestMod) }

@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods.engine.owner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +15,8 @@ import dev.qdhshamiro.livemods.engine.gate.Gates;
 import mini.game.Game;
 import mini.game.Listener;
 import mod.a.ModA;
+
+import dev.qdhshamiro.livemods.engine.util.WeakIdentityMap;
 
 class ModOwnersTest {
 	private static final int A = Gates.gateOf("mod-a");
@@ -47,7 +50,7 @@ class ModOwnersTest {
 	/** Nobody may keep them alive or call their equals. */
 	@Test
 	void forgottenListenersAreCollected() throws InterruptedException {
-		WeakIdentityMap map = new WeakIdentityMap();
+		WeakIdentityMap<Integer> map = new WeakIdentityMap<>();
 		List<Object> kept = new ArrayList<>();
 		for (int i = 0; i < 100; i++) {
 			Object listener = Proxy.newProxyInstance(Game.class.getClassLoader(), new Class<?>[] {Listener.class}, (proxy, method, args) -> {
@@ -62,7 +65,7 @@ class ModOwnersTest {
 			map.put(ModOwnersTest.class, 1);
 		}
 		assertEquals(2, map.size());
-		assertEquals(7, map.get(kept.get(0), -1));
-		assertEquals(-1, map.get(new Object(), -1));
+		assertEquals(7, map.get(kept.get(0)));
+		assertNull(map.get(new Object()));
 	}
 }

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["GameMixin", "PorchMixin", "RoomAccess", "RoomMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

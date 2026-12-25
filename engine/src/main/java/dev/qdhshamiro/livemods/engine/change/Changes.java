@@ -16,7 +16,11 @@ import net.fabricmc.loader.api.metadata.ModOrigin;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
+import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.change.Change.Kind;
+import dev.qdhshamiro.livemods.engine.load.Joined;
+import dev.qdhshamiro.livemods.engine.load.LiveLoader;
+import dev.qdhshamiro.livemods.engine.load.NewMods;
 
 /** Everything a player can do with a mod. It works at once, is still there after the next start, and can be taken back. */
 public final class Changes {
@@ -31,19 +35,53 @@ public final class Changes {
 
 	private final Path game;
 	private final Journal journal;
+	private final LiveLoader loader;
 
 	/** @param game folder of the game */
 	public Changes(Path game) {
 		this.game = game.toAbsolutePath().normalize();
 		journal = new Journal(this.game);
+		loader = new LiveLoader(this.game);
 	}
 
-	/** @return empty if there is nothing to change */
+	/** A mod that was going to be removed stays if it goes on again. Empty if there is nothing to change. */
 	public Optional<Outcome> turn(String mod, boolean on) {
 		SwitchResult result = SwitchBoard.set(mod, on);
 		if (result.moved().isEmpty()) return Optional.empty();
 		List<String> moved = List.copyOf(result.moved());
-		return Optional.of(keep(new Change(on ? Kind.ON : Kind.OFF, mod, on ? moved : List.of(), on ? List.of() : moved, List.of()), result));
+		return Optional.of(keep(new Change(on ? Kind.ON : Kind.OFF, mod, on ? moved : List.of(), on ? List.of() : moved, on ? staying(moved) : List.of()), result));
+	}
+
+	private List<Move> staying(List<String> mods) {
+		Map<Path, Path> leaving = journal.pending();
+		return mods.stream().map(this::jarOf).flatMap(Optional::stream).filter(leaving::containsKey).map(jar -> new Move(name(leaving.get(jar)), name(jar))).toList();
+	}
+
+	/**
+	 * Finds out whether new mods can join the running game. Changes nothing and can run on any thread.
+	 *
+	 * @param jars in the folder for mods, the one the player wants first
+	 * @throws NotLiveException if they need a restart or do not fit. They run after the next start if their jars stay
+	 */
+	public NewMods look(List<Path> jars) throws NotLiveException {
+		if (!jars.stream().allMatch(this::isInFolder)) throw new IllegalArgumentException(jars + " are not in the folder for mods");
+		return loader.look(jars);
+	}
+
+	/**
+	 * Lets new mods join.
+	 *
+	 * @return with the mods that failed at their start as missing
+	 */
+	public Outcome add(NewMods found) throws NotLiveException {
+		Joined joined = loader.join(found);
+		List<String> on = new ArrayList<>(joined.on());
+		on.addAll(joined.woken());
+		List<Move> moves = found.jars().stream().map(jar -> new Move(freeName(jar), name(jar))).toList();
+		List<String> problems = new ArrayList<>(joined.problems());
+		Change change = new Change(Kind.ADD, found.first(), on, List.of(), moves);
+		save(change, problems);
+		return new Outcome(change, joined.nanos(), List.copyOf(joined.broken()), problems);
 	}
 
 	/** Turns the mod off. Its jar goes into a folder of LiveMods when the game ends, so nothing is lost. */
@@ -52,10 +90,9 @@ public final class Changes {
 	}
 
 	Optional<Outcome> remove(String mod, Path jar) {
-		String from = game.relativize(jar).toString().replace('\\', '/');
 		if (journal.pending().containsKey(jar)) return Optional.empty();
 		SwitchResult result = SwitchBoard.set(mod, false);
-		return Optional.of(keep(new Change(Kind.REMOVE, mod, List.of(), List.copyOf(result.moved()), List.of(new Move(from, freeName(jar)))), result));
+		return Optional.of(keep(new Change(Kind.REMOVE, mod, List.of(), List.copyOf(result.moved()), List.of(new Move(name(jar), freeName(jar)))), result));
 	}
 
 	/** The jar of a mod in the folder for mods. Empty for the game, for mods inside other jars and for everything elsewhere. */
@@ -63,7 +100,15 @@ public final class Changes {
 		Optional<ModOrigin> origin = FabricLoader.getInstance().getModContainer(mod).map(ModContainer::getOrigin)
 				.filter(found -> found.getKind() == ModOrigin.Kind.PATH && found.getPaths().size() == 1);
 		return origin.map(found -> found.getPaths().get(0).toAbsolutePath().normalize())
-				.filter(jar -> jar.startsWith(game.resolve("mods")) && Files.isRegularFile(jar));
+				.filter(jar -> isInFolder(jar) && Files.isRegularFile(jar));
+	}
+
+	private boolean isInFolder(Path jar) {
+		return jar.toAbsolutePath().normalize().startsWith(game.resolve("mods"));
+	}
+
+	private String name(Path file) {
+		return game.relativize(file.toAbsolutePath().normalize()).toString().replace('\\', '/');
 	}
 
 	/** What {@link #undo()} would take back. */
@@ -91,6 +136,7 @@ public final class Changes {
 	 * @param takenBack the last moves made the game crash
 	 */
 	public List<String> started(boolean takenBack) {
+		loader.clean();
 		List<String> problems = new ArrayList<>();
 		Set<String> loaded = FabricLoader.getInstance().getAllMods().stream().map(mod -> mod.getMetadata().getId()).collect(Collectors.toSet());
 		try {
@@ -109,12 +155,16 @@ public final class Changes {
 
 	private Outcome keep(Change change, SwitchResult result) {
 		List<String> problems = new ArrayList<>(result.problems());
+		save(change, problems);
+		return new Outcome(change, result.nanos(), missing(change.on()), problems);
+	}
+
+	private void save(Change change, List<String> problems) {
 		try {
 			journal.add(change);
 		} catch (IOException e) {
 			problems.add("not saved: " + e);
 		}
-		return new Outcome(change, result.nanos(), missing(change.on()), problems);
 	}
 
 	private static long move(List<String> mods, boolean on, List<String> problems) {

@@ -1,0 +1,103 @@
+package dev.qdhshamiro.livemods.engine.load;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+
+import org.spongepowered.asm.logging.ILogger;
+import org.spongepowered.asm.service.MixinService;
+
+import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
+import dev.qdhshamiro.livemods.engine.board.SwitchResult;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
+import net.fabricmc.loader.impl.ModContainerImpl;
+
+/** The first moments of mods that have just joined. A mod that fails stays off, and so does everything that needs it. */
+final class Start {
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
+	private static volatile boolean running;
+
+	private final List<ModContainerImpl> mods;
+	private final Set<String> ids;
+	private final Set<String> failed = new LinkedHashSet<>();
+	private final Set<String> woken = new LinkedHashSet<>();
+	private final List<String> problems = new ArrayList<>();
+
+	Start(NewMods fresh) {
+		mods = fresh.mods();
+		ids = fresh.ids();
+	}
+
+	static boolean isRunning() {
+		return running;
+	}
+
+	/** @param nanos when it all began */
+	Joined run(long nanos) {
+		SwitchBoard.forgetGraph();
+		for (ModContainerImpl mod : mods) attempt(mod.getMetadata().getId(), () -> LoaderAccess.addAdapters(mod));
+		for (ModContainerImpl mod : mods) attempt(mod.getMetadata().getId(), () -> LoaderAccess.addEntrypoints(mod));
+		for (String id : ids) wakeWhatItNeeds(id);
+		running = true;
+		try {
+			start("main", ModInitializer.class, ModInitializer::onInitialize);
+			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
+		} finally {
+			running = false;
+		}
+
+		Set<String> on = new LinkedHashSet<>();
+		Set<String> broken = new LinkedHashSet<>();
+		for (String id : ids) (isBroken(id) ? broken : on).add(id);
+		if (!on.isEmpty()) problems.addAll(SwitchBoard.joined(on));
+		for (String id : on) problems.addAll(SwitchBoard.set(id, true).problems());
+		if (on.isEmpty()) {
+			for (String id : woken) problems.addAll(SwitchBoard.set(id, false).problems());
+			woken.clear();
+		}
+		return new Joined(on, broken, woken, System.nanoTime() - nanos, List.copyOf(problems));
+	}
+
+	private void wakeWhatItNeeds(String id) {
+		for (String needed : SwitchBoard.preview(id, true)) {
+			if (ids.contains(needed)) continue;
+			SwitchResult result = SwitchBoard.set(needed, true);
+			woken.addAll(result.moved());
+			problems.addAll(result.problems());
+		}
+	}
+
+	private <T> void start(String key, Class<T> type, Consumer<T> initialize) {
+		for (EntrypointContainer<T> entry : FabricLoader.getInstance().getEntrypointContainers(key, type)) {
+			String id = entry.getProvider().getMetadata().getId();
+			if (ids.contains(id) && !isBroken(id)) attempt(id, () -> initialize.accept(entry.getEntrypoint()));
+		}
+	}
+
+	/** Whether the mod or one that has to go on with it has failed. */
+	private boolean isBroken(String id) {
+		return failed.contains(id) || !Collections.disjoint(SwitchBoard.preview(id, true), failed);
+	}
+
+	private interface Step {
+		void run() throws Exception;
+	}
+
+	/** The game goes on, no matter what a mod throws. */
+	private void attempt(String id, Step step) {
+		try {
+			step.run();
+		} catch (Throwable e) {
+			LOG.error("{} failed at its start", id, e);
+			failed.add(id);
+			problems.add(id + ": " + e);
+		}
+	}
+}

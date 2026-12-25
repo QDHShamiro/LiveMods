@@ -3,6 +3,8 @@ package dev.qdhshamiro.livemods.command;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -20,12 +22,14 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 
+import dev.qdhshamiro.livemods.Adding;
 import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
+import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.restart.GameRestart;
 
-/** {@code /livemods on|off|remove <mod>}, {@code /livemods undo} and {@code /livemods restart} */
+/** {@code /livemods on|off|remove <mod>}, {@code add <file>}, {@code undo}, {@code restart} and {@code boost on|off} */
 public final class LiveModsCommand {
 	private interface Action {
 		Optional<Outcome> run(String mod);
@@ -39,6 +43,12 @@ public final class LiveModsCommand {
 				.then(forMod("on", mod -> !SwitchBoard.preview(mod, true).isEmpty(), mod -> LiveMods.changes().turn(mod, true)))
 				.then(forMod("off", mod -> !SwitchBoard.preview(mod, false).isEmpty(), mod -> LiveMods.changes().turn(mod, false)))
 				.then(forMod("remove", mod -> LiveMods.changes().jarOf(mod).isPresent(), mod -> LiveMods.changes().remove(mod)))
+				.then(literal("add").then(argument("file", StringArgumentType.greedyString())
+						.suggests((command, builder) -> SharedSuggestionProvider.suggest(waiting(), builder))
+						.executes(command -> add(command.getSource(), StringArgumentType.getString(command, "file")))))
+				.then(literal("boost")
+						.then(literal("on").executes(command -> boost(command.getSource(), true)))
+						.then(literal("off").executes(command -> boost(command.getSource(), false))))
 				.then(literal("undo").executes(command -> later(command, () -> LiveMods.changes().undo())))
 				.then(literal("restart").executes(command -> {
 					command.getSource().getClient().schedule(GameRestart::now);
@@ -54,6 +64,34 @@ public final class LiveModsCommand {
 					String mod = StringArgumentType.getString(command, "mod");
 					return later(command, () -> action.run(mod));
 				}));
+	}
+
+	private static List<String> waiting() {
+		try {
+			return Adding.waiting().stream().map(jar -> jar.getFileName().toString()).toList();
+		} catch (IOException e) {
+			return List.of();
+		}
+	}
+
+	private static int add(FabricClientCommandSource source, String file) {
+		Path jar = Adding.folder().resolve(Path.of(file).getFileName());
+		Adding.start(List.of(jar)).whenComplete((outcome, problem) -> {
+			if (outcome != null) report(source, outcome);
+			else source.sendError(Component.literal(problem instanceof NotLiveException ? problem.getMessage() : problem.toString()));
+		});
+		return 1;
+	}
+
+	private static int boost(FabricClientCommandSource source, boolean on) {
+		try {
+			LiveMods.settings().setBoost(on);
+			source.sendFeedback(Component.literal(on ? "Boost is on, more mods can join without a restart" : "Boost is off after the next start"));
+			return 1;
+		} catch (IOException e) {
+			source.sendError(Component.literal("Not saved: " + e));
+			return 0;
+		}
 	}
 
 	/** Not right away, because the commands themselves may be about to change. */

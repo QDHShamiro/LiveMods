@@ -28,8 +28,23 @@ public final class AlwaysOn implements Predicate<String> {
 		return known.computeIfAbsent(modId, AlwaysOn::check);
 	}
 
+	/** A mod that comes into the running game. The loader may not know it yet, and an unknown mod would stay on forever. */
+	public void joins(String modId) {
+		known.put(modId, isByName(modId));
+	}
+
+	/** It did not work out. */
+	public void leaves(String modId) {
+		known.remove(modId);
+	}
+
+	/** Whether the name alone is enough to tell. */
+	public static boolean isByName(String modId) {
+		return IDS.contains(modId) || FABRIC_API_MODULE.matcher(modId).matches();
+	}
+
 	private static boolean check(String modId) {
-		if (IDS.contains(modId) || FABRIC_API_MODULE.matcher(modId).matches()) return true;
+		if (isByName(modId)) return true;
 		Optional<ModContainer> mod = FabricLoader.getInstance().getModContainer(modId);
 		if (mod.isEmpty() || mod.get().getMetadata().getType().equals("builtin")) return true;
 		for (Optional<ModContainer> outer = mod.get().getContainingMod(); outer.isPresent(); outer = outer.get().getContainingMod()) {
