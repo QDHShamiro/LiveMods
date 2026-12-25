@@ -125,7 +125,8 @@ public final class LiveLoader {
 			for (ModCandidateImpl found : all) {
 				if (!found.isRoot() || !found.getId().equals(mod.getMetadata().getId())) continue;
 				String running = mod.getMetadata().getName() + " " + mod.getMetadata().getVersion() + " is running already";
-				throw new NotLiveException(found.getVersion().equals(mod.getMetadata().getVersion()) ? running : running + ", changing to " + found.getVersion() + " needs a restart");
+				if (found.getVersion().equals(mod.getMetadata().getVersion())) throw NotLiveException.never(running, null);
+				throw new NotLiveException(running + ", changing to " + found.getVersion() + " needs a restart");
 			}
 			old.add(LoaderAccess.candidate((ModContainerImpl) mod));
 		}
@@ -137,7 +138,7 @@ public final class LiveLoader {
 				if (!mod.isBuiltin() && !isBuiltIn(mod.getMetadata().getType()) && !old.contains(mod)) added.add(mod);
 			}
 		} catch (ModResolutionException | FormattedException e) {
-			throw new NotLiveException(shorten(e.getMessage()), e);
+			throw NotLiveException.never(shorten(e.getMessage()), e);
 		}
 		for (ModCandidateImpl mod : added) {
 			if (FabricLoader.getInstance().isModLoaded(mod.getId())) throw new NotLiveException("It brings another version of " + mod.getMetadata().getName() + ", which needs a restart");
@@ -171,12 +172,12 @@ public final class LiveLoader {
 		try {
 			found = discoverer.discoverMods(FabricLoaderImpl.INSTANCE, otherSide);
 		} catch (ModResolutionException | FormattedException e) {
-			throw new NotLiveException("It is damaged or not made for this Fabric Loader", e);
+			throw NotLiveException.never("It is damaged or not made for this Fabric Loader", e);
 		}
-		if (!discoverer.getNonFabricMods().isEmpty()) throw new NotLiveException(originals.get(discoverer.getNonFabricMods().get(0)).getFileName() + " is not a Fabric mod");
+		if (!discoverer.getNonFabricMods().isEmpty()) throw NotLiveException.never(originals.get(discoverer.getNonFabricMods().get(0)).getFileName() + " is not a Fabric mod", null);
 		for (Map.Entry<Path, Path> each : originals.entrySet()) {
 			ModCandidateImpl mod = found.stream().filter(one -> one.isRoot() && !one.isBuiltin() && one.getPaths().contains(each.getKey())).findFirst()
-					.orElseThrow(() -> new NotLiveException(each.getValue().getFileName() + " is only for servers"));
+					.orElseThrow(() -> NotLiveException.never(each.getValue().getFileName() + " is only for servers", null));
 			LoaderAccess.setOrigin(mod, each.getValue());
 		}
 		return found;

@@ -23,7 +23,7 @@ import com.google.gson.JsonParseException;
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
 
-/** Keeps in {@code livemods/state.json} which mods are off, which files still have to move, and how to take it all back. */
+/** Keeps in {@code livemods/state.json} which mods are off, which files still have to move, and how to take it all back. Any thread may ask. */
 final class Journal {
 	static final int STEPS = 50;
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
@@ -67,22 +67,31 @@ final class Journal {
 		return new State();
 	}
 
-	Set<String> off() {
+	synchronized Set<String> off() {
 		return Set.copyOf(state.off);
 	}
 
-	Optional<Change> last() {
+	synchronized Optional<Change> last() {
 		return state.history.isEmpty() ? Optional.empty() : Optional.of(state.history.get(state.history.size() - 1));
 	}
 
+	synchronized boolean brought(String file) {
+		return state.history.stream().anyMatch(change -> change.kind() == Kind.ADD && change.moves().stream().anyMatch(move -> move.to().equals(file)));
+	}
+
+	synchronized boolean isUpdating(String mod) {
+		return state.history.stream().filter(change -> change.kind() == Kind.UPDATE && change.mod().equals(mod))
+				.anyMatch(change -> change.moves().stream().allMatch(move -> isPending(move.to())));
+	}
+
 	/** What the files have to be called once the game has ended. */
-	Map<Path, Path> pending() {
+	synchronized Map<Path, Path> pending() {
 		Map<Path, Path> moves = new LinkedHashMap<>();
 		for (Move move : state.pending) moves.put(game.resolve(move.from()), game.resolve(move.to()));
 		return moves;
 	}
 
-	void add(Change change) throws IOException {
+	synchronized void add(Change change) throws IOException {
 		apply(change);
 		if (change.kind() != Kind.ADD) change.moves().forEach(this::queue);
 		state.history.add(change);
@@ -90,8 +99,22 @@ final class Journal {
 		save();
 	}
 
+	/** More files that have to move because this mod is off. */
+	synchronized void extend(String mod, List<Move> moves) throws IOException {
+		for (int i = state.history.size() - 1; i >= 0; i--) {
+			Change change = state.history.get(i);
+			if (!change.off().contains(mod)) continue;
+			List<Move> all = new ArrayList<>(change.moves());
+			all.addAll(moves);
+			state.history.set(i, new Change(change.kind(), change.mod(), change.on(), change.off(), all));
+			break;
+		}
+		moves.forEach(this::queue);
+		save();
+	}
+
 	/** Forgets the last change, after its mods are back where they were. */
-	void undone() throws IOException {
+	synchronized void undone() throws IOException {
 		Change back = state.history.remove(state.history.size() - 1).back();
 		apply(back);
 		back.moves().forEach(this::queue);
@@ -119,7 +142,7 @@ final class Journal {
 	 *
 	 * @param takenBack the last moves made the game crash
 	 */
-	void started(Collection<String> loaded, boolean takenBack) throws IOException {
+	synchronized void started(Collection<String> loaded, boolean takenBack) throws IOException {
 		if (takenBack) state.pending.clear();
 		state.pending.removeIf(move -> !exists(move.from()));
 		state.off.retainAll(loaded);

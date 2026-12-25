@@ -71,6 +71,11 @@ public final class Gates {
 		return closed;
 	}
 
+	/** @return the mods that are off */
+	public static synchronized List<String> off() {
+		return NAMES.stream().filter(name -> !on(INDEX.get(name))).toList();
+	}
+
 	public static boolean isOn(String modId) {
 		return on(gateOf(modId));
 	}

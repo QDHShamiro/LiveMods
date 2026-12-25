@@ -39,9 +39,15 @@ public final class ToggleTest implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		List<Result> results = new ArrayList<>();
+		try {
+			MenuChecks.onTitle(context);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 		try (LogWatch log = new LogWatch(); TestSingleplayerContext world = context.worldBuilder().create()) {
 			world.getClientWorld().waitForChunksRender();
 			ProbeChecks.run(context, world);
+			MenuChecks.inWorld(context);
 			AddingChecks.run(context);
 			log.take();
 			mods().forEach(mod -> {

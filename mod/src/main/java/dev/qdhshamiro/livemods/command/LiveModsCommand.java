@@ -22,14 +22,15 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 
-import dev.qdhshamiro.livemods.Adding;
 import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
-import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
+import dev.qdhshamiro.livemods.engine.library.Installer;
+import dev.qdhshamiro.livemods.engine.library.Library.Place;
+import dev.qdhshamiro.livemods.menu.Entrances;
 import dev.qdhshamiro.livemods.restart.GameRestart;
 
-/** {@code /livemods on|off|remove <mod>}, {@code add <file>}, {@code undo}, {@code restart} and {@code boost on|off} */
+/** {@code /livemods} for the menu, {@code on|off|remove <mod>}, {@code add <file>}, {@code undo}, {@code restart} and {@code boost on|off} */
 public final class LiveModsCommand {
 	private interface Action {
 		Optional<Outcome> run(String mod);
@@ -40,6 +41,11 @@ public final class LiveModsCommand {
 
 	public static void register() {
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(literal("livemods")
+				.executes(command -> {
+					// the chat closes first
+					command.getSource().getClient().schedule(Entrances::open);
+					return 1;
+				})
 				.then(forMod("on", mod -> !SwitchBoard.preview(mod, true).isEmpty(), mod -> LiveMods.changes().turn(mod, true)))
 				.then(forMod("off", mod -> !SwitchBoard.preview(mod, false).isEmpty(), mod -> LiveMods.changes().turn(mod, false)))
 				.then(forMod("remove", mod -> LiveMods.changes().jarOf(mod).isPresent(), mod -> LiveMods.changes().remove(mod)))
@@ -68,17 +74,21 @@ public final class LiveModsCommand {
 
 	private static List<String> waiting() {
 		try {
-			return Adding.waiting().stream().map(jar -> jar.getFileName().toString()).toList();
+			return LiveMods.library().scan().stream().filter(item -> item.place() == Place.WAITING).map(item -> item.jar().getFileName().toString()).toList();
 		} catch (IOException e) {
 			return List.of();
 		}
 	}
 
 	private static int add(FabricClientCommandSource source, String file) {
-		Path jar = Adding.folder().resolve(Path.of(file).getFileName());
-		Adding.start(List.of(jar)).whenComplete((outcome, problem) -> {
-			if (outcome != null) report(source, outcome);
-			else source.sendError(Component.literal(problem instanceof NotLiveException ? problem.getMessage() : problem.toString()));
+		Path jar = FabricLoader.getInstance().getGameDir().toAbsolutePath().normalize().resolve("mods").resolve(Path.of(file).getFileName());
+		LiveMods.installer().join(jar).whenComplete((report, problem) -> {
+			if (report == null) {
+				source.sendError(Component.literal(Installer.reason(problem)));
+				return;
+			}
+			report(source, report.outcome());
+			if (report.later() != null) source.sendFeedback(Component.literal(report.later()));
 		});
 		return 1;
 	}

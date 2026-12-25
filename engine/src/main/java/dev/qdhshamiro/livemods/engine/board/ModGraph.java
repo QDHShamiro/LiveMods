@@ -60,6 +60,22 @@ public final class ModGraph {
 		return Collections.unmodifiableSet(on);
 	}
 
+	/** Everything the loader cannot start any more without the jar of this mod, on or off, itself included. */
+	public Set<String> goneWith(String modId) {
+		Set<String> gone = new LinkedHashSet<>();
+		Deque<ModNode> open = new ArrayDeque<>();
+		open.add(nodes.get(modId));
+		while (!open.isEmpty()) {
+			ModNode mod = open.poll();
+			if (!gone.add(mod.id())) continue;
+			for (ModNode other : nodes.values()) {
+				if (other.alwaysOn()) continue;
+				if (needs(other, mod) || mod.id().equals(other.parent()) && !other.shared()) open.add(other);
+			}
+		}
+		return Collections.unmodifiableSet(gone);
+	}
+
 	private boolean isNeeded(ModNode mod, Set<String> off, Predicate<String> isOn) {
 		return nodes.values().stream().anyMatch(other -> !off.contains(other.id()) && isOn.test(other.id()) && needs(other, mod));
 	}

@@ -69,6 +69,11 @@ def main():
     else:
         shutil.copytree(ROOT / "mod" / "build" / "gametest" / "late", late)
     (game / "config" / "livemods.json").unlink(missing_ok=True)
+    # nobody answers at this address, the test only looks whether the profile comes and goes
+    (game / "livemods").mkdir(exist_ok=True)
+    (game / "livemods" / "profiles.json").write_text(json.dumps({"profiles": [
+        {"name": "Test server", "on": [], "off": ["livemods-probe"], "servers": ["127.0.0.1:1"]}]}))
+    (game / "menu.json").unlink(missing_ok=True)
     for jar in own:
         shutil.copy2(jar, mods)
     for jar in others:
@@ -92,6 +97,7 @@ def main():
         f"-Djava.library.path={natives}", f"-Djna.tmpdir={natives}",
         f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}", f"-Dio.netty.native.workdir={natives}",
         "-Dfabric.client.gametest=true", "-Dlivemods.trace=true",
+        "-Dhttps.proxyHost=127.0.0.1", "-Dhttps.proxyPort=1",  # a test does not talk to Modrinth
         f"-Dlivemods.test.mods={','.join(args.toggle)}", f"-Dlivemods.test.times={args.times}", f"-Dlivemods.test.report={report}",
         version["mainClass"],
         "--username", "LiveModsTest", "--uuid", "0" * 32, "--accessToken", "0", "--version", args.version,
@@ -139,6 +145,8 @@ def main():
             for problem in found["broken"]:
                 print("     ", " ".join(problem.split())[:300])
         sys.exit(0 if code == 0 and not any(found["broken"] for found in results.values()) else 1)
+    if (game / "menu.json").exists():
+        print("menu:", ", ".join(f"{name} {value:.1f}" for name, value in json.loads((game / "menu.json").read_text()).items()))
     for result in results:
         print(f"{'FAIL' if result['problems'] else 'ok':4} {result['mod']}: {result['hooks']} hooks, {len(result['open'])} open, "
               f"calls on/off {result['runsOn']}/{result['runsOff']}, first {result['firstMs']:.1f} ms, max {result['maxMs']:.1f} ms")
