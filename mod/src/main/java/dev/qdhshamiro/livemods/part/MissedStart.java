@@ -10,11 +10,18 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+//? if >=1.21.4 <1.21.6 {
+/*import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
+import net.fabricmc.fabric.impl.client.rendering.LayeredDrawerWrapperImpl;
+*///?}
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+
+//? if >=1.21.4 <1.21.6
+//import dev.qdhshamiro.livemods.mixin.HudAccess;
 
 /** The game and the world have started without the new mods. {@link SessionPart} goes on from here. */
 public final class MissedStart extends LatePart {
@@ -25,6 +32,8 @@ public final class MissedStart extends LatePart {
 
 	@Override
 	void tell(Minecraft client, BitSet mods) {
+		//? if >=1.21.4 <1.21.6
+		//Listeners.of(HudLayerRegistrationCallback.EVENT, mods).register(new LayeredDrawerWrapperImpl(((HudAccess) client.gui).livemods$layers()));
 		Listeners.of(ClientLifecycleEvents.CLIENT_STARTED, mods).onClientStarted(client);
 		MinecraftServer server = client.getSingleplayerServer();
 		if (server != null) server.execute(() -> tell(server, mods));
