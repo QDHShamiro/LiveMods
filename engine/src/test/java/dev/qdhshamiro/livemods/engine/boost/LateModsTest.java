@@ -77,6 +77,7 @@ class LateModsTest {
 		assertThrows(NotLiveException.class, () -> join("mod-c.mixins.json", "mod-c", C), "without Boost");
 		untouched(old);
 		Boost.start(folder);
+		LateMods.thereForGood(Game.class);
 		assertTrue(Boost.isOn());
 	}
 
@@ -91,7 +92,7 @@ class LateModsTest {
 
 	@Order(1)
 	@ParameterizedTest
-	@ValueSource(strings = {"Start", "Inherited", "KnownInterface", "JavaInterface", "Missing", "Inner"})
+	@ValueSource(strings = {"Start", "Once", "Inherited", "KnownInterface", "JavaInterface", "Missing", "Inner"})
 	void saysNoAndChangesNothing(String name) {
 		Map<String, List<Hook>> hooks = HookRegistry.all();
 		NotLiveException problem = assertThrows(NotLiveException.class, () -> join("no-" + name + ".mixins.json", "mod-c", C));

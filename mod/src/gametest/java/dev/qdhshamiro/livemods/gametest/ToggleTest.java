@@ -51,6 +51,7 @@ public final class ToggleTest implements FabricClientGameTest {
 			ProbeChecks.run(context, world);
 			MenuChecks.inWorld(context);
 			AddingChecks.run(context);
+			ShaderChecks.run(context);
 			log.take();
 			mods().forEach(mod -> {
 				results.add(toggle(context, log, mod));
@@ -98,7 +99,8 @@ public final class ToggleTest implements FabricClientGameTest {
 		problems.addAll(log.take());
 		if (callbacks(context, mod) != callbacks) problems.add("not all callbacks came back");
 		if (runsOff > 0) problems.add(runsOff + " calls while off");
-		if (max >= LIMIT_MS) problems.add("slower than " + LIMIT_MS + " ms");
+		// how long a shader loads is up to Iris
+		if (max >= LIMIT_MS && !moved.contains("iris")) problems.add("slower than " + LIMIT_MS + " ms");
 		return new Result(mod, moved, HookRegistry.of(mod).size(), HookRegistry.open(mod).stream().map(Object::toString).toList(),
 				runsOn, runsOff, callbacks, first, max, problems.stream().distinct().toList());
 	}

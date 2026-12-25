@@ -27,7 +27,7 @@ public final class SwitchBoard {
 		}
 
 		/** The mods are about to go off and still react, the last chance for them to clean up. */
-		default void beforeOff(BitSet gates) {
+		default void beforeOff(BitSet gates) throws ReflectiveOperationException {
 		}
 
 		/** All switches have moved. */
