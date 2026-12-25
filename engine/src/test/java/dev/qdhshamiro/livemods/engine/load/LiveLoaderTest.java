@@ -249,6 +249,7 @@ class LiveLoaderTest {
 	@Test
 	@Order(2)
 	void buildsOnWhatTheGameKeepsForItself() throws Exception {
+		assertEquals("one lock, 10 kg", new Safe().locks());
 		Path jar = withTweaks("mod-open", "mod/open", """
 				accessWidener v2 official
 				extendable class mini/game/Safe
@@ -342,6 +343,18 @@ class LiveLoaderTest {
 	@MethodSource("tooClosed")
 	void evenBoostDoesNotOpenEverything(String classes, String line, String reason) throws IOException {
 		checkTooClosed(classes, line, reason);
+	}
+
+	@Test
+	@Order(7)
+	void mixinsStillFitIntoWhatWasOpened() throws Exception {
+		assertEquals("a gray door", new Safe().look());
+		assertEquals(Set.of("mod-rust"), bring(jar("mod-rust", "mod/rust", Map.of(
+				"mod-rust.mixins.json", text(mixins("mod.rust.mixin", "SafeMixin")),
+				"fabric.mod.json", text(about("mod-rust", "\"mixins\": [\"mod-rust.mixins.json\"]"))))).on());
+		assertEquals("a rusty gray door", new Safe().look());
+		SwitchBoard.set("mod-rust", false);
+		assertEquals("a gray door", new Safe().look());
 	}
 
 	@Test

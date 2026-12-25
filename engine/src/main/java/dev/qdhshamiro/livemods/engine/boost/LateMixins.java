@@ -19,7 +19,9 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.FabricUtil;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
@@ -268,6 +270,7 @@ final class LateMixins implements IExtension {
 	void apply(ClassNode node, SortedSet<IMixinInfo> mixins) throws NotLiveException {
 		applying = true;
 		round++;
+		List<MethodNode> closed = closeAgain(node);
 		try {
 			for (IMixinInfo mixin : mixins) forgetNames(mixin);
 			Object context = newContext.newInstance(environment, extensions, session, node.name.replace('/', '.'), node, mixins);
@@ -278,8 +281,23 @@ final class LateMixins implements IExtension {
 		} catch (ReflectiveOperationException e) {
 			throw new NotLiveException("Mixin does not apply mixins now", e);
 		} finally {
+			for (MethodNode method : closed) method.access = method.access & ~Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED;
 			applying = false;
 		}
+	}
+
+	/** Mixin only finds the private methods of a class if they still say that they are, and {@link OpenGame} has changed that. */
+	private static List<MethodNode> closeAgain(ClassNode node) {
+		ClassInfo info = ClassInfo.forName(node.name);
+		List<MethodNode> closed = new ArrayList<>();
+		for (MethodNode method : node.methods) {
+			if (info == null || (method.access & Opcodes.ACC_PROTECTED) == 0) continue;
+			ClassInfo.Method known = info.findMethod(method.name, method.desc, ClassInfo.INCLUDE_ALL);
+			if (known == null || !known.isPrivate()) continue;
+			method.access = method.access & ~Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE;
+			closed.add(method);
+		}
+		return closed;
 	}
 
 	/** Mixin remembers the names it had to invent, but in the next version of a class they may not be needed. */

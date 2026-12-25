@@ -25,6 +25,15 @@ public final class Safe {
 		return "one lock";
 	}
 
+	private String method_8() {
+		String color = "gray";
+		return "a " + color + " door";
+	}
+
+	public String look() {
+		return method_8();
+	}
+
 	public String locks() {
 		return method_7() + ", " + weight() + " kg";
 	}
