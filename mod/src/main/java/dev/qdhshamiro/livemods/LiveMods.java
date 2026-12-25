@@ -6,9 +6,12 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
+import net.minecraft.client.Minecraft;
+
 import dev.qdhshamiro.livemods.command.LiveModsCommand;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.change.Changes;
+import dev.qdhshamiro.livemods.engine.compat.Libraries;
 import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.Library;
 import dev.qdhshamiro.livemods.engine.menu.Desk;
@@ -74,8 +77,8 @@ public final class LiveMods implements ClientModInitializer {
 		desk = new Desk(game, settings, library, changes, installer, new Profiles(game.folder()));
 		menu = new Menu(desk);
 		// the session comes late, a mod that joins again wants its keys, packets and commands back
-		List.of(new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new ChunkPart(), new MissedStart(), new SessionPart(), new MissedWorld())
-				.forEach(SwitchBoard::add);
+		List.of(new Libraries(Minecraft::getInstance), new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new ChunkPart(),
+				new MissedStart(), new SessionPart(), new MissedWorld()).forEach(SwitchBoard::add);
 		LiveModsCommand.register();
 		Entrances.register();
 		ServerWatch.register();

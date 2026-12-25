@@ -23,7 +23,7 @@ public final class SwitchBoard {
 		String name();
 
 		/** New mods have just had their first moment in the running game. They are still off and go on next. */
-		default void joined(BitSet gates) {
+		default void joined(BitSet gates) throws ReflectiveOperationException {
 		}
 
 		/** The mods are about to go off and still react, the last chance for them to clean up. */
@@ -31,7 +31,7 @@ public final class SwitchBoard {
 		}
 
 		/** All switches have moved. */
-		default void after(BitSet gates, boolean on) {
+		default void after(BitSet gates, boolean on) throws ReflectiveOperationException {
 		}
 	}
 

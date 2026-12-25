@@ -276,7 +276,7 @@ public final class LiveLoader {
 		for (ModContainerImpl mod : fresh.mods()) {
 			String id = mod.getMetadata().getId();
 			AlwaysOn.MODS.joins(id);
-			mod.getCodeSourcePaths().forEach(jar -> ModOwners.add(jar, id));
+			mod.getCodeSourcePaths().forEach(jar -> ModOwners.add(jar, mod.getMetadata()));
 			if (!AlwaysOn.MODS.test(id)) Gates.set(id, false);
 		}
 		Runnable forget = () -> { };

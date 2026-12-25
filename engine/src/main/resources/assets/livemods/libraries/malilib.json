@@ -1,0 +1,16 @@
+{
+	"lists": [
+		"fi.dy.masa.malilib.event.InputEventHandler#INSTANCE",
+		"fi.dy.masa.malilib.event.RenderEventHandler#INSTANCE",
+		"fi.dy.masa.malilib.event.ServerHandler#INSTANCE",
+		"fi.dy.masa.malilib.event.TickHandler#INSTANCE",
+		"fi.dy.masa.malilib.event.WorldLoadHandler#INSTANCE",
+		"fi.dy.masa.malilib.command.ClientCommandHandler#INSTANCE",
+		"fi.dy.masa.malilib.registry.Registry#BLOCK_PLACEMENT_POSITION_HANDLER"
+	],
+	"after": "fi.dy.masa.malilib.event.InputEventHandler#INSTANCE.updateUsedKeys",
+	"missed": [
+		"fi.dy.masa.malilib.event.InitializationHandler#INSTANCE.handlers.registerModHandlers",
+		"fi.dy.masa.malilib.config.ConfigManager#INSTANCE.configHandlers.load"
+	]
+}

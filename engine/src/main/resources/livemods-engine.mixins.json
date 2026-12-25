@@ -3,6 +3,6 @@
   "package": "dev.qdhshamiro.livemods.engine.mixin",
   "plugin": "dev.qdhshamiro.livemods.engine.boot.EnginePlugin",
   "compatibilityLevel": "JAVA_17",
-  "mixins": ["ArrayBackedEventMixin", "GeneratedInvokerMixin"],
+  "mixins": ["ArchitecturyEventMixin", "ArrayBackedEventMixin", "GeneratedInvokerMixin"],
   "injectors": { "defaultRequire": 1 }
 }

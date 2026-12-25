@@ -1,0 +1,7 @@
+{
+	"missedEvents": [
+		"dev.architectury.event.events.common.LifecycleEvent#SETUP",
+		"dev.architectury.event.events.client.ClientLifecycleEvent#CLIENT_SETUP",
+		"dev.architectury.event.events.client.ClientLifecycleEvent#CLIENT_STARTED"
+	]
+}

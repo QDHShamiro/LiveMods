@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +16,7 @@ import dev.qdhshamiro.livemods.engine.gate.Gates;
 import mini.game.Game;
 import mini.game.Listener;
 import mod.a.ModA;
+import mod.b.ModB;
 
 import dev.qdhshamiro.livemods.engine.util.WeakIdentityMap;
 
@@ -45,6 +47,15 @@ class ModOwnersTest {
 	@Test
 	void workOfTheGameStaysWithTheGame() {
 		assertEquals(ModOwners.UNKNOWN, ModA.call(() -> new Game().ask(ModOwners::ofCaller)));
+	}
+
+	/** Mod B is a library. What mod A lets it do belongs to mod A. */
+	@Test
+	void librariesWorkForOthers() {
+		Supplier<Integer> library = ModB.helper(ModOwners::ofCaller);
+		assertEquals(A, ModA.call(library));
+		assertEquals(Gates.gateOf("mod-b"), library.get());
+		assertEquals(Gates.gateOf("mod-b"), ModA.call(() -> new Game().ask(library)));
 	}
 
 	/** Nobody may keep them alive or call their equals. */
