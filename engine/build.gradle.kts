@@ -31,6 +31,7 @@ val loaderLibraries = listOf(
     "org.ow2.asm:asm-util:${property("asm_version")}",
 )
 val fabricEvents = "net.fabricmc.fabric-api:fabric-api-base:${property("fabric_base_version")}"
+val gson = "com.google.code.gson:gson:2.10.1" // the game brings it, this is the oldest one
 val mixinExtras = "io.github.llamalad7:mixinextras-fabric:${property("mixinextras_version")}"
 
 dependencies {
@@ -40,6 +41,8 @@ dependencies {
         (mods + harness).forEach { set -> set.compileOnlyConfigurationName(it) }
     }
     compileOnly(mixinExtras)
+    compileOnly(gson)
+    testImplementation(gson)
     mods.forEach {
         it.compileOnlyConfigurationName(mixinExtras)
         it.compileOnlyConfigurationName(game.output)

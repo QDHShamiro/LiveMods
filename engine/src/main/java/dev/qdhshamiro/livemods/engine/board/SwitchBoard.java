@@ -63,6 +63,12 @@ public final class SwitchBoard {
 		return new SwitchResult(mods, on, System.nanoTime() - start, List.copyOf(problems));
 	}
 
+	/** The game ends. Mods save their settings then, so nobody stays off. */
+	public static synchronized void openAll() {
+		BitSet gates = Gates.openAll();
+		if (!gates.isEmpty()) attempt("events", new ArrayList<>(), () -> EventSwitch.refresh(gates));
+	}
+
 	/** The mods changed while the game runs. */
 	public static synchronized void forgetGraph() {
 		graph = null;

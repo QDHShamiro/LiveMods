@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--ram", default="3g")
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--audit", action="store_true", help="no window, only load all changed classes and list hooks without a switch")
+    parser.add_argument("--restart", action="store_true", help="no window, only check that the game can start itself again")
     parser.add_argument("--print", action="store_true", help="only show the command")
     args = parser.parse_args()
 
@@ -89,6 +90,9 @@ def main():
     ]
     if args.audit:
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.audit={report}"]
+    if args.restart:
+        (game / "restart-check.txt").unlink(missing_ok=True)
+        command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.restart={report}"]
     if args.print:
         print(subprocess.list2cmdline(command))
         return
@@ -96,11 +100,18 @@ def main():
     with (game / "output.log").open("w", encoding="utf-8") as output:
         try:
             code = subprocess.run(command, cwd=game, stdout=output, stderr=subprocess.STDOUT, timeout=args.timeout,
-                                  creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit else 0).returncode
+                                  creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit or args.restart else 0).returncode
         except subprocess.TimeoutExpired:
             code = f"no end after {args.timeout} s"
     print(f"exit {code} after {time.monotonic() - start:.0f} s, log in {game / 'output.log'}")
     results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
+    if args.restart:
+        while not report.exists() and time.monotonic() - start < args.timeout:
+            time.sleep(0.2)  # the second game is no child of this script
+        time.sleep(0.2)
+        results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {"started": False}
+        print(f"second game after {time.monotonic() - start:.0f} s:", results)
+        sys.exit(0 if code == 0 and all(results.values()) else 1)
     if args.audit:
         for mod, found in dict(results).items():
             state = "FAIL" if found["broken"] else "open" if found["open"] else "ok"
