@@ -2,6 +2,7 @@ package dev.qdhshamiro.livemods.engine.boost;
 
 import java.lang.invoke.CallSite;
 import java.lang.invoke.ConstantCallSite;
+import java.lang.invoke.LambdaMetafactory;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleInfo;
 import java.lang.invoke.MethodHandles;
@@ -11,9 +12,11 @@ import java.lang.invoke.MutableCallSite;
 import java.lang.invoke.SwitchPoint;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.objectweb.asm.Opcodes;
 
@@ -27,6 +30,9 @@ public final class Links {
 	static final String ADDED = "\0livemods:";
 	/** What the default method of an interface is called when it takes the object as an argument. */
 	static final String DEFAULT = "livemods$default$";
+
+	/** Lambdas in older versions of Java find their code by the name of its class, and nobody can find a hidden class that way. */
+	static final boolean LAMBDAS_NEED_NAMES = Runtime.version().feature() < 25;
 
 	private static final MethodHandle FIND_IMPLEMENTATION;
 	private static final MethodHandle FIND_DIRECT;
@@ -156,7 +162,27 @@ public final class Links {
 				all[i + 3] = arguments[i];
 			}
 		}
-		return (CallSite) bootstrap.invokeWithArguments(all);
+		return LAMBDAS_NEED_NAMES && isLambda(bootstrap) ? lambda(bootstrap, all) : (CallSite) bootstrap.invokeWithArguments(all);
+	}
+
+	/** A lambda in an added method, whose code is another added method. */
+	public static CallSite lambda(Lookup caller, String name, MethodType type, MethodHandle bootstrap, Object... arguments) throws Throwable {
+		return lambda(bootstrap, Stream.concat(Stream.of(caller, name, type), Arrays.stream(arguments)).toArray());
+	}
+
+	private static boolean isLambda(MethodHandle bootstrap) {
+		return MethodHandles.publicLookup().revealDirect(bootstrap).getDeclaringClass() == LambdaMetafactory.class;
+	}
+
+	/** The lambda calls a method handle that it holds, instead of a method by its name. */
+	private static CallSite lambda(MethodHandle bootstrap, Object[] all) throws Throwable {
+		MethodType type = (MethodType) all[2];
+		MethodHandle code = (MethodHandle) all[4];
+		all[2] = type.insertParameterTypes(0, MethodHandle.class);
+		all[4] = MethodHandles.exactInvoker(code.type());
+		MethodHandle maker = ((CallSite) bootstrap.invokeWithArguments(all)).getTarget().bindTo(code);
+		// a lambda that holds nothing is always the same object
+		return new ConstantCallSite(type.parameterCount() > 0 ? maker : MethodHandles.constant(type.returnType(), maker.invoke()));
 	}
 
 	/** A method of an interface that a mod gave to a class of the game. */

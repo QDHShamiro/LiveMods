@@ -1,0 +1,11 @@
+// Only for GitHub: Maven Central refuses so many builds at once, so they use Google's copy of it.
+def useMirror = { repositories ->
+    repositories.withType(MavenArtifactRepository).configureEach { repository ->
+        if (repository.url.host == "repo.maven.apache.org") repository.url = "https://maven-central.storage-download.googleapis.com/maven2/"
+    }
+}
+beforeSettings { settings -> useMirror(settings.pluginManagement.repositories) }
+allprojects { project ->
+    useMirror(project.repositories)
+    useMirror(project.buildscript.repositories)
+}

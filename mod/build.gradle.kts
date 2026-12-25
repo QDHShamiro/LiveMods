@@ -19,7 +19,7 @@ val isTestable = stonecutter.current.parsed >= "1.21.4"
 /** Hooks only some versions of the game need. */
 val versionMixins = buildList {
     if (stonecutter.current.parsed < "1.21.9") add("CommandsMixin")
-    if (stonecutter.current.parsed >= "1.20.2") add("RenderBuffersAccess")
+    add(if (stonecutter.current.parsed >= "1.20.2") "RenderBuffersAccess" else "ChunkRenderDispatcherMixin")
     if (stonecutter.current.parsed >= "1.21.6") {
         add("HudElementRegistryMixin")
         add("HudRootLayerMixin")

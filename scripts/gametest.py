@@ -39,6 +39,26 @@ def path_of(entry):
     return f"{group.replace('.', '/')}/{name}/{version}/{'-'.join([name, version, *classifier])}.jar"
 
 
+def wait(process, java, threads, timeout):
+    """Writes down every minute what the game is doing, so a test that got stuck can be explained."""
+    threads.unlink(missing_ok=True)
+    jstack = Path(java).with_name("jstack.exe" if os.name == "nt" else "jstack")
+    end = time.monotonic() + timeout
+    while True:
+        left = end - time.monotonic()
+        try:
+            return process.wait(max(0, min(60, left)))
+        except subprocess.TimeoutExpired:
+            if left <= 60:
+                raise
+        if jstack.exists():
+            with threads.open("a", encoding="utf-8") as output:
+                try:
+                    subprocess.run([str(jstack), "-l", str(process.pid)], stdout=output, stderr=subprocess.STDOUT, timeout=30, check=False)
+                except subprocess.TimeoutExpired:
+                    output.write("no answer\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", default="1.21.11-0.19.5", help="folder in the launcher's versions")
@@ -97,7 +117,14 @@ def main():
     natives.mkdir(exist_ok=True)
     report = game / "report.json"
     report.unlink(missing_ok=True)
-    (game / "options.txt").write_text("onboardAccessibility:false\nskipMultiplayerWarning:true\nrenderDistance:6\nsoundCategory_master:0.0\n")
+    options = "onboardAccessibility:false\nskipMultiplayerWarning:true\nsoundCategory_master:0.0\n"
+    if os.name == "nt":
+        options += "renderDistance:6\n"
+    else:
+        # GitHub's computers have no graphics card. Below 20 pictures a second the server is always late, and then it loads no chunks.
+        options += ("renderDistance:3\nmenuBackgroundBlurriness:0\npanoramaScrollSpeed:0.0\nenableVsync:false\nmaxFps:260\nmipmapLevels:0\n"
+                    'ao:false\nentityShadows:false\nparticles:2\nrenderClouds:"false"\n')
+    (game / "options.txt").write_text(options)
 
     folder = META / "versions" / args.version
     version = json.loads((folder / f"{args.version}.json").read_text(encoding="utf-8"))
@@ -135,10 +162,13 @@ def main():
         return
     start = time.monotonic()
     with (game / "output.log").open("w", encoding="utf-8") as output:
+        process = subprocess.Popen(command, cwd=game, stdout=output, stderr=subprocess.STDOUT,
+                                   creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit or args.restart or args.join else 0)
         try:
-            code = subprocess.run(command, cwd=game, stdout=output, stderr=subprocess.STDOUT, timeout=args.timeout,
-                                  creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit or args.restart or args.join else 0).returncode
+            code = wait(process, args.java, game / "threads.txt", args.timeout)
         except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
             code = f"no end after {args.timeout} s"
     print(f"exit {code} after {time.monotonic() - start:.0f} s, log in {game / 'output.log'}")
     results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []

@@ -8,8 +8,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  # Maven Central answers so many builds at once with "too many requests" for a while
-  RETRY: -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
+  GRADLE: -I .github/mirror.init.gradle --stacktrace -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
   JAVAS: -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64
 jobs:
   engine:
@@ -36,7 +35,7 @@ jobs:
         with:
           cache-read-only: false
       - run: >
-          ./gradlew :engine:build --stacktrace $RETRY $JAVAS -Ptest_java=${{ matrix.java }}
+          ./gradlew :engine:build $GRADLE $JAVAS -Ptest_java=${{ matrix.java }}
           -Ploader_version=${{ matrix.loader }} -Pmixin_version=${{ matrix.mixin }} -Pfabric_base_version=${{ matrix.events }}
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -75,7 +74,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
-      - run: ./gradlew :mod:${{ matrix.minecraft }}:build --configure-on-demand --stacktrace $RETRY
+      - run: ./gradlew :mod:${{ matrix.minecraft }}:build --configure-on-demand $GRADLE
       - uses: actions/upload-artifact@v4
         with:
           name: livemods-${{ matrix.minecraft }}
@@ -86,7 +85,9 @@ jobs:
         env:
           MODRINTH_META: ${{ github.workspace }}/run/launcher
           ALSOFT_DRIVERS: "null" # there is no sound card
+          SDL_VIDEO_FORCE_EGL: "1" # since 26.3, its other way finds no picture format here
         run: |
+          if [ ${{ matrix.java }} -ge 25 ]; then sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers libegl1 >/dev/null; fi
           python scripts/launcher.py ${{ matrix.minecraft }} --loader ${{ matrix.loader }}
           xvfb-run -a -s "-screen 0 1280x720x24" python scripts/gametest.py \
             --version ${{ matrix.minecraft }}-${{ matrix.loader }} --java $JAVA_HOME_${{ matrix.java }}_X64/bin/java
@@ -97,5 +98,6 @@ jobs:
           path: |
             run/gametest/*.log
             run/gametest/*.json
+            run/gametest/threads.txt
             run/gametest/screenshots
             run/gametest/crash-reports

@@ -71,6 +71,11 @@ public final class Changes {
 		List<String> problems = new ArrayList<>();
 		long nanos = move(off, false, problems) + move(on, true, problems);
 		Set<String> after = new LinkedHashSet<>(Gates.off());
+		try {
+			journal.settle(off.stream().filter(after::contains).toList());
+		} catch (IOException e) {
+			problems.add("not saved: " + e);
+		}
 		List<String> came = before.stream().filter(mod -> !after.contains(mod)).toList();
 		List<String> went = after.stream().filter(mod -> !before.contains(mod)).toList();
 		if (came.isEmpty() && went.isEmpty()) return Optional.empty();
