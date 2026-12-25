@@ -1,5 +1,6 @@
 package mod.a;
 
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -9,6 +10,11 @@ import mini.game.Listener;
 
 public final class ModA {
 	private ModA() {
+	}
+
+	/** The same as a plain consumer, which is what most libraries want. */
+	public static Consumer<Object> hearer(String name, List<String> log) {
+		return event -> log.add(name);
 	}
 
 	public static Listener listener(String name) {

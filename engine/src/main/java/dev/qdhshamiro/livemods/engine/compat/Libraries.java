@@ -18,9 +18,13 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import com.google.gson.Gson;
+
+import org.spongepowered.asm.logging.ILogger;
+import org.spongepowered.asm.service.MixinService;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.event.SwitchableEvent;
@@ -31,7 +35,9 @@ import dev.qdhshamiro.livemods.engine.owner.ModOwners;
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury");
+	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore");
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
+	private static final Set<String> CHANGED = ConcurrentHashMap.newKeySet();
 
 	/**
 	 * Everything is written as {@code class#field.field.method}. What a version of the library does not have is left out.
@@ -176,6 +182,11 @@ public final class Libraries implements SwitchBoard.Part {
 		return set;
 	}
 
+	/** Once for every place, mods are switched again and again. */
+	private static void changed(String path) {
+		if (CHANGED.add(path)) LOG.warn("{} is not there in this version of the library, what mods put there stays on", path);
+	}
+
 	/** @return null if the library is not there or looks different in this version */
 	private static Place place(String path) throws ReflectiveOperationException {
 		int hash = path.indexOf('#');
@@ -194,6 +205,7 @@ public final class Libraries implements SwitchBoard.Part {
 				field.setAccessible(true);
 				place = new Place(holder, field);
 			} catch (NoSuchFieldException otherVersion) {
+				changed(path);
 				return null;
 			}
 		}
@@ -201,7 +213,13 @@ public final class Libraries implements SwitchBoard.Part {
 	}
 
 	private static void call(Object target, String name) throws ReflectiveOperationException {
-		Method method = target.getClass().getMethod(name);
+		Method method;
+		try {
+			method = target.getClass().getMethod(name);
+		} catch (NoSuchMethodException otherVersion) {
+			changed(target.getClass().getName() + "#" + name);
+			return;
+		}
 		method.setAccessible(true);
 		run(method, target);
 	}
