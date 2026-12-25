@@ -11,17 +11,16 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
 
+import dev.qdhshamiro.livemods.engine.util.Json;
+
 /** Which mods the player wants together, kept in {@code livemods/profiles.json}. Belongs to the main thread of the game. */
 public final class Profiles {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
-	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final String USUAL_PORT = ":25565";
 
 	/**
@@ -53,7 +52,7 @@ public final class Profiles {
 		file = game.resolve("livemods/profiles.json");
 		if (!Files.exists(file)) return;
 		try {
-			Values read = GSON.fromJson(Files.readString(file), Values.class);
+			Values read = Json.PRETTY.fromJson(Files.readString(file), Values.class);
 			if (read != null && read.profiles != null && read.profiles.stream().allMatch(profile -> profile != null && profile.isComplete())) values = read;
 			else LOG.error("{} is not complete, starting without profiles", file);
 		} catch (IOException | JsonParseException e) {
@@ -129,7 +128,7 @@ public final class Profiles {
 	private void write() throws IOException {
 		Files.createDirectories(file.getParent());
 		Path fresh = file.resolveSibling("profiles.json.new");
-		Files.writeString(fresh, GSON.toJson(values));
+		Files.writeString(fresh, Json.PRETTY.toJson(values));
 		Files.move(fresh, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 	}
 }

@@ -15,11 +15,11 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
 
 import dev.qdhshamiro.livemods.engine.source.Release.Channel;
 import dev.qdhshamiro.livemods.engine.source.Release.Need;
+import dev.qdhshamiro.livemods.engine.util.Json;
 
 /** modrinth.com, with the same interface its own app uses. Also tells which project a file belongs to. */
 public final class Modrinth implements Source {
@@ -171,6 +171,6 @@ public final class Modrinth implements Source {
 	}
 
 	private static String json(Object value) {
-		return new Gson().toJson(value);
+		return Json.SHORT.toJson(value);
 	}
 }

@@ -17,9 +17,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import dev.qdhshamiro.livemods.engine.change.Change.Kind;
+import dev.qdhshamiro.livemods.engine.util.Json;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 
 import org.spongepowered.asm.logging.ILogger;
@@ -29,7 +28,6 @@ import org.spongepowered.asm.service.MixinService;
 final class Journal {
 	static final int STEPS = 50;
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
-	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
 	private static final class State {
 		private final Set<String> off = new LinkedHashSet<>();
@@ -58,7 +56,7 @@ final class Journal {
 	private State read() {
 		if (!Files.exists(file)) return new State();
 		try {
-			State read = GSON.fromJson(Files.readString(file), State.class);
+			State read = Json.PRETTY.fromJson(Files.readString(file), State.class);
 			if (read != null && read.isComplete()) return read;
 			LOG.error("{} is not complete, starting with a new one", file);
 		} catch (IOException | JsonParseException e) {
@@ -190,7 +188,7 @@ final class Journal {
 	private void save() throws IOException {
 		Files.createDirectories(file.getParent());
 		Path fresh = file.resolveSibling("state.json.new");
-		Files.writeString(fresh, GSON.toJson(state));
+		Files.writeString(fresh, Json.PRETTY.toJson(state));
 		Files.move(fresh, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 	}
 }
