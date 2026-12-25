@@ -12,6 +12,8 @@ import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.commands.CommandBuildContext;
+//? if <1.21.9
+//import net.minecraft.network.protocol.game.ClientboundCommandsPacket;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 
@@ -29,11 +31,30 @@ public final class CommandPart implements SwitchBoard.Part {
 		if (!Listeners.any(ClientCommandRegistrationCallback.EVENT, gates)) return;
 		CommandDispatcher<FabricClientCommandSource> dispatcher = new CommandDispatcher<>();
 		ClientCommandInternals.setActiveDispatcher(dispatcher);
-		ClientCommandRegistrationCallback.EVENT.invoker().register(dispatcher,
-				CommandBuildContext.simple(connection.registryAccess(), connection.enabledFeatures()));
+		//? if <26.4 {
+		CommandBuildContext context = CommandBuildContext.simple(connection.registryAccess(), connection.enabledFeatures());
+		//?} else {
+		/*CommandBuildContext context = CommandBuildContext.simple(connection.enabledFeatures());
+		*///?}
+		ClientCommandRegistrationCallback.EVENT.invoker().register(dispatcher, context);
+		//? if <26.4
 		ClientCommandInternals.finalizeInit();
+		//? else
+		//ClientCommandInternals.finalizeInit((FabricClientCommandSource) connection.getSuggestionsProvider());
+		//? if >=1.21.9 {
 		if (((ClientCommandInternals.LastReceivedCommandsPacketAccessor) connection).fabric_api$getLastReceivedCommandsPacket() != null) {
 			ClientCommandManager.refreshCommandCompletions();
 		}
+		//?} else {
+		/*ClientboundCommandsPacket last = ((Received) connection).livemods$commands();
+		if (last != null) connection.handleCommands(last);
+		*///?}
 	}
+
+	//? if <1.21.9 {
+	/*// The commands of the server, Fabric puts the ones of the client next to them.
+	public interface Received {
+		ClientboundCommandsPacket livemods$commands();
+	}
+	*///?}
 }

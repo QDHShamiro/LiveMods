@@ -26,6 +26,7 @@ import dev.qdhshamiro.livemods.engine.gate.Gates;
 
 class ChangesTest {
 	private static final String A = "mod-a";
+	private static final String B = "mod-b";
 	private static final String GONE = "not-loaded";
 	private static final String NEW = "new-mod";
 
@@ -47,6 +48,7 @@ class ChangesTest {
 	@AfterEach
 	void everybodyOn() {
 		Gates.set(A, true);
+		Gates.set(B, true);
 	}
 
 	@Test
@@ -59,6 +61,31 @@ class ChangesTest {
 		changes.turn(A, true);
 		restart(false);
 		assertTrue(Gates.isOn(A));
+	}
+
+	@Test
+	void whatWentWithItComesBackWithIt() throws IOException {
+		aTookB();
+		assertEquals(List.of(A, B), changes.turn(A, true).orElseThrow().change().on());
+		assertTrue(Gates.isOn(B));
+		changes.undo();
+		assertFalse(Gates.isOn(A) || Gates.isOn(B));
+	}
+
+	@Test
+	void whatThePlayerTurnedOffStaysOff() throws IOException {
+		aTookB();
+		changes.turn(B, true);
+		changes.turn(B, false);
+		assertEquals(List.of(A), changes.turn(A, true).orElseThrow().change().on());
+		assertFalse(Gates.isOn(B));
+	}
+
+	/** As if mod B needed mod A. */
+	private void aTookB() throws IOException {
+		new Journal(game).add(new Change(Kind.OFF, A, List.of(), List.of(A, B), List.of()));
+		restart(false);
+		assertFalse(Gates.isOn(A) || Gates.isOn(B));
 	}
 
 	@Test
@@ -228,6 +255,7 @@ class ChangesTest {
 
 	private void restart(boolean crashed) {
 		Gates.set(A, true);
+		Gates.set(B, true);
 		changes = new Changes(game);
 		assertEquals(List.of(), changes.started(crashed));
 	}

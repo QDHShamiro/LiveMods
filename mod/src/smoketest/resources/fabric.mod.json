@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "livemods-gametest",
+  "version": "1.0.0",
+  "name": "LiveMods game test",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.qdhshamiro.livemods.smoketest.SmokeTest"]
+  },
+  "depends": {
+    "livemods": "*"
+  }
+}

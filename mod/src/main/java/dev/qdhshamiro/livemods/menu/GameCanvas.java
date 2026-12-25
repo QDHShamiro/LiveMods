@@ -10,12 +10,21 @@ import java.util.Set;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.Window;
+//? if <1.21.2
+//import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+//? if >=1.21.2
 import net.minecraft.client.renderer.RenderPipelines;
+//? if <26.4 {
 import net.minecraft.client.renderer.texture.DynamicTexture;
+//?} else {
+/*import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
+*///?}
 import net.minecraft.network.chat.Component;
+//? if >=1.21.9
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
@@ -59,6 +68,8 @@ final class GameCanvas implements Canvas {
 	private final Map<Picture, Drawn> pictures = new IdentityHashMap<>();
 	/** By the radius in half pixels. */
 	private final Set<Integer> corners = new HashSet<>();
+	//? if >=26.4
+	//private final Map<Identifier, TextureResources> uploaded = new HashMap<>();
 	private GuiGraphics graphics;
 	private int scale = LEAST_SCALE;
 	private long frame;
@@ -73,10 +84,10 @@ final class GameCanvas implements Canvas {
 		scale = now;
 		pictures.values().removeIf(drawn -> {
 			if (frame - drawn.frame < PATIENCE) return false;
-			client.getTextureManager().release(drawn.id);
+			release(drawn.id);
 			return true;
 		});
-		float pixel = 1f / client.getWindow().getGuiScale();
+		float pixel = 1f / (float) client.getWindow().getGuiScale();
 		graphics.pose().pushMatrix();
 		graphics.pose().scale(pixel, pixel);
 	}
@@ -88,16 +99,37 @@ final class GameCanvas implements Canvas {
 
 	/** Gives back what lies on the graphics card. The next frame makes it again. */
 	void close() {
-		pictures.values().forEach(drawn -> client.getTextureManager().release(drawn.id));
+		pictures.values().forEach(drawn -> release(drawn.id));
 		pictures.clear();
-		corners.forEach(radius -> client.getTextureManager().release(corner(radius)));
+		corners.forEach(radius -> release(corner(radius)));
 		corners.clear();
 		lines.clear();
 	}
 
+	/** Hands a picture to the graphics card, it stays there until {@link #release}. */
+	private void upload(Identifier id, NativeImage image) {
+		//? if <1.21.5 {
+		/*client.getTextureManager().register(id, new DynamicTexture(image));
+		*///?} else if <26.4 {
+		client.getTextureManager().register(id, new DynamicTexture(id::toString, image));
+		//?} else {
+		/*try (image) {
+			TextureResources texture = TextureResources.from2dImage(id::toString, image);
+			uploaded.put(id, texture);
+			client.getTextureManager().registerProvider(id, new ExternalTextureProvider(texture));
+		}
+		*///?}
+	}
+
+	private void release(Identifier id) {
+		client.getTextureManager().release(id);
+		//? if >=26.4
+		//uploaded.remove(id).close();
+	}
+
 	private static int scaleOf(Window window) {
 		int fits = Math.min(window.getWidth() / LEAST_WIDTH, window.getHeight() / LEAST_HEIGHT);
-		return Math.clamp(fits, LEAST_SCALE, MOST_SCALE);
+		return Math.max(LEAST_SCALE, Math.min(MOST_SCALE, fits));
 	}
 
 	/** @param x a place in the window, as the system counts it */
@@ -147,7 +179,7 @@ final class GameCanvas implements Canvas {
 		graphics.fill(left, top + size, right, bottom - size, color);
 		graphics.fill(left + size, bottom - size, right - size, bottom, color);
 		Identifier corner = corner(halves);
-		if (corners.add(halves)) client.getTextureManager().register(corner, circle(halves));
+		if (corners.add(halves)) upload(corner, circle(halves));
 		int side = halves + 1 & ~1;
 		corner(corner, left, top, 0, 0, size, side, color);
 		corner(corner, right - size, top, side - size, 0, size, side, color);
@@ -156,7 +188,28 @@ final class GameCanvas implements Canvas {
 	}
 
 	private void corner(Identifier circle, int x, int y, int u, int v, int size, int side, int color) {
-		graphics.blit(RenderPipelines.GUI_TEXTURED, circle, x, y, u, v, size, size, size, size, side, side, color);
+		image(circle, x, y, u, v, size, size, size, size, side, side, color);
+	}
+
+	/** Draws a part of an image, in the colors it has times this one. */
+	private void image(Identifier id, int x, int y, int u, int v, int width, int height, int partWidth, int partHeight, int wholeWidth, int wholeHeight, int color) {
+		//? if >=1.21.2 {
+		graphics.blit(RenderPipelines.GUI_TEXTURED, id, x, y, u, v, width, height, partWidth, partHeight, wholeWidth, wholeHeight, color);
+		//?} else {
+		/*RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		graphics.setColor((color >> 16 & 0xFF) / 255f, (color >> 8 & 0xFF) / 255f, (color & 0xFF) / 255f, (color >>> 24) / 255f);
+		graphics.blit(id, x, y, width, height, u, v, partWidth, partHeight, wholeWidth, wholeHeight);
+		graphics.setColor(1, 1, 1, 1);
+		RenderSystem.disableBlend();
+		*///?}
+	}
+
+	private static void paint(NativeImage image, int x, int y, int argb) {
+		//? if >=1.21.2
+		image.setPixel(x, y, argb);
+		//? else
+		//image.setPixelRGBA(x, y, argb & 0xFF00FF00 | argb >> 16 & 0xFF | (argb & 0xFF) << 16);
 	}
 
 	private static Identifier corner(int halves) {
@@ -164,7 +217,7 @@ final class GameCanvas implements Canvas {
 	}
 
 	/** Four corners of a box, together they look like a circle. */
-	private static DynamicTexture circle(int halves) {
+	private static NativeImage circle(int halves) {
 		int half = (halves + 1) / 2;
 		NativeImage image = new NativeImage(half * 2, half * 2, false);
 		for (int y = 0; y < half; y++) {
@@ -172,13 +225,13 @@ final class GameCanvas implements Canvas {
 				int color = Math.round(covered(x, y, halves / 2f) * 255) << 24 | 0xFFFFFF;
 				int mirroredX = half * 2 - 1 - x;
 				int mirroredY = half * 2 - 1 - y;
-				image.setPixel(x, y, color);
-				image.setPixel(mirroredX, y, color);
-				image.setPixel(x, mirroredY, color);
-				image.setPixel(mirroredX, mirroredY, color);
+				paint(image, x, y, color);
+				paint(image, mirroredX, y, color);
+				paint(image, x, mirroredY, color);
+				paint(image, mirroredX, mirroredY, color);
 			}
 		}
-		return new DynamicTexture(() -> "LiveMods corner " + halves, image);
+		return image;
 	}
 
 	/** How much of a pixel a circle covers that touches the left and the top edge. */
@@ -195,7 +248,7 @@ final class GameCanvas implements Canvas {
 
 	@Override
 	public void text(Font font, String text, float x, float baseline, int color) {
-		if (color >>> 24 == 0) return;
+		if (color >>> 24 < 4) return; // older versions of the game would draw it solid
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(pixels(x), pixels(baseline));
 		graphics.pose().scale(scale, scale);
@@ -217,7 +270,11 @@ final class GameCanvas implements Canvas {
 
 	/** Letters the menu does not have, for example Chinese ones, come from the font of the game. */
 	static Component component(Font font, int scale, String text) {
-		Style ours = Style.EMPTY.withFont(new FontDescription.Resource(id(font.file + "_" + scale)));
+		Identifier letters = id(font.file + "_" + scale);
+		//? if >=1.21.9
+		Style ours = Style.EMPTY.withFont(new FontDescription.Resource(letters));
+		//? else
+		//Style ours = Style.EMPTY.withFont(letters);
 		List<Component> parts = new ArrayList<>();
 		for (Font.Run run : font.runs(text)) parts.add(Component.literal(run.text()).withStyle(run.ours() ? ours : Style.EMPTY));
 		return parts.size() == 1 ? parts.get(0) : parts.stream().reduce(Component.empty(), (all, part) -> all.copy().append(part));
@@ -229,17 +286,17 @@ final class GameCanvas implements Canvas {
 		int top = pixels(y);
 		Drawn drawn = pictures.computeIfAbsent(picture, this::upload);
 		drawn.frame = frame;
-		graphics.blit(RenderPipelines.GUI_TEXTURED, drawn.id, left, top, 0, 0, pixels(x + width) - left, pixels(y + height) - top,
+		image(drawn.id, left, top, 0, 0, pixels(x + width) - left, pixels(y + height) - top,
 				picture.width(), picture.height(), picture.width(), picture.height(), Math.round(alpha * 255) << 24 | 0xFFFFFF);
 	}
 
 	private Drawn upload(Picture picture) {
 		NativeImage image = new NativeImage(picture.width(), picture.height(), false);
 		for (int y = 0; y < picture.height(); y++) {
-			for (int x = 0; x < picture.width(); x++) image.setPixel(x, y, picture.argb()[y * picture.width() + x]);
+			for (int x = 0; x < picture.width(); x++) paint(image, x, y, picture.argb()[y * picture.width() + x]);
 		}
 		Drawn drawn = new Drawn(id("menu/picture_" + named++));
-		client.getTextureManager().register(drawn.id, new DynamicTexture(drawn.id::toString, image));
+		upload(drawn.id, image);
 		return drawn;
 	}
 
@@ -260,6 +317,9 @@ final class GameCanvas implements Canvas {
 	}
 
 	private static Identifier id(String path) {
+		//? if >=1.21
 		return Identifier.fromNamespaceAndPath("livemods", path);
+		//? else
+		//return new Identifier("livemods", path);
 	}
 }

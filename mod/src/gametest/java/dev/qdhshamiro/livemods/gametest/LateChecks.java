@@ -2,12 +2,12 @@ package dev.qdhshamiro.livemods.gametest;
 
 import java.util.List;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
 import net.minecraft.client.resources.language.I18n;
-
-import org.lwjgl.glfw.GLFW;
 
 import dev.qdhshamiro.livemods.late.Late;
 
@@ -46,7 +46,7 @@ final class LateChecks {
 		int ticks = Late.ticks;
 		int mixin = Late.mixinTicks;
 		int frames = Late.frames;
-		context.getInput().pressKey(GLFW.GLFW_KEY_F7);
+		context.getInput().pressKey(InputConstants.KEY_F7);
 		context.waitTicks(5);
 		boolean key = context.computeOnClient(client -> Late.KEY.consumeClick());
 		boolean command = ClientCommandManager.getActiveDispatcher().getRoot().getChild(Late.COMMAND) != null;

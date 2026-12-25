@@ -34,15 +34,19 @@ jobs:
   mod:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ["1.20.1", "1.21.1", "1.21.3", "1.21.4", "1.21.5", "1.21.8", "1.21.10", "1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :mod:build --stacktrace
+      - run: ./gradlew :mod:${{ matrix.minecraft }}:build --configure-on-demand --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: livemods
-          path: mod/build/libs/*.jar
+          name: livemods-${{ matrix.minecraft }}
+          path: mod/versions/${{ matrix.minecraft }}/build/libs/*.jar

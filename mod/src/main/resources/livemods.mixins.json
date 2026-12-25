@@ -1,20 +1,19 @@
 {
   "required": true,
   "package": "dev.qdhshamiro.livemods.mixin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_${java}",
   "client": [
     "AbstractNetworkAddonMixin",
     "ConnectScreenMixin",
     "GlobalReceiverRegistryMixin",
-    "HudElementRegistryMixin",
-    "HudRootLayerMixin",
     "KeyBindingRegistryMixin",
     "KeyMappingMixin",
     "MinecraftMixin",
     "OptionsAccess",
     "ResourceLoaderMixin",
     "ResourceManagerAccess",
-    "ScreenMixin"
+    "ScreenMixin",
+    "${versionMixins}"
   ],
   "injectors": {
     "defaultRequire": 1

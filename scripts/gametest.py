@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the game test in the real Minecraft of the Modrinth App, next to the original jars of other mods.
 
-    gradlew :mod:assemble
+    gradlew :mod:1.21.11:assemble
     python scripts/gametest.py --with freelook-1.2.8.jar --toggle freelook
 
 Nothing in the folders of the launcher is changed, the game gets a folder of its own.
@@ -29,12 +29,13 @@ def allowed(entry):
     return result
 
 
-def library(entry):
+def path_of(entry):
+    """Where a library is, below the folder for all of them."""
     path = entry.get("downloads", {}).get("artifact", {}).get("path")
-    if not path:
-        group, name, version, *classifier = entry["name"].split(":")
-        path = f"{group.replace('.', '/')}/{name}/{version}/{'-'.join([name, version, *classifier])}.jar"
-    return META / "libraries" / path
+    if path:
+        return path
+    group, name, version, *classifier = entry["name"].split(":")
+    return f"{group.replace('.', '/')}/{name}/{version}/{'-'.join([name, version, *classifier])}.jar"
 
 
 def main():
@@ -55,9 +56,11 @@ def main():
     parser.add_argument("--print", action="store_true", help="only show the command")
     args = parser.parse_args()
 
-    own = sorted((ROOT / "mod" / "build" / "gametest").glob("*.jar"))
+    minecraft = args.version.split("-")[0]
+    built = ROOT / "mod" / "versions" / minecraft / "build" / "gametest"
+    own = sorted(built.glob("*.jar"))
     if not own:
-        sys.exit("Build first: gradlew :mod:assemble")
+        sys.exit(f"Build first: gradlew :mod:{minecraft}:assemble")
     game = args.dir.resolve()
     mods = game / "mods"
     shutil.rmtree(mods, ignore_errors=True)
@@ -68,10 +71,12 @@ def main():
     if args.join:
         late.mkdir()
     else:
-        shutil.copytree(ROOT / "mod" / "build" / "gametest" / "late", late)
-    (game / "config" / "livemods.json").unlink(missing_ok=True)
+        shutil.copytree(built / "late", late)
+    # a game that has crashed in the middle of a test remembers which mods were off
+    shutil.rmtree(game / "livemods", ignore_errors=True)
+    shutil.rmtree(game / "screenshots", ignore_errors=True)
     # nobody answers at this address, the test only looks whether the profile comes and goes
-    (game / "livemods").mkdir(exist_ok=True)
+    (game / "livemods").mkdir()
     (game / "livemods" / "profiles.json").write_text(json.dumps({"profiles": [
         {"name": "Test server", "on": [], "off": ["livemods-probe"], "servers": ["127.0.0.1:1"]}]}))
     (game / "menu.json").unlink(missing_ok=True)
@@ -94,7 +99,7 @@ def main():
 
     folder = META / "versions" / args.version
     version = json.loads((folder / f"{args.version}.json").read_text(encoding="utf-8"))
-    classpath = [library(entry) for entry in version["libraries"] if entry.get("include_in_classpath", True) and allowed(entry)]
+    classpath = [META / "libraries" / path_of(entry) for entry in version["libraries"] if entry.get("include_in_classpath", True) and allowed(entry)]
     missing = [str(path) for path in classpath if not path.exists()]
     if missing:
         sys.exit("Missing in the launcher: " + ", ".join(missing))

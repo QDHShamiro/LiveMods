@@ -2,6 +2,8 @@ package dev.qdhshamiro.livemods.engine.board;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -66,7 +68,20 @@ public final class SwitchBoard {
 	}
 
 	public static synchronized SwitchResult set(String modId, boolean on) {
-		Set<String> mods = preview(modId, on);
+		return move(preview(modId, on), on);
+	}
+
+	/** Turns a mod on, and with it the others. One of them that needs something else that is off stays off. */
+	public static synchronized SwitchResult back(String modId, Set<String> others) {
+		Set<String> mods = new LinkedHashSet<>(preview(modId, true));
+		for (String other : mods.isEmpty() ? Set.<String>of() : others) {
+			Set<String> needs = preview(other, true);
+			if (needs.stream().allMatch(need -> mods.contains(need) || others.contains(need))) mods.addAll(needs);
+		}
+		return move(Collections.unmodifiableSet(mods), true);
+	}
+
+	private static SwitchResult move(Set<String> mods, boolean on) {
 		List<String> problems = new ArrayList<>();
 		long start = System.nanoTime();
 		if (!mods.isEmpty()) {

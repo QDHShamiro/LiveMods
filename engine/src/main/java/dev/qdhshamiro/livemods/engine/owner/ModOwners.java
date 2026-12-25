@@ -11,6 +11,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -98,11 +99,18 @@ public final class ModOwners {
 
 	/** Has to be called while the mod that made this is still among the callers. */
 	public static <T> T remember(T thing) {
-		if (thing != null && of(thing.getClass()) == UNKNOWN) {
-			int gate = ofCaller();
-			if (gate >= 0) BY_OBJECT.put(thing, gate);
-		}
+		if (thing != null && of(thing.getClass()) == UNKNOWN) note(thing, ofCaller());
 		return thing;
+	}
+
+	/** Like {@link #remember}, for a thing of the game whose constructor is still running. */
+	public static <T> T rememberNew(T thing) {
+		if (of(thing.getClass()) == UNKNOWN) note(thing, ofCaller(frame -> !frame.getDeclaringClass().isInstance(thing)));
+		return thing;
+	}
+
+	private static void note(Object thing, int gate) {
+		if (gate >= 0) BY_OBJECT.put(thing, gate);
 	}
 
 	/** @return whether one of these mods made it */
@@ -124,9 +132,13 @@ public final class ModOwners {
 	 * @return the gate of the mod that is calling, or {@link #UNKNOWN}
 	 */
 	public static int ofCaller() {
+		return ofCaller(frame -> true);
+	}
+
+	private static int ofCaller(Predicate<StackWalker.StackFrame> counts) {
 		return WALKER.walk(frames -> {
 			int library = UNKNOWN;
-			for (Iterator<StackWalker.StackFrame> each = frames.iterator(); each.hasNext();) {
+			for (Iterator<StackWalker.StackFrame> each = frames.filter(counts).iterator(); each.hasNext();) {
 				StackWalker.StackFrame frame = each.next();
 				int gate = of(frame);
 				if (gate == FIXED || gate == UNKNOWN && frame.getDeclaringClass().getClassLoader() != ModOwners.class.getClassLoader()) continue;

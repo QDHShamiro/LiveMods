@@ -50,9 +50,12 @@ public final class Changes {
 		loader = new LiveLoader(this.game);
 	}
 
-	/** A mod that was going to be removed stays if it goes on again. Empty if there is nothing to change. */
+	/**
+	 * What goes off because it needs this mod comes back with it. A mod that was going to be removed stays if it goes on
+	 * again. Empty if there is nothing to change.
+	 */
 	public Optional<Outcome> turn(String mod, boolean on) {
-		SwitchResult result = SwitchBoard.set(mod, on);
+		SwitchResult result = on ? SwitchBoard.back(mod, journal.wentWith(mod)) : SwitchBoard.set(mod, false);
 		if (result.moved().isEmpty()) return Optional.empty();
 		List<String> moved = List.copyOf(result.moved());
 		return Optional.of(keep(new Change(on ? Kind.ON : Kind.OFF, mod, on ? moved : List.of(), on ? List.of() : moved, on ? staying(moved) : leaving(moved)), result));

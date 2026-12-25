@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import dev.qdhshamiro.livemods.engine.change.Change.Kind;
 
@@ -73,6 +75,21 @@ final class Journal {
 
 	synchronized Optional<Change> last() {
 		return state.history.isEmpty() ? Optional.empty() : Optional.of(state.history.get(state.history.size() - 1));
+	}
+
+	/** Mods that only went off because they need this one, and that nobody has touched since. */
+	synchronized Set<String> wentWith(String mod) {
+		Set<String> touched = new HashSet<>();
+		for (int i = state.history.size() - 1; i >= 0; i--) {
+			Change change = state.history.get(i);
+			if (change.off().contains(mod)) {
+				if (change.kind() == Kind.PROFILE || !change.mod().equals(mod)) return Set.of();
+				return change.off().stream().filter(other -> !other.equals(mod) && !touched.contains(other)).collect(Collectors.toCollection(LinkedHashSet::new));
+			}
+			touched.addAll(change.on());
+			touched.addAll(change.off());
+		}
+		return Set.of();
 	}
 
 	synchronized boolean brought(String file) {

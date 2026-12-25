@@ -15,8 +15,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 
+import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
-import dev.qdhshamiro.livemods.engine.board.SwitchResult;
+import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.engine.compat.Libraries;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
@@ -47,11 +48,17 @@ public final class ToggleTest implements FabricClientGameTest {
 			throw new UncheckedIOException(e);
 		}
 		try (LogWatch log = new LogWatch(); TestSingleplayerContext world = context.worldBuilder().create()) {
+			//? if <26.1 {
 			world.getClientWorld().waitForChunksRender();
+			//?} else if <26.2 {
+			/*world.getClientLevel().waitForChunksRender();
+			*///?} else {
+			/*world.getConnection().waitForChunksRender();
+			*///?}
 			ProbeChecks.run(context, world);
 			MenuChecks.inWorld(context);
 			AddingChecks.run(context);
-			ShaderChecks.run(context);
+			ShaderChecks.run(context, world);
 			log.take();
 			mods().forEach(mod -> {
 				results.add(toggle(context, log, mod));
@@ -114,7 +121,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	}
 
 	private static double change(ClientGameTestContext context, String mod, boolean on, List<String> problems) {
-		SwitchResult result = context.computeOnClient(client -> SwitchBoard.set(mod, on));
+		Outcome result = context.computeOnClient(client -> LiveMods.changes().turn(mod, on).orElseThrow());
 		problems.addAll(result.problems());
 		return result.nanos() / 1e6;
 	}

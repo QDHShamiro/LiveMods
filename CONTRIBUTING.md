@@ -5,8 +5,8 @@ Bugs and ideas are welcome as [issues](https://github.com/QDHShamiro/LiveMods/is
 ## The parts
 
 - `engine/` has no Minecraft in it: the switches in front of the hooks of other mods, adding mods to the running game, the restart, the sources for downloads and the whole menu. Java 17.
-- `mod/` connects the engine to Minecraft and Fabric API.
-- `mod/src/gametest` and `scripts/gametest.py` test it in the real game.
+- `mod/` connects the engine to Minecraft and Fabric API. The source is written for 1.21.11, [Stonecutter](https://stonecutter.kikugie.dev) changes it for the versions in `mod/versions`. What differs is listed in `mod/build.gradle.kts` or stands behind `//?` in the code.
+- `mod/src/gametest` and `scripts/gametest.py` test it in the real game. Before 1.21.4 Fabric has no such tests, `mod/src/smoketest` stands in for them. `scripts/launcher.py` downloads the versions your launcher does not have.
 - `scripts/fonts.py` makes the letters and icons.
 
 ## Changes

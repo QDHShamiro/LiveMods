@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.mixin;
 
+//? if >=1.21.6 {
 import java.util.function.Function;
 
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
@@ -32,3 +33,4 @@ abstract class HudElementRegistryMixin {
 		HudSwitch.removing(id);
 	}
 }
+//?}

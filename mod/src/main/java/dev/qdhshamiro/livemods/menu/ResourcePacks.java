@@ -27,7 +27,10 @@ final class ResourcePacks {
 	}
 
 	private PackSelectionModel model() {
+		//? if >=1.21.9
 		return new PackSelectionModel(entry -> {
+		//? else
+		//return new PackSelectionModel(() -> {
 		}, pack -> null, client.getResourcePackRepository(), client.options::updateResourcePacks);
 	}
 

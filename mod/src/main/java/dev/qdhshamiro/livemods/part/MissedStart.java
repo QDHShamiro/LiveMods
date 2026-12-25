@@ -3,6 +3,7 @@ package dev.qdhshamiro.livemods.part;
 import java.util.BitSet;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+//? if >=1.21
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -29,6 +30,7 @@ public final class MissedStart extends LatePart {
 		if (server != null) server.execute(() -> tell(server, mods));
 		if (client.level == null) return;
 		Listeners.of(CommonLifecycleEvents.TAGS_LOADED, mods).onTagsLoaded(client.level.registryAccess(), true);
+		//? if >=1.21
 		Listeners.of(ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE, mods).afterWorldChange(client, client.level);
 	}
 

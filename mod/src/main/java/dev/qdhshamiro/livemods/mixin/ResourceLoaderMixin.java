@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.mixin;
 
+//? if >=1.21.9 {
 import com.llamalad7.mixinextras.sugar.Local;
 
 import net.fabricmc.fabric.impl.resource.ResourceLoaderImpl;
@@ -27,3 +28,24 @@ abstract class ResourceLoaderMixin {
 		if (type == PackType.CLIENT_RESOURCES) ResourcePart.added(listener);
 	}
 }
+//?} else {
+/*import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
+import net.fabricmc.fabric.impl.resource.loader.ResourceManagerHelperImpl;
+
+import net.minecraft.server.packs.PackType;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import dev.qdhshamiro.livemods.part.ResourcePart;
+
+@Mixin(value = ResourceManagerHelperImpl.class, remap = false)
+abstract class ResourceLoaderMixin {
+	@Inject(method = "registerReloadListener(Lnet/fabricmc/fabric/api/resource/IdentifiableResourceReloadListener;)V", at = @At("TAIL"))
+	private void livemods$added(IdentifiableResourceReloadListener listener, CallbackInfo info) {
+		if ((Object) this == ResourceManagerHelperImpl.get(PackType.CLIENT_RESOURCES)) ResourcePart.added(listener);
+	}
+}
+*///?}
