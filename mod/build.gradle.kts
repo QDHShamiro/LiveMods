@@ -21,11 +21,16 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed < "1.21.10") add("CommandsMixin")
     // Fabric takes keys at any time before that, nothing has to be changed then
     if (stonecutter.current.parsed >= "1.19.4") add("KeyBindingRegistryMixin")
-    if (stonecutter.current.parsed >= "1.20.3") add("RenderBuffersAccess")
+    add(when {
+        stonecutter.current.parsed >= "1.20.3" -> "RenderBuffersAccess"
+        stonecutter.current.parsed >= "1.20.2" -> "SectionBuffersMixin"
+        else -> "ChunkRenderDispatcherMixin"
+    })
     if (stonecutter.current.parsed >= "1.21.6") {
         add("HudElementRegistryMixin")
         add("HudRootLayerMixin")
     } else if (isTestable) {
+        add("HudAccess")
         add("HudLayersMixin")
     }
 }

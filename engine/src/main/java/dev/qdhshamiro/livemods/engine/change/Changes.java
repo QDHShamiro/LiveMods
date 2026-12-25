@@ -71,6 +71,11 @@ public final class Changes {
 		List<String> problems = new ArrayList<>();
 		long nanos = move(off, false, problems) + move(on, true, problems);
 		Set<String> after = new LinkedHashSet<>(Gates.off());
+		try {
+			journal.settle(off.stream().filter(after::contains).toList());
+		} catch (IOException e) {
+			problems.add("not saved: " + e);
+		}
 		List<String> came = before.stream().filter(mod -> !after.contains(mod)).toList();
 		List<String> went = after.stream().filter(mod -> !before.contains(mod)).toList();
 		if (came.isEmpty() && went.isEmpty()) return Optional.empty();
@@ -101,9 +106,10 @@ public final class Changes {
 				.map(jar -> new Move(name(jar), freeName("mods/", jar.getFileName() + STORED))).toList();
 	}
 
+	/** The old jar of an update leaves in any case, or two versions of a mod would be there. */
 	private List<Move> staying(List<String> mods) {
 		Map<Path, Path> leaving = journal.pending();
-		return mods.stream().map(this::jarOf).flatMap(Optional::stream).filter(leaving::containsKey).map(jar -> new Move(name(leaving.get(jar)), name(jar))).toList();
+		return mods.stream().filter(mod -> !journal.isUpdating(mod)).map(this::jarOf).flatMap(Optional::stream).filter(leaving::containsKey).map(jar -> new Move(name(leaving.get(jar)), name(jar))).toList();
 	}
 
 	/**

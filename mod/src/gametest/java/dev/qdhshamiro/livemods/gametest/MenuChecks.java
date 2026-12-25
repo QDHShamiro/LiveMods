@@ -153,8 +153,10 @@ final class MenuChecks {
 	/** Control and Z. The keys of a test never say that control is down, so the menu gets this one directly. */
 	private static void undo(ClientGameTestContext context) {
 		//? if >=26.4
-		//context.runOnClient(client -> client.screen.keyPressed(new KeyEvent(keyFor("z"), 0, InputConstants.MOD_CONTROL, false)));
-		//? if >=1.21.9 <26.4
+		//context.runOnClient(client -> client.screen.keyPressed(new KeyEvent(keyFor("z"), 'z', InputConstants.MOD_CONTROL, false)));
+		//? if >=26.3 <26.4
+		//context.runOnClient(client -> client.screen.keyPressed(new KeyEvent(keyFor("z"), 'z', InputConstants.MOD_CONTROL)));
+		//? if >=1.21.9 <26.3
 		context.runOnClient(client -> client.screen.keyPressed(new KeyEvent(keyFor("z"), 0, InputConstants.MOD_CONTROL)));
 		//? if <1.21.9 {
 		/*context.getInput().holdControl();

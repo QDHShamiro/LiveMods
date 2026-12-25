@@ -6,10 +6,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 import com.google.gson.GsonBuilder;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -38,6 +40,7 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.late.Late;
 import dev.qdhshamiro.livemods.menu.Entrances;
@@ -63,6 +66,7 @@ public final class SmokeTest implements ClientModInitializer {
 	private int seenTicks;
 	private int seenFrames;
 	private double maxMs;
+	private final List<Map<String, Object>> results = new ArrayList<>();
 
 	@Override
 	public void onInitializeClient() {
@@ -118,9 +122,69 @@ public final class SmokeTest implements ClientModInitializer {
 		}));
 		steps.add(new Step("menu in the world", () -> client.screen instanceof MenuScreen, 40, () -> {
 			picture("world");
-			report(List.of());
-			client.stop();
+			results.add(result(Probe.ID, 0, 0, maxMs, maxMs, List.of()));
+			write();
+			client.setScreen(null);
 		}));
+		Stream.of(System.getProperty("livemods.test.mods", "").split(",")).map(String::strip).filter(mod -> !mod.isEmpty()).forEach(this::turn);
+		steps.add(new Step("end", () -> true, 0, client::stop));
+	}
+
+	/** Turns the mod of somebody else off and on, and looks whether the game still draws the ground. */
+	private void turn(String mod) {
+		Turns turns = new Turns(mod);
+		for (int i = 0; i < TIMES; i++) {
+			steps.add(new Step(mod + " is on", () -> isDrawn(turns), 3, () -> turns.set(false)));
+			steps.add(new Step(mod + " goes", this::isPlaying, 0, turns::count)); // calls that were already on their way
+			steps.add(new Step(mod + " is off", () -> isDrawn(turns), 3, () -> turns.set(true)));
+		}
+		steps.add(new Step(mod + " is back", () -> isDrawn(turns), 3, () -> {
+			results.add(result(mod, turns.runsOn, turns.runsOff, turns.firstMs, turns.maxMs, turns.problems.stream().distinct().toList()));
+			write();
+		}));
+	}
+
+	private boolean isDrawn(Turns turns) {
+		if (!isPlaying()) return false;
+		//? if >=1.20.2 {
+		if (client.levelRenderer.countRenderedSections() > 0) return true;
+		//?} else {
+		/*if (client.levelRenderer.countRenderedChunks() > 0) return true;
+		*///?}
+		if (waited < MOST_TICKS / 4) return false;
+		turns.problems.add("nothing is drawn while it is " + (Gates.isOn(turns.mod) ? "on" : "off"));
+		return true;
+	}
+
+	private static final class Turns {
+		private final String mod;
+		private final List<String> problems = new ArrayList<>();
+		private long runs;
+		private long runsOn;
+		private long runsOff;
+		private double firstMs;
+		private double maxMs;
+
+		Turns(String mod) {
+			this.mod = mod;
+		}
+
+		void set(boolean on) {
+			long since = HookRegistry.runs(mod) - runs;
+			if (on) runsOff += since;
+			else runsOn += since;
+			SwitchResult result = SwitchBoard.set(mod, on);
+			problems.addAll(result.problems());
+			if (result.moved().isEmpty()) problems.add("no switch");
+			if (firstMs == 0) firstMs = result.nanos() / 1e6;
+			maxMs = Math.max(maxMs, result.nanos() / 1e6);
+			if (on && runsOff > 0) problems.add("calls while off");
+			count();
+		}
+
+		void count() {
+			runs = HookRegistry.runs(mod);
+		}
 	}
 
 	private void next() {
@@ -148,7 +212,8 @@ public final class SmokeTest implements ClientModInitializer {
 	}
 
 	private void fail(Step step, String problem) {
-		report(List.of(step.name() + ": " + problem));
+		results.add(result(Probe.ID, 0, 0, maxMs, maxMs, List.of(step.name() + ": " + problem)));
+		write();
 		System.out.flush();
 		Runtime.getRuntime().halt(1);
 	}
@@ -208,11 +273,14 @@ public final class SmokeTest implements ClientModInitializer {
 		});
 	}
 
-	private void report(List<String> problems) {
-		Map<String, Object> result = Map.of("mod", Probe.ID, "hooks", HookRegistry.of(Probe.ID).size(), "open", HookRegistry.open(Probe.ID).stream().map(Object::toString).toList(),
-				"runsOn", 0, "runsOff", 0, "firstMs", maxMs, "maxMs", maxMs, "problems", problems);
+	private static Map<String, Object> result(String mod, long runsOn, long runsOff, double firstMs, double maxMs, List<String> problems) {
+		return Map.of("mod", mod, "hooks", HookRegistry.of(mod).size(), "open", HookRegistry.open(mod).stream().map(Object::toString).toList(),
+				"runsOn", runsOn, "runsOff", runsOff, "callbacks", 0, "firstMs", firstMs, "maxMs", maxMs, "problems", problems);
+	}
+
+	private void write() {
 		try {
-			Files.writeString(REPORT, new GsonBuilder().setPrettyPrinting().create().toJson(List.of(result)));
+			Files.writeString(REPORT, new GsonBuilder().setPrettyPrinting().create().toJson(results));
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}

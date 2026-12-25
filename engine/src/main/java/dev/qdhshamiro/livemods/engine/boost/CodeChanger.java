@@ -44,6 +44,7 @@ final class CodeChanger {
 	private static final Handle FIELD = link("field", String.class, String.class, int.class);
 	private static final Handle MEMBER = link("member", String.class, String.class, int.class, String.class);
 	private static final Handle REBIND = link("rebind", MethodHandle.class, String.class, Object[].class);
+	private static final Handle LAMBDA = link("lambda", MethodHandle.class, Object[].class);
 	private static final Handle DUCK = link("duck", String.class, String.class);
 	private static final Handle IS_DUCK = link("isDuck", String.class);
 
@@ -233,7 +234,13 @@ final class CodeChanger {
 				rebind = true;
 			}
 		}
-		if (!rebind) return changed;
+		if (!rebind) {
+			// from here on the code of the lambda is in the hidden class
+			if (!Links.LAMBDAS_NEED_NAMES || place != Place.MOVED || !call.bsm.getOwner().equals(LAMBDAS) || !((Handle) call.bsmArgs[1]).getOwner().equals(home)) return changed;
+			Object[] arguments = Stream.concat(Stream.of(call.bsm), Arrays.stream(call.bsmArgs)).toArray();
+			method.instructions.set(call, new InvokeDynamicInsnNode(call.name, call.desc, LAMBDA, arguments));
+			return true;
+		}
 		Object[] arguments = Stream.concat(Stream.of(call.bsm, user.name), Arrays.stream(call.bsmArgs)).toArray();
 		method.instructions.set(call, new InvokeDynamicInsnNode(call.name, call.desc, REBIND, arguments));
 		return true;
