@@ -8,11 +8,13 @@ public class Lantern {
 	private static int[] cosines = {5, 6};
 	private final List<String> oil;
 	private final List<String> wick;
+	private final List<String> hook;
 	private String glass = "clear";
 
 	public Lantern() {
 		oil = List.of("oil");
 		wick = fresh("wick");
+		hook = fresh("hook");
 	}
 
 	private static List<String> fresh(String text) {
@@ -21,6 +23,10 @@ public class Lantern {
 
 	public String shine() {
 		return oil.get(0) + ' ' + wick.get(0) + ' ' + sines[0] + ' ' + cosines[0];
+	}
+
+	public String hook() {
+		return hook.get(0);
 	}
 
 	public String glass() {

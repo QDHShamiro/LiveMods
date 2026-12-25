@@ -253,11 +253,15 @@ class LiveLoaderTest {
 				accessWidener v2 official
 				extendable class mini/game/Safe
 				accessible method mini/game/Safe <init> (I)V
+				extendable method mini/game/Safe weight ()I
+				extendable method mini/game/Safe method_7 ()Ljava/lang/String;
 				accessible class mini/game/Vault
 				""");
 		assertEquals(Set.of("mod-open"), bring(jar).on());
 		assertEquals(9, Robber.size());
 		assertEquals(6, Robber.rob());
+		assertEquals("two locks, 500 kg", Robber.locks());
+		assertEquals("one lock, 10 kg", new Safe().locks());
 	}
 
 	@Test

@@ -15,12 +15,18 @@ import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 /**
- * Makes the classes of the game public, not final and with public constructors while they are loaded. Java never lets
- * anybody change that later, and a mod that joins the running game may need it. Code that worked before still does.
+ * Makes the classes of the game public, not final and with public constructors while they are loaded, and lets children
+ * replace their methods. Java never lets anybody change that later, and a mod that joins the running game may need it.
+ * Code that worked before still does.
  */
 public final class OpenGame {
 	private static final List<String> MORE_GAME = List.of("com.mojang.blaze3d.", "com.mojang.math.", "com.mojang.realmsclient.");
-	private static final int CONSTRUCTOR = Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE;
+	private static final int VISIBLE = Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE;
+	/**
+	 * What the methods of the game are called before 26.1. Every name is there only once, so nothing can replace such a
+	 * method by accident. Names that people chose, in newer versions and in mods, may be the same in a parent and a child.
+	 */
+	private static final String UNIQUE = "method_";
 	/** Internal names. Classes that were loaded too early for this are not in here. */
 	private static final Set<String> OPENED = ConcurrentHashMap.newKeySet();
 
@@ -43,7 +49,10 @@ public final class OpenGame {
 			}
 			if (method.getName().equals("transformClassBytes") && result instanceof byte[] code) {
 				String name = (String) arguments[0];
-				if ((name.startsWith(game) || MORE_GAME.stream().anyMatch(name::startsWith)) && open(code)) OPENED.add(name.replace('.', '/'));
+				if ((name.startsWith(game) || MORE_GAME.stream().anyMatch(name::startsWith))) {
+					open(code);
+					OPENED.add(name.replace('.', '/'));
+				}
 			}
 			return result;
 		}));
@@ -84,6 +93,7 @@ public final class OpenGame {
 		boolean changed = access != before;
 		if (changed) write(code, reader.header, access);
 		if (isEnum) return changed;
+		boolean isInterface = (access & Opcodes.ACC_INTERFACE) != 0;
 
 		char[] buffer = new char[reader.getMaxStringLength()];
 		int at = reader.header + 6;
@@ -93,8 +103,9 @@ public final class OpenGame {
 			at += 2;
 			for (int i = 0; i < count; i++) {
 				int flags = reader.readUnsignedShort(at);
-				if (methods && (flags & Opcodes.ACC_PUBLIC) == 0 && "<init>".equals(reader.readUTF8(at + 2, buffer))) {
-					write(code, at, flags & ~CONSTRUCTOR | Opcodes.ACC_PUBLIC);
+				int open = methods ? open(flags, reader.readUTF8(at + 2, buffer), isInterface) : flags;
+				if (open != flags) {
+					write(code, at, open);
 					changed = true;
 				}
 				int attributes = reader.readUnsignedShort(at + 6);
@@ -103,6 +114,13 @@ public final class OpenGame {
 			}
 		}
 		return changed;
+	}
+
+	private static int open(int flags, String method, boolean isInterface) {
+		if (method.equals("<init>")) return flags & ~VISIBLE | Opcodes.ACC_PUBLIC;
+		int open = flags & ~Opcodes.ACC_FINAL;
+		boolean isClosed = (flags & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_STATIC)) == 0;
+		return isClosed && !isInterface && method.startsWith(UNIQUE) ? open & ~Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED : open;
 	}
 
 	private static void write(byte[] code, int at, int value) {

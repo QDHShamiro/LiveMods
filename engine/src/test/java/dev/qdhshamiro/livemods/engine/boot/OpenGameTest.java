@@ -34,9 +34,26 @@ class OpenGameTest {
 			return number;
 		}
 
+		public final int more() {
+			return number + 1;
+		}
+
+		/** Methods of the game have such names before 26.1. */
+		int method_1() {
+			return 1;
+		}
+
+		private int method_2() {
+			return method_1() + 1;
+		}
+
+		private static int method_3() {
+			return 3;
+		}
+
 		@Override
 		public String toString() {
-			return "closed" + number();
+			return "closed" + number() + more() + method_2() + method_3();
 		}
 	}
 
@@ -55,6 +72,13 @@ class OpenGameTest {
 	}
 
 	private interface Hidden {
+		private int method_4() {
+			return 4;
+		}
+
+		default int four() {
+			return method_4();
+		}
 	}
 
 	/** Java checks the changed code when it takes it. */
@@ -88,17 +112,23 @@ class OpenGameTest {
 	}
 
 	@Test
-	void opensClassesAndConstructorsOnly() throws Exception {
+	void opensWhatIsSafeToOpen() throws Exception {
 		ClassNode node = opened(Closed.class);
 		assertEquals(Opcodes.ACC_PUBLIC, node.access & FLAGS);
 		assertEquals(Opcodes.ACC_PUBLIC, flags(node, "<init>"));
 		assertEquals(Opcodes.ACC_PRIVATE, flags(node, "number"));
+		assertEquals(Opcodes.ACC_PUBLIC, flags(node, "more"));
+		assertEquals(Opcodes.ACC_PROTECTED, flags(node, "method_1"));
+		assertEquals(Opcodes.ACC_PROTECTED, flags(node, "method_2"));
+		assertEquals(Opcodes.ACC_PRIVATE, flags(node, "method_3"));
 		assertEquals(Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL, node.fields.get(0).access & FLAGS);
-		assertEquals(Opcodes.ACC_PUBLIC, opened(Hidden.class).access & FLAGS);
+		ClassNode hidden = opened(Hidden.class);
+		assertEquals(Opcodes.ACC_PUBLIC, hidden.access & FLAGS);
+		assertEquals(Opcodes.ACC_PRIVATE, flags(hidden, "method_4"));
 
 		byte[] code = code(Closed.class);
 		OpenGame.open(code);
-		assertEquals("closed3", new Fresh().define(code).getConstructor().newInstance().toString());
+		assertEquals("closed3423", new Fresh().define(code).getConstructor().newInstance().toString());
 	}
 
 	@Test
@@ -121,7 +151,7 @@ class OpenGameTest {
 		assertEquals(2, Safe.class.getConstructors().length);
 		assertTrue(OpenGame.isOpen("mini/game/Safe"));
 		assertTrue(Named.class.isInterface());
-		assertFalse(OpenGame.isOpen("mini/game/Named"), "it was never closed");
+		assertTrue(OpenGame.isOpen("mini/game/Named"), "it was never closed");
 		assertFalse(OpenGame.isOpen(OpenGameTest.class.getName().replace('.', '/')), "only the game");
 	}
 }

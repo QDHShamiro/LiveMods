@@ -45,11 +45,15 @@ final class Emptied {
 		return false;
 	}
 
+	/** One that only does so now and then, for example in a replay, takes nothing away from the normal game. */
 	private static boolean returnsNull(MethodNode method) {
+		boolean found = false;
 		for (AbstractInsnNode insn : method.instructions) {
-			if (insn.getOpcode() == Opcodes.ARETURN && isNull(insn)) return true;
+			if (insn.getOpcode() != Opcodes.ARETURN) continue;
+			if (!isNull(insn)) return false;
+			found = true;
 		}
-		return false;
+		return found;
 	}
 
 	/** Whether the value this instruction takes is always null. */

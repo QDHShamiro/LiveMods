@@ -29,8 +29,12 @@ import net.fabricmc.loader.impl.lib.classtweaker.utils.EntryTriple;
 public final class LateTweaks {
 	private static final int CLOSED = Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED | Opcodes.ACC_FINAL;
 	private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
-	/** The loader knows what mods opened in these classes, but not whether that was in time. */
-	private static final Set<String> LATE = new HashSet<>();
+	/**
+	 * The loader knows what mods opened in these classes, but not whether that was in time. So this is how open they and
+	 * their members are for Java, by the name of the class and then {@link #key}.
+	 */
+	private static final Map<String, Map<String, Integer>> LATE = new HashMap<>();
+	private static final String ITSELF = "";
 
 	private record File(byte[] text, String namespace) {
 	}
@@ -60,8 +64,14 @@ public final class LateTweaks {
 	void use(Members game) throws NotLiveException {
 		if (files.isEmpty()) return;
 		ClassTweaker real = FabricLoaderImpl.INSTANCE.getClassTweaker();
-		for (String target : wanted.getTargets()) compare(game.raw(target), LATE.contains(target) ? null : real.getAccessWidener(target));
-		LATE.addAll(wanted.getTargets());
+		Map<String, Map<String, Integer>> flags = new HashMap<>();
+		for (String target : wanted.getTargets()) {
+			ClassNode type = game.raw(target);
+			if (type == null) continue;
+			Map<String, Integer> now = LATE.containsKey(target) ? LATE.get(target) : flags(type, real.getAccessWidener(target));
+			flags.put(target, now);
+			compare(type, now);
+		}
 		for (File file : files) ClassTweakerReader.create(real).read(file.text, file.namespace);
 
 		// asked last, so a class that another thread loads meanwhile is either opened by the loader or counted here
@@ -69,6 +79,8 @@ public final class LateTweaks {
 		closed.removeIf(type -> !isLoaded(type));
 		members.removeIf(member -> !isLoaded(member.owner));
 		fixed.removeIf(member -> !isLoaded(member.owner));
+		flags.keySet().removeIf(type -> !isLoaded(type));
+		LATE.putAll(flags);
 		for (String target : wanted.getTargets()) {
 			if (!isLoaded(target)) continue;
 			if (!wanted.getEnumExtensions(target).isEmpty()) throw new NotLiveException("It adds a value to " + CodeChanger.shortName(target) + ", which only works at the start");
@@ -82,28 +94,44 @@ public final class LateTweaks {
 		return FabricLauncherBase.getLauncher().isClassLoaded(type.replace('/', '.'));
 	}
 
+	private static String key(String name, String desc) {
+		return name + ' ' + desc;
+	}
+
 	/** @param before what other mods opened in time, or null */
-	private void compare(ClassNode type, AccessWidener before) {
-		if (type == null) return;
+	private static Map<String, Integer> flags(ClassNode type, AccessWidener before) {
+		Map<String, Integer> flags = new HashMap<>();
+		flags.put(ITSELF, before == null ? type.access : before.getClassAccess().apply(type.access, type.name, type.access));
+		for (MethodNode method : type.methods) {
+			flags.put(key(method.name, method.desc), before == null ? method.access
+					: before.getMethodAccess(new EntryTriple(type.name, method.name, method.desc)).apply(method.access, method.name, type.access));
+		}
+		for (FieldNode field : type.fields) {
+			flags.put(key(field.name, field.desc), before == null ? field.access
+					: before.getFieldAccess(new EntryTriple(type.name, field.name, field.desc)).apply(field.access, field.name, type.access));
+		}
+		return flags;
+	}
+
+	/** @param now how open the class is for Java */
+	private void compare(ClassNode type, Map<String, Integer> now) {
 		AccessWidener after = wanted.getAccessWidener(type.name);
 		if (after == null) return;
-		int typeAccess = before == null ? type.access : before.getClassAccess().apply(type.access, type.name, type.access);
+		int typeAccess = now.get(ITSELF);
 		int typeLater = after.getClassAccess().apply(typeAccess, type.name, typeAccess);
 		if (opens(typeAccess, typeLater)) hidden.add(type.name);
 		if (unlocks(typeAccess, typeLater)) closed.add(type.name);
 		for (MethodNode method : type.methods) {
-			EntryTriple key = new EntryTriple(type.name, method.name, method.desc);
-			int access = before == null ? method.access : before.getMethodAccess(key).apply(method.access, method.name, type.access);
-			int later = after.getMethodAccess(key).apply(access, method.name, type.access);
+			int access = now.get(key(method.name, method.desc));
+			int later = after.getMethodAccess(new EntryTriple(type.name, method.name, method.desc)).apply(access, method.name, type.access);
 			if (((access ^ later) & (CLOSED | Opcodes.ACC_PUBLIC)) == 0) continue;
 			Member member = new Member(type.name, method.name, method.desc);
 			if ((access & Opcodes.ACC_PUBLIC) == 0) members.add(member);
 			if ((method.access & Opcodes.ACC_STATIC) == 0 && !method.name.equals("<init>") && !isFree(access) && isFree(later)) fixed.add(member);
 		}
 		for (FieldNode field : type.fields) {
-			EntryTriple key = new EntryTriple(type.name, field.name, field.desc);
-			int access = before == null ? field.access : before.getFieldAccess(key).apply(field.access, field.name, type.access);
-			int later = after.getFieldAccess(key).apply(access, field.name, type.access);
+			int access = now.get(key(field.name, field.desc));
+			int later = after.getFieldAccess(new EntryTriple(type.name, field.name, field.desc)).apply(access, field.name, type.access);
 			if (((access ^ later) & (CLOSED | Opcodes.ACC_PUBLIC)) != 0) members.add(new Member(type.name, field.name, field.desc));
 		}
 	}

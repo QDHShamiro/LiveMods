@@ -16,6 +16,19 @@ public final class Safe {
 		return size;
 	}
 
+	public final int weight() {
+		return size * 10;
+	}
+
+	/** Named like the methods of the game before 26.1. */
+	private String method_7() {
+		return "one lock";
+	}
+
+	public String locks() {
+		return method_7() + ", " + weight() + " kg";
+	}
+
 	public Vault vault() {
 		return new Vault();
 	}
