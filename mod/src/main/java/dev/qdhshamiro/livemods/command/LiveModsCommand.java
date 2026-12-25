@@ -23,7 +23,6 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 
 import dev.qdhshamiro.livemods.LiveMods;
-import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.Library.Place;
@@ -46,8 +45,8 @@ public final class LiveModsCommand {
 					command.getSource().getClient().schedule(Entrances::open);
 					return 1;
 				})
-				.then(forMod("on", mod -> !SwitchBoard.preview(mod, true).isEmpty(), mod -> LiveMods.changes().turn(mod, true)))
-				.then(forMod("off", mod -> !SwitchBoard.preview(mod, false).isEmpty(), mod -> LiveMods.changes().turn(mod, false)))
+				.then(forMod("on", mod -> LiveMods.changes().canTurn(mod, true), mod -> LiveMods.changes().turn(mod, true)))
+				.then(forMod("off", mod -> LiveMods.changes().canTurn(mod, false), mod -> LiveMods.changes().turn(mod, false)))
 				.then(forMod("remove", mod -> LiveMods.changes().jarOf(mod).isPresent(), mod -> LiveMods.changes().remove(mod)))
 				.then(literal("add").then(argument("file", StringArgumentType.greedyString())
 						.suggests((command, builder) -> SharedSuggestionProvider.suggest(waiting(), builder))
@@ -116,7 +115,7 @@ public final class LiveModsCommand {
 		say(source, "On", outcome.change().on());
 		say(source, "Off", outcome.change().off());
 		source.sendFeedback(Component.literal(String.format(Locale.ROOT, "%.1f ms", outcome.nanos() / 1e6)));
-		if (!outcome.missing().isEmpty()) say(source, "Back after /livemods restart", outcome.missing());
+		if (!outcome.missing().isEmpty()) say(source, "Only after /livemods restart", outcome.missing());
 		outcome.problems().forEach(problem -> source.sendError(Component.literal(problem)));
 	}
 

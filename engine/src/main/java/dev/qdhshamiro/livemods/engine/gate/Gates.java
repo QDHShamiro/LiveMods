@@ -60,11 +60,11 @@ public final class Gates {
 		CELL.setVolatile(OFF, gateOf(modId), (byte) (on ? 0 : 1));
 	}
 
-	/** Turns everybody on. @return who was off */
+	/** Turns everybody on who can. @return who was off */
 	public static synchronized BitSet openAll() {
 		BitSet closed = new BitSet();
 		for (int gate = 0; gate < NAMES.size(); gate++) {
-			if (on(gate)) continue;
+			if (on(gate) || HookRegistry.isStuck(NAMES.get(gate))) continue;
 			closed.set(gate);
 			CELL.setVolatile(OFF, gate, (byte) 0);
 		}

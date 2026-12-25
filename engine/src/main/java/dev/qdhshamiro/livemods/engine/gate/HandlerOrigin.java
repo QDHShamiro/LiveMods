@@ -60,7 +60,7 @@ record HandlerOrigin(Kind kind, AnnotationNode annotation, int extras) {
 
 	boolean targetsConstructor() {
 		Object methods = value("method", null);
-		return methods instanceof List<?> list && list.stream().anyMatch(method -> method.toString().contains("<init>"));
+		return methods instanceof List<?> list && list.stream().anyMatch(method -> method.toString().contains("<init>") || method.toString().contains("<clinit>"));
 	}
 
 	private static Set<String> originalNames(IMixinInfo mixin, MethodNode merged) {

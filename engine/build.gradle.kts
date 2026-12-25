@@ -13,12 +13,20 @@ java {
     withSourcesJar()
 }
 
-// A tiny game and four mods, so that the tests run with the real loader and the real Mixin but without Minecraft.
+// A tiny game and a few mods, so that the tests run with the real loader and the real Mixin but without Minecraft.
 val harness = sourceSets.create("harness")
 val game = sourceSets.create("game")
 val modA = sourceSets.create("modA")
 val modB = sourceSets.create("modB")
 val mods = listOf(modA, modB)
+// This one is a real jar in the folder for mods of a game of its own.
+val modS = sourceSets.create("modS")
+val stuckGame = layout.buildDirectory.dir("stuckgame")
+val modSJar = tasks.register<Jar>("modSJar") {
+    from(modS.output)
+    archiveFileName = "mod-s.jar"
+    destinationDirectory = stuckGame.map { it.dir("mods") }
+}
 // These two are not there at the start, the tests add them to the running game.
 val modC = sourceSets.create("modC")
 val modD = sourceSets.create("modD")
@@ -47,7 +55,7 @@ dependencies {
     loaderLibraries.forEach {
         compileOnly(it)
         testImplementation(it)
-        (mods + lateMods + harness + live).forEach { set -> set.compileOnlyConfigurationName(it) }
+        (mods + modS + lateMods + harness + live).forEach { set -> set.compileOnlyConfigurationName(it) }
     }
     compileOnly(mixinExtras)
     compileOnly(gson)
@@ -59,7 +67,7 @@ dependencies {
     live.compileOnlyConfigurationName(game.output)
     live.compileOnlyConfigurationName(fabricEvents) { isTransitive = false }
     live.compileOnlyConfigurationName(mixinExtras)
-    (mods + lateMods).forEach {
+    (mods + modS + lateMods).forEach {
         it.compileOnlyConfigurationName(mixinExtras)
         it.compileOnlyConfigurationName(game.output)
     }
@@ -70,6 +78,7 @@ dependencies {
     testRuntimeOnly("org.slf4j:slf4j-nop:2.0.17")
     testRuntimeOnly(harness.output)
     mods.forEach { testRuntimeOnly(it.output) }
+    testRuntimeOnly(files(modSJar))
     testRuntimeOnly(mixinExtras)
     testRuntimeOnly("net.fabricmc:fabric-loader-junit:$loaderVersion")
     testImplementation("org.junit.jupiter:junit-jupiter:5.14.2")
@@ -105,7 +114,7 @@ tasks.test {
     // A mod that has joined stays in its Java, so every class gets a fresh one.
     setForkEvery(1)
     maxParallelForks = 3
-    val groups = (mods + sourceSets.main.get()).joinToString(File.pathSeparator.repeat(2)) { paths(it) }
+    val groups = (mods + sourceSets.main.get()).map { paths(it) }.plus(modSJar.get().archiveFile.get().asFile.path).joinToString(File.pathSeparator.repeat(2))
     val gamePath = paths(game, sourceSets.test.get())
     val gameDir = layout.buildDirectory.dir("minigame").get().asFile.path
     doFirst { File(gameDir, "mods").mkdirs() } // the loader breaks if two tests create it at the same time
@@ -115,6 +124,7 @@ tasks.test {
     systemProperty("mini.gameDir", gameDir)
     systemProperty("java.io.tmpdir", temporaryDir) // some files stay locked until the end, so they belong in here
     systemProperty("livemods.trace", "true")
+    systemProperty("mini.stuckGame", stuckGame.get().asFile.path)
     systemProperty("mini.modC", paths(modC))
     systemProperty("mini.modD", paths(modD))
     systemProperty("mini.live", live.output.classesDirs.asPath)

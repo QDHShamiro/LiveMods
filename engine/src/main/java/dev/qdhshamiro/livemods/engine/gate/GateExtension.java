@@ -156,6 +156,13 @@ public final class GateExtension implements IExtension {
 	}
 
 	private static Plan planInjector(ClassNode node, MethodNode method, HandlerOrigin origin) {
+		Plan plan = planSwitch(node, method, origin);
+		if (plan == null || !origin.targetsConstructor() || !Emptied.by(node, method, origin.kind(), field -> isGame(node, field))) return plan;
+		// if the mod is off by now, the game keeps what it has
+		return new Plan(plan.kind, Hook.Outcome.STUCK, plan.outcome == Hook.Outcome.KEPT ? GateWriter.returnVoid() : plan.whenOff, "takes something away from the game");
+	}
+
+	private static Plan planSwitch(ClassNode node, MethodNode method, HandlerOrigin origin) {
 		Kind kind = origin.kind();
 		Type[] args = Type.getArgumentTypes(method.desc);
 		Type result = Type.getReturnType(method.desc);
@@ -269,16 +276,32 @@ public final class GateExtension implements IExtension {
 		if (!seen.add(method)) return false;
 		List<MethodNode> helpers = new ArrayList<>();
 		for (AbstractInsnNode insn : method.instructions) {
-			if (insn instanceof FieldInsnNode field && field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(node.name)) {
-				for (FieldNode candidate : node.fields) {
-					if (candidate.name.equals(field.name) && candidate.desc.equals(field.desc) && mixinOf(candidate.visibleAnnotations) != null) return true;
-				}
+			if (insn instanceof FieldInsnNode field && (field.getOpcode() == Opcodes.PUTFIELD || field.getOpcode() == Opcodes.PUTSTATIC)) {
+				FieldNode written = find(node, field);
+				if (written != null && mixinOf(written.visibleAnnotations) != null) return true;
 			} else if (insn instanceof MethodInsnNode call && call.owner.equals(node.name)) {
 				MethodNode helper = find(node, call.name, call.desc);
 				if (helper != null && mixinOf(helper.visibleAnnotations) != null) helpers.add(helper);
 			}
 		}
 		return helpers.stream().anyMatch(helper -> writesAddedField(node, helper, seen));
+	}
+
+	private static boolean isGame(ClassNode node, FieldInsnNode insn) {
+		FieldNode field = find(node, insn);
+		return field != null && mixinOf(field.visibleAnnotations) == null;
+	}
+
+	static boolean isMerged(MethodNode method) {
+		return mixinOf(method.visibleAnnotations) != null;
+	}
+
+	private static FieldNode find(ClassNode node, FieldInsnNode insn) {
+		if (!insn.owner.equals(node.name)) return null;
+		for (FieldNode field : node.fields) {
+			if (field.name.equals(insn.name) && field.desc.equals(insn.desc)) return field;
+		}
+		return null;
 	}
 
 	private static MethodNode find(ClassNode node, String name, String desc) {

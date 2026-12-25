@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -33,7 +34,7 @@ public final class Changes {
 	private static final String REMOVED = "livemods/removed/";
 
 	/**
-	 * @param missing  mods that belong to this change but are not loaded, only a restart brings them back
+	 * @param missing  mods of this change that only change with a restart
 	 * @param problems empty if everything worked
 	 */
 	public record Outcome(Change change, long nanos, List<String> missing, List<String> problems) {
@@ -55,10 +56,63 @@ public final class Changes {
 	 * again. Empty if there is nothing to change.
 	 */
 	public Optional<Outcome> turn(String mod, boolean on) {
+		Set<String> stuck = stuckWith(mod, on);
+		if (!stuck.isEmpty()) return later(mod, on, List.copyOf(stuck));
 		SwitchResult result = on ? SwitchBoard.back(mod, journal.wentWith(mod)) : SwitchBoard.set(mod, false);
 		if (result.moved().isEmpty()) return Optional.empty();
 		List<String> moved = List.copyOf(result.moved());
 		return Optional.of(keep(new Change(on ? Kind.ON : Kind.OFF, mod, on ? moved : List.of(), on ? List.of() : moved, on ? staying(moved) : leaving(moved)), result));
+	}
+
+	/** Everything that would change with this mod, but only with a restart. Empty if it can change right now. */
+	private Set<String> stuckWith(String mod, boolean on) {
+		Set<String> mods = new LinkedHashSet<>(SwitchBoard.preview(mod, on, this::isWanted));
+		if (mods.isEmpty()) return Set.of();
+		if (on) mods.addAll(journal.wentWith(mod));
+		return hasStuck(mods) || hasStuck(SwitchBoard.preview(mod, on)) ? mods : Set.of();
+	}
+
+	private static boolean hasStuck(Set<String> mods) {
+		return mods.stream().anyMatch(HookRegistry::isStuck);
+	}
+
+	/** Whether the next start turns this mod off or on, because it cannot happen now. */
+	public boolean isWaiting(String mod) {
+		boolean off = journal.off().contains(mod);
+		return Gates.isOn(mod) ? off : !off && hasStuck(SwitchBoard.preview(mod, true));
+	}
+
+	/** Whether the mod is on, or will be with the next start if it is waiting for that. */
+	public boolean isWanted(String mod) {
+		return Gates.isOn(mod) != isWaiting(mod);
+	}
+
+	public boolean canTurn(String mod, boolean on) {
+		return SwitchBoard.hasSwitch(mod) && isWanted(mod) != on && (on || !isFixed(mod));
+	}
+
+	/** Whether only a restart can turn this mod off or on. */
+	public boolean isStuck(String mod) {
+		return !stuckWith(mod, !isWanted(mod)).isEmpty();
+	}
+
+	/** Whether this mod cannot even go off with a restart, because no jar in the folder for mods brings it. */
+	public boolean isFixed(String mod) {
+		return isWanted(mod) && !canLeave(stuckWith(mod, false));
+	}
+
+	private boolean canLeave(Collection<String> mods) {
+		return mods.stream().filter(mod -> HookRegistry.isStuck(mod) && Gates.isOn(mod)).allMatch(mod -> holder(mod).filter(mods::contains).isPresent());
+	}
+
+	/** The game would crash if one of these mods changed now. */
+	private Optional<Outcome> later(String mod, boolean on, List<String> mods) {
+		if (!on && !canLeave(mods)) return Optional.empty();
+		List<Move> moves = on ? staying(mods) : leaving(mods);
+		Change change = new Change(on ? Kind.ON : Kind.OFF, mod, on ? mods : List.of(), on ? List.of() : mods, moves);
+		List<String> problems = new ArrayList<>();
+		save(change, problems);
+		return Optional.of(new Outcome(change, 0, missing(change), problems));
 	}
 
 	/**
@@ -67,10 +121,12 @@ public final class Changes {
 	 * @param on they win if one of them needs a mod that shall be off
 	 */
 	public Optional<Outcome> profile(String name, Collection<String> on, Collection<String> off) {
-		Set<String> before = Set.copyOf(Gates.off());
+		Set<String> before = unwanted();
+		Set<String> after = new LinkedHashSet<>(before);
+		for (String mod : off) if (!isFixed(mod)) after.addAll(SwitchBoard.preview(mod, false, other -> !after.contains(other)));
+		for (String mod : on) after.removeAll(SwitchBoard.preview(mod, true, other -> !after.contains(other)));
 		List<String> problems = new ArrayList<>();
 		long nanos = move(off, false, problems) + move(on, true, problems);
-		Set<String> after = new LinkedHashSet<>(Gates.off());
 		try {
 			journal.settle(off.stream().filter(after::contains).toList());
 		} catch (IOException e) {
@@ -83,14 +139,34 @@ public final class Changes {
 		moves.addAll(leaving(went));
 		Change change = new Change(Kind.PROFILE, name, came, went, moves);
 		save(change, problems);
-		return Optional.of(new Outcome(change, nanos, missing(came), problems));
+		return Optional.of(new Outcome(change, nanos, missing(change), problems));
+	}
+
+	private Set<String> unwanted() {
+		Set<String> mods = new LinkedHashSet<>(Gates.off());
+		mods.addAll(journal.off());
+		mods.removeIf(mod -> isWanted(mod) || !FabricLoader.getInstance().isModLoaded(mod));
+		return mods;
+	}
+
+	/** Mods that go off together with this one, itself included. */
+	public Set<String> offWith(String mod) {
+		return SwitchBoard.preview(mod, false, this::isWanted);
 	}
 
 	/** Mods with code that no switch reaches are only completely off if the next start does not load them. */
 	private List<Move> leaving(List<String> mods) {
 		Set<String> gone = new LinkedHashSet<>();
-		mods.stream().filter(mod -> !HookRegistry.open(mod).isEmpty() && jarOf(mod).isPresent()).forEach(mod -> gone.addAll(SwitchBoard.goneWith(mod)));
+		mods.stream().filter(mod -> !HookRegistry.open(mod).isEmpty() || HookRegistry.isStuck(mod) && Gates.isOn(mod)).map(this::holder).flatMap(Optional::stream)
+				.filter(mods::contains).forEach(mod -> gone.addAll(SwitchBoard.goneWith(mod)));
 		return storing(gone);
+	}
+
+	/** The mod with the jar this one is in, often itself. */
+	private Optional<String> holder(String mod) {
+		Optional<ModContainer> holder = FabricLoader.getInstance().getModContainer(mod);
+		while (holder.isPresent() && jarOf(holder.get().getMetadata().getId()).isEmpty()) holder = holder.get().getContainingMod();
+		return holder.map(found -> found.getMetadata().getId());
 	}
 
 	/** This mod is off, but it goes on in threads of its own. The next start does not load it, it would start them again. */
@@ -275,7 +351,7 @@ public final class Changes {
 		} catch (IOException e) {
 			problems.add("not saved: " + e);
 		}
-		return Optional.of(new Outcome(back, nanos, missing(back.on()), problems));
+		return Optional.of(new Outcome(back, nanos, missing(back), problems));
 	}
 
 	/**
@@ -304,7 +380,7 @@ public final class Changes {
 	private Outcome keep(Change change, SwitchResult result) {
 		List<String> problems = new ArrayList<>(result.problems());
 		save(change, problems);
-		return new Outcome(change, result.nanos(), missing(change.on()), problems);
+		return new Outcome(change, result.nanos(), missing(change), problems);
 	}
 
 	private void save(Change change, List<String> problems) {
@@ -325,8 +401,9 @@ public final class Changes {
 		return nanos;
 	}
 
-	private static List<String> missing(List<String> mods) {
-		return mods.stream().filter(mod -> !FabricLoader.getInstance().isModLoaded(mod)).toList();
+	private static List<String> missing(Change change) {
+		return Stream.concat(change.on().stream().filter(mod -> !FabricLoader.getInstance().isModLoaded(mod) || !Gates.isOn(mod)),
+				change.off().stream().filter(mod -> FabricLoader.getInstance().isModLoaded(mod) && Gates.isOn(mod))).toList();
 	}
 
 	/** @param folder inside the folder of the game, with a slash at the end */

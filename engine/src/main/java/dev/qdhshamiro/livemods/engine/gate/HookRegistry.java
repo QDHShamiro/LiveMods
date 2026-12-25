@@ -61,6 +61,11 @@ public final class HookRegistry {
 		return of(modId).stream().filter(hook -> hook.outcome() == Hook.Outcome.OPEN).toList();
 	}
 
+	/** Whether the game would crash if this mod went off or on now. */
+	public static boolean isStuck(String modId) {
+		return of(modId).stream().anyMatch(hook -> hook.outcome() == Hook.Outcome.STUCK);
+	}
+
 	/** How often code of this mod ran behind its gates, counted only with {@code -Dlivemods.trace=true}. */
 	public static long runs(String modId) {
 		return of(modId).stream().filter(hook -> hook.outcome() != Hook.Outcome.KEPT).mapToLong(hook -> Gates.runs(hook.id())).sum();

@@ -70,9 +70,12 @@ final class ModDetails implements Dialog {
 			case RESTART -> parts + " no switch. Turned off, the rest stops right away and these stop after a restart.";
 			case PARTLY -> (mod.open() == 0 ? "" : parts + " no switch and still " + (mod.open() == 1 ? "runs. " : "run. ")) + threads() + "A restart finishes it.";
 			case OFF -> "Off. Turns on right away.";
+			case STUCK -> "It takes something away from the game, which would crash without it. So it only turns " + (mod.on() ? "off" : "on") + " with a restart.";
+			case GOING -> "Still runs. The next restart turns it off.";
+			case COMING -> "The next restart turns it on.";
 			case ALWAYS -> "Always on, the game does not work without it.";
 			case UPDATING -> "The new version starts with the next restart.";
-			case REMOVED -> "Off. Its file leaves the mods folder when the game closes.";
+			case REMOVED -> (mod.on() ? "Runs until you restart." : "Off.") + " Its file leaves the mods folder when the game closes.";
 			case NEW -> "In your mods folder, but not running yet. Turn it on to add it now.";
 			case LATER -> "Cannot join a running game. It starts with the next restart.";
 			case STORED -> "Its file is turned off. Turn it on to add it now.";

@@ -7,12 +7,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
 
 import dev.qdhshamiro.livemods.engine.event.EventSwitch;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 
 /** Turns mods off and on. Belongs to the main thread of the game, between two ticks. */
 public final class SwitchBoard {
@@ -50,9 +52,14 @@ public final class SwitchBoard {
 
 	/** The mods that would move with this one, itself included. Empty if it has no switch or stands there already. */
 	public static synchronized Set<String> preview(String modId, boolean on) {
+		return preview(modId, on, Gates::isOn);
+	}
+
+	/** @param isOn how the mods stand before that */
+	public static synchronized Set<String> preview(String modId, boolean on, Predicate<String> isOn) {
 		ModGraph mods = graph();
-		if (mods.get(modId) == null || Gates.isOn(modId) == on) return Set.of();
-		return on ? mods.onWith(modId, Gates::isOn) : mods.offWith(modId, Gates::isOn);
+		if (mods.get(modId) == null || isOn.test(modId) == on) return Set.of();
+		return on ? mods.onWith(modId, isOn) : mods.offWith(modId, isOn);
 	}
 
 	/** The mods that the next start cannot load without the jar of this one, itself included. Empty if it does not run. */
@@ -67,6 +74,7 @@ public final class SwitchBoard {
 		return mod != null && !mod.alwaysOn();
 	}
 
+	/** Moves nothing if one of these mods can only change with a restart. */
 	public static synchronized SwitchResult set(String modId, boolean on) {
 		return move(preview(modId, on), on);
 	}
@@ -82,6 +90,7 @@ public final class SwitchBoard {
 	}
 
 	private static SwitchResult move(Set<String> mods, boolean on) {
+		if (mods.stream().anyMatch(HookRegistry::isStuck)) return new SwitchResult(Set.of(), on, 0, List.of());
 		List<String> problems = new ArrayList<>();
 		long start = System.nanoTime();
 		if (!mods.isEmpty()) {
