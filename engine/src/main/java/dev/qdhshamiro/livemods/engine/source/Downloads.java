@@ -1,7 +1,9 @@
 package dev.qdhshamiro.livemods.engine.source;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -22,6 +24,7 @@ public final class Downloads {
 	private static final Pattern TAKEN_BY_WINDOWS = Pattern.compile("(?i)(con|prn|aux|nul|com\\d|lpt\\d)(\\..*)?");
 	private static final int LONGEST_NAME = 120;
 	private static final long LARGEST = 1L << 30;
+	private static final long LARGEST_ICON = 4 << 20;
 
 	private final Web web;
 
@@ -56,6 +59,13 @@ public final class Downloads {
 		} finally {
 			Files.deleteIfExists(part);
 		}
+	}
+
+	/** @return the file behind this address, for example an icon */
+	public byte[] small(URI address) throws IOException {
+		ByteArrayOutputStream file = new ByteArrayOutputStream();
+		web.download(address, file, LARGEST_ICON);
+		return file.toByteArray();
 	}
 
 	private static MessageDigest digest(String algorithm) {

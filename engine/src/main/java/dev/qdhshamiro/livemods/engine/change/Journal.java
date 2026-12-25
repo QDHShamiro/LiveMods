@@ -75,6 +75,15 @@ final class Journal {
 		return state.history.isEmpty() ? Optional.empty() : Optional.of(state.history.get(state.history.size() - 1));
 	}
 
+	synchronized boolean brought(String file) {
+		return state.history.stream().anyMatch(change -> change.kind() == Kind.ADD && change.moves().stream().anyMatch(move -> move.to().equals(file)));
+	}
+
+	synchronized boolean isUpdating(String mod) {
+		return state.history.stream().filter(change -> change.kind() == Kind.UPDATE && change.mod().equals(mod))
+				.anyMatch(change -> change.moves().stream().allMatch(move -> isPending(move.to())));
+	}
+
 	/** What the files have to be called once the game has ended. */
 	synchronized Map<Path, Path> pending() {
 		Map<Path, Path> moves = new LinkedHashMap<>();

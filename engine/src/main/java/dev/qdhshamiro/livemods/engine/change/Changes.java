@@ -217,6 +217,16 @@ public final class Changes {
 		return going != null && isRemoved(going);
 	}
 
+	/** Whether this jar came with LiveMods and waits for the next start. */
+	public boolean isExpected(Path jar) {
+		return journal.brought(name(jar));
+	}
+
+	/** Whether another version takes the place of this mod with the next start. */
+	public boolean isUpdating(String mod) {
+		return journal.isUpdating(mod);
+	}
+
 	/** The jar of a mod in the folder for mods. Empty for the game, for mods inside other jars and for everything elsewhere. */
 	public Optional<Path> jarOf(String mod) {
 		Optional<ModOrigin> origin = FabricLoader.getInstance().getModContainer(mod).map(ModContainer::getOrigin)

@@ -153,7 +153,7 @@ public final class Library {
 	}
 
 	/** @return the projects of the mods that run, as far as Modrinth knows them */
-	Set<String> projects(Modrinth modrinth) throws IOException {
+	public Set<String> projects(Modrinth modrinth) throws IOException {
 		return modrinth.identify(running().keySet()).values().stream().map(Release::project).collect(Collectors.toSet());
 	}
 
