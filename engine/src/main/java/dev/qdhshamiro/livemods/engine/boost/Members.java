@@ -2,7 +2,9 @@ package dev.qdhshamiro.livemods.engine.boost;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
@@ -112,6 +114,22 @@ final class Members {
 			if (type.equals(parent)) return true;
 		}
 		return false;
+	}
+
+	/** @return all interfaces of a class and its parents that have this method, with or without code */
+	Set<String> interfacesWith(String type, String name, String desc) {
+		Set<String> found = new HashSet<>();
+		for (ClassNode node = raw(type); node != null; node = node.superName == null ? null : raw(node.superName)) addInterfaces(node, name, desc, found);
+		return found;
+	}
+
+	private void addInterfaces(ClassNode node, String name, String desc, Set<String> found) {
+		for (String each : node.interfaces) {
+			ClassNode type = raw(each);
+			if (type == null) continue;
+			if (method(type, name, desc) != null) found.add(each);
+			addInterfaces(type, name, desc, found);
+		}
 	}
 
 	/** Whether the type or one of its parents has this interface already. */

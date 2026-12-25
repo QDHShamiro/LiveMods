@@ -29,10 +29,15 @@ import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import mini.game.Body;
 import mini.game.Cellar;
 import mini.game.Game;
+import mini.game.Hut;
+import mini.game.Item;
+import mini.game.Named;
 import mini.game.Porch;
 import mini.game.Room;
+import mini.game.Shed;
 import mod.a.Guests;
 import mod.c.ModC;
 import mod.d.ModD;
@@ -72,6 +77,7 @@ class LateModsTest {
 		assertEquals("<called x>", oldPorch.called("x"));
 		assertEquals("no x", oldPorch.redirected("x"));
 		assertEquals("a porch", oldPorch.title());
+		assertEquals(1, new Hut().empty());
 		untouched(old);
 		for (List<Path> paths : List.of(C, D)) paths.forEach(path -> FabricLauncherBase.getLauncher().addToClassPath(path));
 		assertThrows(NotLiveException.class, () -> join("mod-c.mixins.json", "mod-c", C), "without Boost");
@@ -92,7 +98,7 @@ class LateModsTest {
 
 	@Order(1)
 	@ParameterizedTest
-	@ValueSource(strings = {"Start", "Once", "Inherited", "KnownInterface", "JavaInterface", "Missing", "Inner"})
+	@ValueSource(strings = {"Start", "Once", "Inherited", "Between", "KnownInterface", "JavaInterface", "Missing", "Inner"})
 	void saysNoAndChangesNothing(String name) {
 		Map<String, List<Hook>> hooks = HookRegistry.all();
 		NotLiveException problem = assertThrows(NotLiveException.class, () -> join("no-" + name + ".mixins.json", "mod-c", C));
@@ -335,5 +341,45 @@ class LateModsTest {
 	void aFileCannotJoinTwice() {
 		assertThrows(NotLiveException.class, () -> join("mod-d.mixins.json", "mod-d", D));
 		assertEquals(5.0, old.height());
+	}
+
+	private static void weights(int body, int room, int cellar) {
+		assertEquals(List.of(body, body, room, room, cellar), Stream.of(new Body(), new Item("item"), old, new Room(), oldCellar).map(Body::weight).toList());
+	}
+
+	/** Java sends these calls to the parent, which was there before the mod. */
+	@Order(7)
+	@Test
+	void givesAClassItsOwnVersionOfAnInheritedMethod() throws Exception {
+		Shed shed = new Shed();
+		Named hut = new Hut();
+		join("heir-c.mixins.json", "heir-c", C);
+		weights(1, 51, 51);
+		assertEquals("none but a shed", ((Named) shed).label());
+		assertEquals("none but a shed", shed.label());
+		assertEquals("hut, none but a shed", hut.label());
+		assertEquals("labelled", oldGame.label());
+		assertEquals(1, shed.empty());
+
+		Gates.set("heir-c", false);
+		try {
+			weights(1, 1, 1);
+			assertEquals("hut, none", hut.label());
+		} finally {
+			Gates.set("heir-c", true);
+		}
+	}
+
+	@Order(8)
+	@Test
+	void anotherModBuildsOnThatVersion() throws Exception {
+		join("heir-d.mixins.json", "heir-d", D);
+		weights(1, 51, 151);
+		Gates.set("heir-c", false);
+		try {
+			weights(1, 1, 101);
+		} finally {
+			Gates.set("heir-c", true);
+		}
 	}
 }

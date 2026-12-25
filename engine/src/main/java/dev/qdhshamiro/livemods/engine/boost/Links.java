@@ -164,6 +164,11 @@ public final class Links {
 		return new Virtual(caller, load(caller, owner), name, type, desc);
 	}
 
+	/** The start of a method that children got their own version of. Runs that one if the object has it, otherwise the old code. */
+	public static CallSite forward(Lookup caller, String name, MethodType type, String owner, String desc) throws ReflectiveOperationException {
+		return new Forward(caller, load(caller, owner), name, type, desc);
+	}
+
 	/** Whether an object would be an instance of this interface if the mod had been there from the start. */
 	public static CallSite isDuck(Lookup caller, String name, MethodType type, String owner) throws ReflectiveOperationException {
 		return new ConstantCallSite(IMPLEMENTS.bindTo(new Implements(load(caller, owner))).asType(type));
@@ -252,11 +257,11 @@ public final class Links {
 	}
 
 	/** Depends on the object. Remembers the class it saw first, which is the only one at most places. */
-	private static final class Virtual extends MutableCallSite {
+	private static class Virtual extends MutableCallSite {
 		private final Lookup caller;
-		private final Class<?> owner;
-		private final String name;
-		private final String desc;
+		final Class<?> owner;
+		final String name;
+		final String desc;
 		private final MethodHandle search;
 		private boolean seenOne;
 		private ClassValue<MethodHandle> known;
@@ -299,13 +304,13 @@ public final class Links {
 		}
 
 		/** The closest parent wins, no matter whether it had the method all along or got it from a mod. */
-		private MethodHandle implementation(Class<?> type) throws ReflectiveOperationException {
+		MethodHandle implementation(Class<?> type) throws ReflectiveOperationException {
 			MethodType plain = methodType(desc, owner);
 			for (Class<?> parent = type; parent != null; parent = parent.getSuperclass()) {
 				Shape shape = Shape.of(parent);
 				Shape.Added added = shape == null ? null : shape.added(name, desc);
 				if (added != null && added.isVirtual()) return shape.find(added);
-				MethodHandle own = declared(parent, plain);
+				MethodHandle own = declared(parent, name, plain);
 				if (own != null) return own;
 			}
 			if (owner.isAssignableFrom(type)) return caller.findVirtual(owner, name, plain);
@@ -314,7 +319,7 @@ public final class Links {
 			return found;
 		}
 
-		private MethodHandle declared(Class<?> parent, MethodType plain) {
+		static MethodHandle declared(Class<?> parent, String name, MethodType plain) {
 			try {
 				Lookup in = MethodHandles.privateLookupIn(parent, SELF);
 				MethodHandle found = in.findVirtual(parent, name, plain);
@@ -344,6 +349,30 @@ public final class Links {
 				}
 			}
 			return found;
+		}
+	}
+
+	/** For code that Java has already sent to the right parent, only without knowing what mods added in between. */
+	private static final class Forward extends Virtual {
+		Forward(Lookup caller, Class<?> owner, String name, MethodType type, String desc) {
+			super(caller, owner, name, type, desc);
+		}
+
+		@Override
+		MethodHandle implementation(Class<?> type) throws ReflectiveOperationException {
+			MethodType plain = methodType(desc, owner);
+			Shape closest = null;
+			for (Class<?> parent = type; parent != null && parent != owner; parent = parent.getSuperclass()) {
+				Shape shape = Shape.of(parent);
+				if (shape != null && shape.overrides.containsKey(name + desc)) {
+					if (closest == null) closest = shape;
+				} else if (declared(parent, name, plain) != null) {
+					closest = null; // this one has just called its parent
+				}
+			}
+			if (closest != null && owner.getName().replace('.', '/').equals(closest.overrides.get(name + desc))) return closest.find(closest.added(name, desc));
+			Shape own = Shape.of(owner);
+			return own.find(own.forwards.get(name + desc));
 		}
 	}
 }

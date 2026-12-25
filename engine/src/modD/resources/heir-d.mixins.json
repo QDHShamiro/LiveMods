@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.d.mixin.heir",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["CellarMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
