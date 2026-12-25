@@ -42,7 +42,11 @@ public final class GameRestart {
 		IntegratedServer world = client.getSingleplayerServer();
 		if (world != null) return Place.world(world.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString());
 		ServerData server = client.getCurrentServer();
-		return server == null || server.isRealm() || client.level == null ? Place.MENU : Place.server(server.ip);
+		//? if >=1.20.2
+		boolean isRealm = server != null && server.isRealm();
+		//? else
+		//boolean isRealm = client.isConnectedToRealms();
+		return server == null || isRealm || client.level == null ? Place.MENU : Place.server(server.ip);
 	}
 
 	/** Called when the game has decided to end, before anything is closed. */

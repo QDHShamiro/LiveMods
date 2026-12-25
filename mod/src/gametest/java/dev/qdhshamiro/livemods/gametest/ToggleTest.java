@@ -15,8 +15,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 
+import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
-import dev.qdhshamiro.livemods.engine.board.SwitchResult;
+import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.engine.compat.Libraries;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
@@ -25,7 +26,10 @@ import dev.qdhshamiro.livemods.probe.Probe;
 /** Turns real mods off and on in a real world, again and again. Which ones is said by {@code -Dlivemods.test.mods=a,b}. */
 public final class ToggleTest implements FabricClientGameTest {
 	private static final int TIMES = Integer.getInteger("livemods.test.times", 20);
+	/** Many mods are tried one after the other, LiveMods itself has been tested before. */
+	private static final boolean ONLY_TOGGLE = Boolean.getBoolean("livemods.test.only");
 	private static final double LIMIT_MS = 100;
+	private static final int MOST_TICKS = 400;
 	private static final Path REPORT = Path.of(System.getProperty("livemods.test.report", "livemods-report.json"));
 
 	/**
@@ -42,16 +46,24 @@ public final class ToggleTest implements FabricClientGameTest {
 	public void runTest(ClientGameTestContext context) {
 		List<Result> results = new ArrayList<>();
 		try {
-			MenuChecks.onTitle(context);
+			if (!ONLY_TOGGLE) MenuChecks.onTitle(context);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
 		try (LogWatch log = new LogWatch(); TestSingleplayerContext world = context.worldBuilder().create()) {
+			//? if <26.1 {
 			world.getClientWorld().waitForChunksRender();
-			ProbeChecks.run(context, world);
-			MenuChecks.inWorld(context);
-			AddingChecks.run(context);
-			ShaderChecks.run(context);
+			//?} else if <26.2 {
+			/*world.getClientLevel().waitForChunksRender();
+			*///?} else {
+			/*world.getConnection().waitForChunksRender();
+			*///?}
+			if (!ONLY_TOGGLE) {
+				ProbeChecks.run(context, world);
+				MenuChecks.inWorld(context);
+				AddingChecks.run(context);
+				ShaderChecks.run(context, world);
+			}
 			log.take();
 			mods().forEach(mod -> {
 				results.add(toggle(context, log, mod));
@@ -65,7 +77,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	}
 
 	private static Stream<String> mods() {
-		return Stream.concat(Stream.of(Probe.ID), Stream.of(System.getProperty("livemods.test.mods", "").split(","))
+		return Stream.concat(ONLY_TOGGLE ? Stream.empty() : Stream.of(Probe.ID), Stream.of(System.getProperty("livemods.test.mods", "").split(","))
 				.map(String::strip).filter(mod -> !mod.isEmpty()));
 	}
 
@@ -89,10 +101,12 @@ public final class ToggleTest implements FabricClientGameTest {
 			context.waitTicks(3);
 			runsOff += HookRegistry.runs(mod) - before;
 			if (callbacks(context, mod) > 0) problems.add("a library still calls it");
+			if (!isDrawn(context)) problems.add("nothing is drawn while it is off");
 
 			double on = change(context, mod, true, problems);
 			if (i == 0) first = Math.max(off, on);
 			max = Math.max(max, Math.max(off, on));
+			if (!isDrawn(context)) problems.add("nothing is drawn after it came back");
 			for (String other : moved) if (!Gates.isOn(other)) problems.add(other + " did not come back");
 		}
 		context.waitTicks(5);
@@ -105,6 +119,15 @@ public final class ToggleTest implements FabricClientGameTest {
 				runsOn, runsOff, callbacks, first, max, problems.stream().distinct().toList());
 	}
 
+	/** The ground can take a moment. */
+	private static boolean isDrawn(ClientGameTestContext context) {
+		for (int i = 0; i < MOST_TICKS; i++) {
+			if (context.computeOnClient(client -> client.levelRenderer.countRenderedSections()) > 0) return true;
+			context.waitTick();
+		}
+		return false;
+	}
+
 	private static int callbacks(ClientGameTestContext context, String mod) {
 		try {
 			return context.computeOnClient(client -> new Libraries(() -> client).callbacks(Gates.gateOf(mod)));
@@ -114,7 +137,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	}
 
 	private static double change(ClientGameTestContext context, String mod, boolean on, List<String> problems) {
-		SwitchResult result = context.computeOnClient(client -> SwitchBoard.set(mod, on));
+		Outcome result = context.computeOnClient(client -> LiveMods.changes().turn(mod, on).orElseThrow());
 		problems.addAll(result.problems());
 		return result.nanos() / 1e6;
 	}

@@ -24,11 +24,16 @@ import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
+//? if >=1.21.9
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.resources.Identifier;
 
+//? if <26.3
 import org.lwjgl.glfw.GLFW;
+//? else
+//import org.lwjgl.sdl.SDLKeyboard;
 
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.menu.MenuScreen;
@@ -46,8 +51,11 @@ final class MenuChecks {
 
 	static void onTitle(ClientGameTestContext context) throws IOException {
 		String pack = "\u65E5\u672C pack.zip"; // the menu has no letters for the start of this
-		AddingChecks.write(GAME.resolve("resourcepacks").resolve(pack), Map.of("pack.mcmeta",
-				"{\"pack\": {\"description\": \"For the test\", \"min_format\": 75, \"max_format\": 9999}}"));
+		//? if >=1.21.9
+		String formats = "\"min_format\": 75, \"max_format\": 9999";
+		//? else
+		//String formats = "\"pack_format\": 46, \"supported_formats\": [46, 9999]";
+		AddingChecks.write(GAME.resolve("resourcepacks").resolve(pack), Map.of("pack.mcmeta", "{\"pack\": {\"description\": \"For the test\", " + formats + "}}"));
 		context.getInput().resizeWindow(1600, 900);
 		context.waitForScreen(TitleScreen.class);
 		context.waitTicks(40);
@@ -57,7 +65,7 @@ final class MenuChecks {
 		sees(context, PROBE);
 		context.takeScreenshot("livemods-mods");
 		measure(context);
-		context.getInput().pressKey(GLFW.GLFW_KEY_F12);
+		context.getInput().pressKey(InputConstants.KEY_F12);
 		context.waitForScreen(TitleScreen.class);
 
 		drop(context);
@@ -75,7 +83,7 @@ final class MenuChecks {
 		context.takeScreenshot("livemods-packs");
 		click(context, pack);
 		AddingChecks.await(context, "the time without the pack", () -> isLoaded(context, pack, false));
-		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitForScreen(TitleScreen.class);
 		joinServer(context);
 	}
@@ -112,19 +120,18 @@ final class MenuChecks {
 	}
 
 	static void inWorld(ClientGameTestContext context) {
-		context.getInput().pressKey(GLFW.GLFW_KEY_F12);
+		context.getInput().pressKey(InputConstants.KEY_F12);
 		context.waitForScreen(MenuScreen.class);
+		click(context, "Mods"); // it opens where it was closed
 		sees(context, PROBE);
 		click(context, PROBE);
 		if (Gates.isOn(Probe.ID)) throw new AssertionError("The click did not turn the probe off");
 		context.waitTicks(20);
 		context.takeScreenshot("livemods-world");
-		context.getInput().holdControl();
-		context.getInput().pressKey(keyFor("z"));
-		context.getInput().releaseControl();
+		undo(context);
 		context.waitTicks(3);
 		if (!Gates.isOn(Probe.ID)) throw new AssertionError("Control and Z did not turn the probe on again");
-		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTicks(3);
 		context.runOnClient(client -> {
 			if (client.screen != null) throw new AssertionError(client.screen + " is still open");
@@ -135,7 +142,7 @@ final class MenuChecks {
 		context.takeScreenshot("livemods-pause");
 		context.clickScreenButton("LiveMods");
 		context.waitForScreen(MenuScreen.class);
-		context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitForScreen(PauseScreen.class);
 		context.setScreen(() -> null);
 		AddingChecks.command(context, "livemods");
@@ -143,9 +150,28 @@ final class MenuChecks {
 		context.setScreen(() -> null);
 	}
 
+	/** Control and Z. The keys of a test never say that control is down, so the menu gets this one directly. */
+	private static void undo(ClientGameTestContext context) {
+		//? if >=26.4
+		//context.runOnClient(client -> client.screen.keyPressed(new KeyEvent(keyFor("z"), 'z', InputConstants.MOD_CONTROL, false)));
+		//? if >=26.3 <26.4
+		//context.runOnClient(client -> client.screen.keyPressed(new KeyEvent(keyFor("z"), 'z', InputConstants.MOD_CONTROL)));
+		//? if >=1.21.9 <26.3
+		context.runOnClient(client -> client.screen.keyPressed(new KeyEvent(keyFor("z"), 0, InputConstants.MOD_CONTROL)));
+		//? if <1.21.9 {
+		/*context.getInput().holdControl();
+		context.getInput().pressKey(keyFor("z"));
+		context.getInput().releaseControl();
+		*///?}
+	}
+
 	/** Which key that is depends on the keyboard. */
 	private static int keyFor(String label) {
-		return IntStream.rangeClosed(InputConstants.KEY_A, InputConstants.KEY_Z).filter(key -> label.equals(GLFW.glfwGetKeyName(key, 0))).findFirst().orElse(label.toUpperCase().charAt(0));
+		IntStream keys = IntStream.rangeClosed(InputConstants.KEY_A, InputConstants.KEY_Z);
+		//? if <26.3
+		return keys.filter(key -> label.equals(GLFW.glfwGetKeyName(key, 0))).findFirst().orElse(label.toUpperCase().charAt(0));
+		//? else
+		//return keys.filter(key -> label.charAt(0) == SDLKeyboard.SDL_GetKeyFromScancode(key, (short) 0, false)).findFirst().orElseThrow();
 	}
 
 	private static void sees(ClientGameTestContext context, String text) {
@@ -168,7 +194,7 @@ final class MenuChecks {
 		});
 		context.getInput().setCursorPos(place[0], place[1]);
 		context.waitTick();
-		context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTicks(3);
 	}
 
@@ -177,8 +203,13 @@ final class MenuChecks {
 		List<Double> frames = new ArrayList<>();
 		long[] start = new long[1];
 		context.runOnClient(client -> {
+			//? if <26.4 {
 			ScreenEvents.beforeRender(client.screen).register((screen, graphics, x, y, partial) -> start[0] = System.nanoTime());
 			ScreenEvents.afterRender(client.screen).register((screen, graphics, x, y, partial) -> frames.add((System.nanoTime() - start[0]) / 1e6));
+			//?} else {
+			/*ScreenEvents.beforeRender(client.screen).register((screen, graphics) -> start[0] = System.nanoTime());
+			ScreenEvents.afterRender(client.screen).register((screen, graphics) -> frames.add((System.nanoTime() - start[0]) / 1e6));
+			*///?}
 		});
 		context.waitTicks(200);
 		List<Double> sorted = context.computeOnClient(client -> frames.stream().sorted().toList());

@@ -112,7 +112,13 @@ public final class ResourcePart implements SwitchBoard.Part {
 
 	/** Behind the other mods and before the packs of the player. The packs that are open stay open. */
 	private static void addPacks(ReloadableResourceManager manager, Set<String> mods) {
-		List<ModPackResources> added = ModPackResourcesUtil.getModResourcePacks(FabricLoader.getInstance(), PackType.CLIENT_RESOURCES, null).stream()
+		//? if >=1.21.4 {
+		List<ModPackResources> all = ModPackResourcesUtil.getModResourcePacks(FabricLoader.getInstance(), PackType.CLIENT_RESOURCES, null);
+		//?} else {
+		/*List<ModPackResources> all = new ArrayList<>();
+		ModPackResourcesUtil.appendModResourcePacks(all, PackType.CLIENT_RESOURCES, null);
+		*///?}
+		List<ModPackResources> added = all.stream()
 				.filter(pack -> mods.contains(pack.getFabricModMetadata().getId())).toList();
 		if (added.isEmpty()) return;
 		List<PackResources> packs = new ArrayList<>(manager.listPacks().toList());

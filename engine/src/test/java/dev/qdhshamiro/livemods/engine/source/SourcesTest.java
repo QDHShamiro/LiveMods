@@ -176,6 +176,12 @@ class SourcesTest {
 	}
 
 	@Test
+	void saysThatThereIsNoInternet() {
+		internet.close();
+		assertEquals("Modrinth is out of reach, are you online?", assertThrows(IOException.class, () -> modrinth.search(new Search("", Kind.MOD, GAME, 0))).getMessage());
+	}
+
+	@Test
 	void saysWhatIsWrong() {
 		internet.put("v1/mods/search", 403, new byte[0], Map.of());
 		assertEquals("CurseForge does not accept the key", assertThrows(IOException.class, () -> curseForge.search(new Search("", Kind.MOD, GAME, 0))).getMessage());

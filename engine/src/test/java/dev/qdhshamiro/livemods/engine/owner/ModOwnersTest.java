@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 import dev.qdhshamiro.livemods.engine.gate.Gates;
+import mini.game.Badge;
 import mini.game.Game;
 import mini.game.Listener;
 import mod.a.ModA;
@@ -47,6 +48,14 @@ class ModOwnersTest {
 	@Test
 	void workOfTheGameStaysWithTheGame() {
 		assertEquals(ModOwners.UNKNOWN, ModA.call(() -> new Game().ask(ModOwners::ofCaller)));
+	}
+
+	/** A key of the game is in the list of all keys before its constructor is through. */
+	@Test
+	void whoCallsTheConstructorOwnsIt() {
+		assertEquals(A, ModOwners.ofObject(ModA.badge(ModOwners::rememberNew)));
+		assertEquals(ModOwners.UNKNOWN, ModOwners.ofObject(ModA.badge(ModOwners::remember)));
+		assertEquals(ModOwners.UNKNOWN, ModOwners.ofObject(new Badge(ModOwners::rememberNew)));
 	}
 
 	/** Mod B is a library. What mod A lets it do belongs to mod A. */

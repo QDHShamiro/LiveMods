@@ -20,10 +20,17 @@ final class MenuButton extends Button {
 	}
 
 	@Override
+	//? if <1.21.11 {
+	/*public void renderString(GuiGraphics graphics, net.minecraft.client.gui.Font font, int color) {
+	*///?} else if <26.4 {
 	protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
+	//?} else {
+	/*protected void renderContents(GuiGraphics graphics) {
+	*///?}
+		//? if >=1.21.11
 		renderDefaultSprite(graphics);
 		Minecraft client = Minecraft.getInstance();
-		int scale = Math.clamp((int) client.getWindow().getGuiScale(), 2, 8);
+		int scale = Math.max(2, Math.min(8, (int) client.getWindow().getGuiScale()));
 		Component icon = GameCanvas.component(Font.BIG_ICON, scale, Menu.LOGO);
 		graphics.drawString(client.font, icon, getX() + (SIZE - client.font.width(icon)) / 2, getY() + (SIZE + Font.BIG_ICON.size) / 2 - 7, 0xFFFFFFFF, false);
 	}

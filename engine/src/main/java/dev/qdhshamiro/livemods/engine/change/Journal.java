@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import dev.qdhshamiro.livemods.engine.change.Change.Kind;
 
@@ -31,10 +33,13 @@ final class Journal {
 
 	private static final class State {
 		private final Set<String> off = new LinkedHashSet<>();
+		/** Mods that a profile wants off, so none of them comes back with another one. */
+		private Set<String> settled = new LinkedHashSet<>();
 		private final List<Move> pending = new ArrayList<>();
 		private final List<Change> history = new ArrayList<>();
 
 		boolean isComplete() {
+			if (settled == null) settled = new LinkedHashSet<>(); // written by an older LiveMods
 			return off != null && pending != null && history != null && off.stream().allMatch(Objects::nonNull) && pending.stream().allMatch(Change::isComplete)
 					&& history.stream().allMatch(change -> change != null && change.isComplete());
 		}
@@ -73,6 +78,28 @@ final class Journal {
 
 	synchronized Optional<Change> last() {
 		return state.history.isEmpty() ? Optional.empty() : Optional.of(state.history.get(state.history.size() - 1));
+	}
+
+	/** Mods that only went off because they need this one, and that nobody has touched since. */
+	synchronized Set<String> wentWith(String mod) {
+		Set<String> touched = new HashSet<>();
+		for (int i = state.history.size() - 1; i >= 0; i--) {
+			Change change = state.history.get(i);
+			if (change.off().contains(mod)) {
+				if (change.kind() == Kind.PROFILE || !change.mod().equals(mod)) return Set.of();
+				return change.off().stream().filter(other -> !other.equals(mod) && !touched.contains(other) && !state.settled.contains(other)).collect(Collectors.toCollection(LinkedHashSet::new));
+			}
+			touched.addAll(change.on());
+			touched.addAll(change.off());
+			// it may have been off already
+			if (change.kind() == Kind.REMOVE) touched.add(change.mod());
+		}
+		return Set.of();
+	}
+
+	/** These are off because someone wants it, not because of another mod. */
+	synchronized void settle(Collection<String> mods) throws IOException {
+		if (state.settled.addAll(mods)) save();
 	}
 
 	synchronized boolean brought(String file) {
@@ -124,6 +151,7 @@ final class Journal {
 	private void apply(Change change) {
 		state.off.addAll(change.off());
 		change.on().forEach(state.off::remove);
+		change.on().forEach(state.settled::remove);
 	}
 
 	/** A file that moves twice moves once, and one that would come back stays where it is. */
@@ -146,6 +174,7 @@ final class Journal {
 		if (takenBack) state.pending.clear();
 		state.pending.removeIf(move -> !exists(move.from()));
 		state.off.retainAll(loaded);
+		state.settled.retainAll(state.off);
 		state.history.removeIf(change -> !change.moves().stream().allMatch(move -> exists(move.to()) || isPending(move.to())));
 		save();
 	}

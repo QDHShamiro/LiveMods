@@ -1,6 +1,10 @@
 package dev.qdhshamiro.livemods.mixin;
 
+//? if <1.21.9
+//import java.util.Map;
+
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+//? if >=1.21.9
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
@@ -22,10 +26,14 @@ abstract class KeyMappingMixin implements KeyPart.Releasable {
 		release();
 	}
 
+	//? if >=1.21.9 {
+	//? if >=1.21.11
 	@WrapWithCondition(method = "<init>(Ljava/lang/String;Lcom/mojang/blaze3d/platform/InputConstants$Type;ILnet/minecraft/client/KeyMapping$Category;I)V",
+	//? else
+	//@WrapWithCondition(method = "<init>(Ljava/lang/String;Lcom/mojang/blaze3d/platform/InputConstants$Type;ILnet/minecraft/client/KeyMapping$Category;)V",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/KeyMapping;registerMapping(Lcom/mojang/blaze3d/platform/InputConstants$Key;)V"))
 	private boolean livemods$created(KeyMapping mapping, InputConstants.Key key) {
-		return ModOwners.isOn(ModOwners.remember(mapping));
+		return ModOwners.isOn(ModOwners.rememberNew(mapping));
 	}
 
 	@WrapWithCondition(method = "resetMapping",
@@ -33,4 +41,17 @@ abstract class KeyMappingMixin implements KeyPart.Releasable {
 	private static boolean livemods$onlyActive(KeyMapping mapping, InputConstants.Key key) {
 		return ModOwners.isOn(mapping);
 	}
+	//?} else {
+	/*// first comes the list of all keys, then the one by what the player presses
+	@WrapWithCondition(method = "<init>(Ljava/lang/String;Lcom/mojang/blaze3d/platform/InputConstants$Type;ILjava/lang/String;)V",
+			at = @At(value = "INVOKE", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", ordinal = 1))
+	private boolean livemods$created(Map<Object, Object> keys, Object key, Object mapping) {
+		return ModOwners.isOn(ModOwners.rememberNew((KeyMapping) mapping));
+	}
+
+	@WrapWithCondition(method = "resetMapping", at = @At(value = "INVOKE", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"))
+	private static boolean livemods$onlyActive(Map<Object, Object> keys, Object key, Object mapping) {
+		return ModOwners.isOn(mapping);
+	}
+	*///?}
 }

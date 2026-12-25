@@ -5,6 +5,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Executor;
 
+//? if >=26.3
+//import com.mojang.blaze3d.Blaze3D;
+
 import net.fabricmc.loader.api.FabricLoader;
 
 import net.minecraft.SharedConstants;
@@ -48,12 +51,20 @@ public final class GameBridge implements Game {
 
 	@Override
 	public void browse(URI page) {
+		//? if <26.3
 		Util.getPlatform().openUri(page);
+		//? else
+		//Blaze3D.openUri(page);
 	}
 
 	@Override
 	public void open(Path file) {
+		//? if <1.20.5
+		//Util.getPlatform().openFile(file.toFile());
+		//? else if <26.3
 		Util.getPlatform().openPath(file);
+		//? else
+		//Blaze3D.openPath(file);
 	}
 
 	@Override

@@ -9,3 +9,4 @@ out/
 .claude/
 graphify-out/
 hs_err_pid*
+__pycache__/

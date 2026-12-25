@@ -297,6 +297,8 @@ class LiveLoaderTest {
 
 		assertEquals(Set.of("mod-f", "mod-e"), SwitchBoard.set("mod-f", false).moved());
 		assertEquals(1, old.doors());
+		SwitchBoard.set("mod-a", false);
+		assertEquals(Set.of("mod-a"), SwitchBoard.back("mod-a", Set.of("mod-e")).moved(), "mod-e needs mod-f too");
 		SwitchBoard.set("mod-e", true);
 		assertTrue(Gates.isOn("mod-f"));
 		assertEquals(11, old.doors());

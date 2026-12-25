@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.mixin;
 
+//? if >=1.21.6 {
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 
@@ -18,3 +19,4 @@ abstract class HudRootLayerMixin {
 		return removed && HudSwitch.isRemoved(layer.id());
 	}
 }
+//?}

@@ -7,9 +7,12 @@ import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLEncoder;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -102,6 +105,8 @@ final class Web {
 				if (left < 0) throw new IOException(source + " sent more than expected");
 				to.write(part, 0, length);
 			}
+		} catch (SocketException | SocketTimeoutException e) {
+			throw outOfReach(e);
 		} finally {
 			connection.disconnect();
 		}
@@ -110,8 +115,14 @@ final class Web {
 	private HttpURLConnection connect(URI address, byte[] body) throws IOException {
 		URI at = address;
 		for (int hop = 0; hop <= MOST_HOPS; hop++) {
-			HttpURLConnection connection = open(at, body, hop == 0);
-			int status = connection.getResponseCode();
+			HttpURLConnection connection;
+			int status;
+			try {
+				connection = open(at, body, hop == 0);
+				status = connection.getResponseCode();
+			} catch (SocketException | SocketTimeoutException | UnknownHostException e) {
+				throw outOfReach(e);
+			}
 			String next = connection.getHeaderField("Location");
 			if (status == HttpURLConnection.HTTP_OK) return connection;
 			connection.disconnect();
@@ -146,6 +157,10 @@ final class Web {
 			}
 		}
 		return connection;
+	}
+
+	private IOException outOfReach(IOException cause) {
+		return new IOException(source + " is out of reach, are you online?", cause);
 	}
 
 	private IOException problem(int status, HttpURLConnection connection) {

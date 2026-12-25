@@ -2,7 +2,7 @@
 
 Turn Minecraft mods on and off, add new ones and remove them while the game keeps running. By QDHShamiro.
 
-> Work in progress. There is no release yet. It is being built and tested on Fabric for Minecraft 1.21.11, other versions follow.
+> Work in progress. There is no release yet. It builds for Fabric on Minecraft 1.20.1, 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1. Every change is tried in the real game on each of them. The big mods like Sodium, Iris and Litematica have only been tried on 1.21.11 so far.
 
 ## What it does
 
@@ -27,12 +27,14 @@ Not every mod can do this live, and the card of the mod says so.
 | After restart | Could not join the running game and starts with the next one. |
 | Always on | The game or other mods do not work without it, for example Fabric API. |
 
-These always need a restart:
+These cannot join a running game, they start with the next one:
 
 - mods with new blocks, items or anything else in a registry
 - mods that have to run before the game starts, like Sodium or Lithium
 
-For those there is a quick restart. It closes the game, moves the files, starts the game again and brings you back to the same server or world.
+Once they are in the game, many of them still go off and on live. Sodium does.
+
+For everything else there is a quick restart. It closes the game, moves the files, starts the game again and brings you back to the same server or world.
 
 Boost is a setting that is off at first. With it LiveMods may change parts of the game that are already in use, so more mods can join without a restart.
 
@@ -51,13 +53,13 @@ Downloads are compared with their checksum if the site has one. LiveMods cannot 
 
 ## Building
 
-You need Java 21.
+You need Java 25.
 
 ```
 ./gradlew build
 ```
 
-The mod is in `mod/build/libs`. How the parts fit together is in [CONTRIBUTING.md](CONTRIBUTING.md).
+The mod is in `mod/versions/<Minecraft version>/build/libs`, one jar for each. `./gradlew :mod:1.21.11:build --configure-on-demand` builds only that one. How the parts fit together is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

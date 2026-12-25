@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the game test in the real Minecraft of the Modrinth App, next to the original jars of other mods.
 
-    gradlew :mod:assemble
+    gradlew :mod:1.21.11:assemble
     python scripts/gametest.py --with freelook-1.2.8.jar --toggle freelook
 
 Nothing in the folders of the launcher is changed, the game gets a folder of its own.
@@ -16,25 +16,47 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SYSTEM = {"win32": "windows", "darwin": "osx"}.get(sys.platform, "linux")
 META = Path(os.environ.get("MODRINTH_META", Path(os.environ.get("APPDATA", "~")).expanduser() / "ModrinthApp" / "meta"))
 
 
 def allowed(entry):
-    """The rules Mojang puts on a library, for Windows on x64."""
+    """The rules Mojang puts on a library, for this system on x64."""
     result = "rules" not in entry
     for rule in entry.get("rules", []):
         system = rule.get("os", {})
-        if system.get("name", "windows") == "windows" and system.get("arch", "x86_64") == "x86_64":
+        if system.get("name", SYSTEM) == SYSTEM and system.get("arch", "x86_64") == "x86_64":
             result = rule["action"] == "allow"
     return result
 
 
-def library(entry):
+def path_of(entry):
+    """Where a library is, below the folder for all of them."""
     path = entry.get("downloads", {}).get("artifact", {}).get("path")
-    if not path:
-        group, name, version, *classifier = entry["name"].split(":")
-        path = f"{group.replace('.', '/')}/{name}/{version}/{'-'.join([name, version, *classifier])}.jar"
-    return META / "libraries" / path
+    if path:
+        return path
+    group, name, version, *classifier = entry["name"].split(":")
+    return f"{group.replace('.', '/')}/{name}/{version}/{'-'.join([name, version, *classifier])}.jar"
+
+
+def wait(process, java, threads, timeout):
+    """Writes down every minute what the game is doing, so a test that got stuck can be explained."""
+    threads.unlink(missing_ok=True)
+    jstack = Path(java).with_name("jstack.exe" if os.name == "nt" else "jstack")
+    end = time.monotonic() + timeout
+    while True:
+        left = end - time.monotonic()
+        try:
+            return process.wait(max(0, min(60, left)))
+        except subprocess.TimeoutExpired:
+            if left <= 60:
+                raise
+        if jstack.exists():
+            with threads.open("a", encoding="utf-8") as output:
+                try:
+                    subprocess.run([str(jstack), "-l", str(process.pid)], stdout=output, stderr=subprocess.STDOUT, timeout=30, check=False)
+                except subprocess.TimeoutExpired:
+                    output.write("no answer\n")
 
 
 def main():
@@ -44,6 +66,7 @@ def main():
     parser.add_argument("--mods", type=Path, default=META.parent / "profiles" / "1.21.11" / "mods", help="where --with looks")
     parser.add_argument("--with", dest="jars", nargs="*", default=[], help="jars to copy from there, * works")
     parser.add_argument("--toggle", nargs="*", default=[], help="ids of the mods to turn off and on")
+    parser.add_argument("--only-toggle", action="store_true", help="skip the tests of LiveMods itself")
     parser.add_argument("--shader", type=Path, help="shader pack to start with, needs Iris in --with")
     parser.add_argument("--times", type=int, default=20)
     parser.add_argument("--dir", type=Path, default=ROOT / "run" / "gametest")
@@ -55,9 +78,11 @@ def main():
     parser.add_argument("--print", action="store_true", help="only show the command")
     args = parser.parse_args()
 
-    own = sorted((ROOT / "mod" / "build" / "gametest").glob("*.jar"))
+    minecraft = args.version.split("-")[0]
+    built = ROOT / "mod" / "versions" / minecraft / "build" / "gametest"
+    own = sorted(built.glob("*.jar"))
     if not own:
-        sys.exit("Build first: gradlew :mod:assemble")
+        sys.exit(f"Build first: gradlew :mod:{minecraft}:assemble")
     game = args.dir.resolve()
     mods = game / "mods"
     shutil.rmtree(mods, ignore_errors=True)
@@ -68,10 +93,12 @@ def main():
     if args.join:
         late.mkdir()
     else:
-        shutil.copytree(ROOT / "mod" / "build" / "gametest" / "late", late)
-    (game / "config" / "livemods.json").unlink(missing_ok=True)
+        shutil.copytree(built / "late", late)
+    # a game that has crashed in the middle of a test remembers which mods were off
+    shutil.rmtree(game / "livemods", ignore_errors=True)
+    shutil.rmtree(game / "screenshots", ignore_errors=True)
     # nobody answers at this address, the test only looks whether the profile comes and goes
-    (game / "livemods").mkdir(exist_ok=True)
+    (game / "livemods").mkdir()
     (game / "livemods" / "profiles.json").write_text(json.dumps({"profiles": [
         {"name": "Test server", "on": [], "off": ["livemods-probe"], "servers": ["127.0.0.1:1"]}]}))
     (game / "menu.json").unlink(missing_ok=True)
@@ -90,11 +117,18 @@ def main():
     natives.mkdir(exist_ok=True)
     report = game / "report.json"
     report.unlink(missing_ok=True)
-    (game / "options.txt").write_text("onboardAccessibility:false\nskipMultiplayerWarning:true\nrenderDistance:6\nsoundCategory_master:0.0\n")
+    options = "onboardAccessibility:false\nskipMultiplayerWarning:true\nsoundCategory_master:0.0\n"
+    if os.name == "nt":
+        options += "renderDistance:6\n"
+    else:
+        # GitHub's computers have no graphics card. Below 20 pictures a second the server is always late, and then it loads no chunks.
+        options += ("renderDistance:3\nmenuBackgroundBlurriness:0\npanoramaScrollSpeed:0.0\nenableVsync:false\nmaxFps:260\nmipmapLevels:0\n"
+                    'ao:false\nentityShadows:false\nparticles:2\nrenderClouds:"false"\n')
+    (game / "options.txt").write_text(options)
 
     folder = META / "versions" / args.version
     version = json.loads((folder / f"{args.version}.json").read_text(encoding="utf-8"))
-    classpath = [library(entry) for entry in version["libraries"] if entry.get("include_in_classpath", True) and allowed(entry)]
+    classpath = [META / "libraries" / path_of(entry) for entry in version["libraries"] if entry.get("include_in_classpath", True) and allowed(entry)]
     missing = [str(path) for path in classpath if not path.exists()]
     if missing:
         sys.exit("Missing in the launcher: " + ", ".join(missing))
@@ -114,6 +148,8 @@ def main():
     ]
     if args.shader:
         command[1:1] = ["-Dlivemods.test.shader=true"]
+    if args.only_toggle:
+        command[1:1] = ["-Dlivemods.test.only=true"]
     if args.audit:
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.audit={report}"]
     if args.restart:
@@ -126,10 +162,13 @@ def main():
         return
     start = time.monotonic()
     with (game / "output.log").open("w", encoding="utf-8") as output:
+        process = subprocess.Popen(command, cwd=game, stdout=output, stderr=subprocess.STDOUT,
+                                   creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit or args.restart or args.join else 0)
         try:
-            code = subprocess.run(command, cwd=game, stdout=output, stderr=subprocess.STDOUT, timeout=args.timeout,
-                                  creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit or args.restart or args.join else 0).returncode
+            code = wait(process, args.java, game / "threads.txt", args.timeout)
         except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
             code = f"no end after {args.timeout} s"
     print(f"exit {code} after {time.monotonic() - start:.0f} s, log in {game / 'output.log'}")
     results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []

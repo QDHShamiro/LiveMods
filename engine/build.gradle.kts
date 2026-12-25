@@ -98,12 +98,17 @@ fun paths(vararg sets: SourceSet) = sets.joinToString(File.pathSeparator) { it.o
 
 tasks.test {
     useJUnitPlatform()
+    // Gradle itself needs a newer Java than the oldest game
+    findProperty("test_java")?.let { wanted ->
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(wanted.toString()) }
+    }
     // A mod that has joined stays in its Java, so every class gets a fresh one.
     setForkEvery(1)
     maxParallelForks = 3
     val groups = (mods + sourceSets.main.get()).joinToString(File.pathSeparator.repeat(2)) { paths(it) }
     val gamePath = paths(game, sourceSets.test.get())
     val gameDir = layout.buildDirectory.dir("minigame").get().asFile.path
+    doFirst { File(gameDir, "mods").mkdirs() } // the loader breaks if two tests create it at the same time
     systemProperty("fabric.classPathGroups", groups)
     systemProperty("fabric.skipMcProvider", "true")
     systemProperty("mini.gamePath", gamePath)

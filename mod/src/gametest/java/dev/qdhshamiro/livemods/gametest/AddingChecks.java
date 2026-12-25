@@ -105,7 +105,7 @@ final class AddingChecks {
 	static void await(ClientGameTestContext context, String what, BooleanSupplier done) {
 		long end = System.nanoTime() + LONG.toNanos();
 		while (!done.getAsBoolean()) {
-			if (System.nanoTime() > end) throw new AssertionError("Waited in vain for " + what + ", overlay " + context.computeOnClient(Minecraft::getOverlay));
+			if (System.nanoTime() > end) throw new AssertionError("Waited in vain for " + what + ", overlay " + context.computeOnClient(client -> client.getOverlay()));
 			context.waitTick();
 			try {
 				Thread.sleep(5);

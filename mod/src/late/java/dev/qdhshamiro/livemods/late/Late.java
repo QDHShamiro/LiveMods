@@ -11,23 +11,36 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+//? if <1.21.4 {
+/*import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+*///?} else if <1.21.6 {
+/*import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
+*///?} else {
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+//?}
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+//? if >=1.21.9 {
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
+//?} else {
+/*import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
+*///?}
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
+//? if >=1.21.9
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
-
-import org.lwjgl.glfw.GLFW;
+//? else
+//import net.minecraft.server.packs.resources.ResourceManager;
 
 /** An ordinary mod that comes into the running game. It wants what every mod gets when the game starts, and counts it. */
 public final class Late implements ClientModInitializer {
 	public static final String ID = "livemods-late";
 	public static final String COMMAND = "late";
-	public static final Identifier PICTURE = Identifier.fromNamespaceAndPath(ID, "textures/gui/late.png");
-	public static final KeyMapping KEY = new KeyMapping("key.livemods-late", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F8, KeyMapping.Category.MISC);
+	public static final Identifier PICTURE = id("textures/gui/late.png");
+	public static final KeyMapping KEY = new KeyMapping("key.livemods-late", InputConstants.KEY_F8, KeyMapping.Category.MISC);
 
 	public static volatile int clientStarts;
 	public static volatile int serverStarts;
@@ -41,6 +54,13 @@ public final class Late implements ClientModInitializer {
 	/** Counted by the mixin in a class that has been in use for long. */
 	public static volatile int mixinTicks;
 
+	private static Identifier id(String path) {
+		//? if >=1.21
+		return Identifier.fromNamespaceAndPath(ID, path);
+		//? else
+		//return new Identifier(ID, path);
+	}
+
 	@Override
 	public void onInitializeClient() {
 		KeyBindingHelper.registerKeyBinding(KEY);
@@ -50,10 +70,31 @@ public final class Late implements ClientModInitializer {
 		ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> chunks++);
 		ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> entities++);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> ticks++);
-		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "hud"), (graphics, tick) -> frames++);
-		ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloader(Identifier.fromNamespaceAndPath(ID, "files"), (ResourceManagerReloadListener) manager -> {
+		//? if <1.21.4
+		//HudRenderCallback.EVENT.register((graphics, tick) -> frames++);
+		//? else if <1.21.6
+		//HudLayerRegistrationCallback.EVENT.register(layers -> layers.addLayer(IdentifiedLayer.of(id("hud"), (graphics, tick) -> frames++)));
+		//? else if <26.4
+		HudElementRegistry.addLast(id("hud"), (graphics, tick) -> frames++);
+		//? else
+		//HudElementRegistry.addLast(id("hud"), graphics -> frames++);
+		//? if >=1.21.9 {
+		ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloader(id("files"), (ResourceManagerReloadListener) manager -> {
 			if (manager.getResource(PICTURE).isPresent()) reads++;
 		});
+		//?} else {
+		/*ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
+			@Override
+			public Identifier getFabricId() {
+				return id("files");
+			}
+
+			@Override
+			public void onResourceManagerReload(ResourceManager manager) {
+				if (manager.getResource(PICTURE).isPresent()) reads++;
+			}
+		});
+		*///?}
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) ->
 				dispatcher.register(ClientCommandManager.literal(COMMAND).executes(any -> 1)));
 	}
