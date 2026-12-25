@@ -3,7 +3,7 @@
 
     python scripts/compat.py fetch --count 100
     python scripts/compat.py run
-    python scripts/compat.py table > docs/compat.md
+    python scripts/compat.py table > docs/compat-1.21.11.md
 
 It can be stopped at any time and goes on where it was. All of it is in run/compat, the launcher only lends the game.
 With --part 3/20 a computer only does its share, the table reads the results of all parts from folders in run/compat.
@@ -191,7 +191,10 @@ def adding(found):
         return "not tested: " + cell(found["crash"])
     if found["broken"]:
         return "problem: " + cell(found["broken"][0])
-    return "restart: " + cell(found["problem"]) if found["problem"] else "live"
+    if not found["problem"]:
+        return "live"
+    missing = sorted(set(re.findall(r" of (?:mod '[^']*' \()?([\w-]+)\)?, which is missing", found["problem"])))
+    return "restart: " + (f"it needs {' and '.join(missing)}, which is not in the game" if missing else cell(found["problem"]))
 
 
 def table(options):
@@ -205,6 +208,8 @@ def table(options):
     live = [sum(row[column].startswith("live") for row in rows) for column in (1, 2)]
     print(f"# Compatibility\n\n{len(rows)} popular mods from Modrinth in Minecraft {options.version.split('-')[0]}, tried by `scripts/compat.py`. "
           f"{live[0]} of them turn off and on live, {live[1]} can be added while the game runs.\n")
+    print("\"live\" works right away, \"restart\" waits for the next start. A mod that needs another one can be added together with it, "
+          "if that one is live too. \"The test saw nothing of it\" means that the mod did nothing while the test ran, so nobody could see it stop.\n")
     print("| Mod | Version | Off and on | Adding |\n|---|---|---|---|")
     for entry, off, new in rows:
         print(f"| [{cell(entry['title'])}](https://modrinth.com/mod/{entry['slug']}) | {cell(entry['version'])} | {off} | {new} |")
