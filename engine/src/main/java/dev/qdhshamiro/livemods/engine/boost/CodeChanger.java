@@ -112,6 +112,14 @@ final class CodeChanger {
 			}
 			return true;
 		}
+		if (place != Place.NEW && call.getOpcode() == Opcodes.INVOKESPECIAL && !isInit) {
+			Shape parent = world.findForwarding(members, owner, name, call.desc);
+			if (parent != null) {
+				Shape.Added own = parent.forwards.get(name + call.desc);
+				method.instructions.set(call, new InvokeDynamicInsnNode(own.name(), withReceiver(user.name, call.desc), METHOD, parent.loaded.name, call.desc, call.getOpcode()));
+				return true;
+			}
+		}
 		String duck = isStatic || isInit ? null : world.isDuck(owner) ? owner : world.duckWith(members, owner, name, call.desc);
 		if (duck != null) return changeDuckCall(method, call, duck);
 

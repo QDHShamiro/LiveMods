@@ -2,7 +2,9 @@ package dev.qdhshamiro.livemods.engine.boost;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
@@ -10,11 +12,12 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
 
+import dev.qdhshamiro.livemods.engine.boot.OpenGame;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 /**
- * What classes look like in their jar, before any mod. Mods only ever open members up, so a member that is public here
- * is public for sure. For all others {@link Links#member} finds a way.
+ * What classes look like in their jar, before any mod, and with what LiveMods has opened. Mods only ever open members
+ * up, so a member that is public here is public for sure. For all others {@link Links#member} finds a way.
  */
 final class Members {
 	private final Map<String, ClassNode> known = new HashMap<>();
@@ -44,6 +47,7 @@ final class Members {
 	ClassNode raw(String name) {
 		if (known.containsKey(name)) return known.get(name);
 		byte[] code = load(name);
+		if (code != null && OpenGame.isOpen(name)) OpenGame.open(code);
 		ClassNode node = code == null ? null : Reshaper.read(code, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
 		known.put(name, node);
 		return node;
@@ -112,6 +116,22 @@ final class Members {
 			if (type.equals(parent)) return true;
 		}
 		return false;
+	}
+
+	/** @return all interfaces of a class and its parents that have this method, with or without code */
+	Set<String> interfacesWith(String type, String name, String desc) {
+		Set<String> found = new HashSet<>();
+		for (ClassNode node = raw(type); node != null; node = node.superName == null ? null : raw(node.superName)) addInterfaces(node, name, desc, found);
+		return found;
+	}
+
+	private void addInterfaces(ClassNode node, String name, String desc, Set<String> found) {
+		for (String each : node.interfaces) {
+			ClassNode type = raw(each);
+			if (type == null) continue;
+			if (method(type, name, desc) != null) found.add(each);
+			addInterfaces(type, name, desc, found);
+		}
 	}
 
 	/** Whether the type or one of its parents has this interface already. */
