@@ -16,15 +16,16 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SYSTEM = {"win32": "windows", "darwin": "osx"}.get(sys.platform, "linux")
 META = Path(os.environ.get("MODRINTH_META", Path(os.environ.get("APPDATA", "~")).expanduser() / "ModrinthApp" / "meta"))
 
 
 def allowed(entry):
-    """The rules Mojang puts on a library, for Windows on x64."""
+    """The rules Mojang puts on a library, for this system on x64."""
     result = "rules" not in entry
     for rule in entry.get("rules", []):
         system = rule.get("os", {})
-        if system.get("name", "windows") == "windows" and system.get("arch", "x86_64") == "x86_64":
+        if system.get("name", SYSTEM) == SYSTEM and system.get("arch", "x86_64") == "x86_64":
             result = rule["action"] == "allow"
     return result
 
