@@ -1,5 +1,7 @@
 package mod.a.mixin;
 
+import java.util.function.Consumer;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 import mini.game.Game;
+import mini.game.Listener;
 import mod.a.Tagged;
 
 @Mixin(Game.class)
@@ -65,5 +68,10 @@ abstract class InjectorMixin implements Tagged {
 	@ModifyVariable(method = "speed", at = @At("HEAD"), argsOnly = true)
 	private int faster(int input) {
 		return input + 1;
+	}
+
+	@Inject(method = "listen", at = @At("HEAD"))
+	private void listen(Consumer<Listener> event, CallbackInfo info) {
+		event.accept(log -> log.add("mixin a"));
 	}
 }

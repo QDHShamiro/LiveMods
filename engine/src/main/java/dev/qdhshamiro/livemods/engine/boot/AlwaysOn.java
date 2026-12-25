@@ -10,12 +10,18 @@ import java.util.regex.Pattern;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
-/** Mods that never get a switch: the game, Java, the loader, Fabric API and LiveMods. */
+/** Mods that never get a switch: the game, Java, the loader, the language of other mods, Fabric API and LiveMods. */
 public final class AlwaysOn implements Predicate<String> {
-	private static final Set<String> IDS = Set.of("fabricloader", "mixinextras", "fabric-api", "fabric", "livemods", "livemods-engine");
+	private static final Set<String> IDS = Set.of("fabricloader", "mixinextras", "fabric-api", "fabric",
+			"fabric-language-kotlin", "livemods", "livemods-engine");
+
+	public static final AlwaysOn MODS = new AlwaysOn();
 	private static final Pattern FABRIC_API_MODULE = Pattern.compile("fabric-(api-base|[a-z-]+-v\\d+)");
 
 	private final Map<String, Boolean> known = new ConcurrentHashMap<>();
+
+	private AlwaysOn() {
+	}
 
 	@Override
 	public boolean test(String modId) {

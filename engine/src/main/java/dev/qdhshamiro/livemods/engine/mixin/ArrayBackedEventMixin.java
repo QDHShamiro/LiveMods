@@ -1,0 +1,49 @@
+package dev.qdhshamiro.livemods.engine.mixin;
+
+import java.util.BitSet;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+
+import org.objectweb.asm.Opcodes;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+
+import dev.qdhshamiro.livemods.engine.event.EventSwitch;
+import dev.qdhshamiro.livemods.engine.event.SwitchableEvent;
+
+/** The events of Fabric API. These parts are the same from Minecraft 1.20.1 to 26.4. */
+@Pseudo
+@Mixin(targets = "net.fabricmc.fabric.impl.base.event.ArrayBackedEvent", remap = false)
+abstract class ArrayBackedEventMixin implements SwitchableEvent {
+	@Shadow
+	private Object[] handlers;
+	@Shadow
+	@Final
+	private Object lock;
+
+	@Shadow
+	abstract void update();
+
+	@Override
+	public void livemods$refresh(BitSet gates) {
+		synchronized (lock) {
+			if (EventSwitch.concerns(handlers, gates)) update();
+		}
+	}
+
+	@ModifyArg(method = "register*", index = 0, at = @At(value = "INVOKE", ordinal = 1,
+			target = "Ljava/util/Objects;requireNonNull(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;"))
+	private Object livemods$registering(Object listener) {
+		return EventSwitch.registering(listener);
+	}
+
+	@ModifyExpressionValue(method = "update", at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
+			target = "Lnet/fabricmc/fabric/impl/base/event/ArrayBackedEvent;handlers:[Ljava/lang/Object;"))
+	private Object[] livemods$onlyActive(Object[] all) {
+		return EventSwitch.active(all);
+	}
+}

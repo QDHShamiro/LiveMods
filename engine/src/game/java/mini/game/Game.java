@@ -2,6 +2,7 @@ package mini.game;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** One small method for every way a mixin can reach into a class. */
 public class Game extends Body implements Named {
@@ -179,5 +180,9 @@ public class Game extends Body implements Named {
 
 	public static String join(String a, String b) {
 		return a + " " + b;
+	}
+
+	/** A mod adds its own listener here. */
+	public void listen(Consumer<Listener> event) {
 	}
 }

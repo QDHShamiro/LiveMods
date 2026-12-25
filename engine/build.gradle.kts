@@ -30,6 +30,7 @@ val loaderLibraries = listOf(
     "org.ow2.asm:asm-tree:${property("asm_version")}",
     "org.ow2.asm:asm-util:${property("asm_version")}",
 )
+val fabricEvents = "net.fabricmc.fabric-api:fabric-api-base:${property("fabric_base_version")}"
 val mixinExtras = "io.github.llamalad7:mixinextras-fabric:${property("mixinextras_version")}"
 
 dependencies {
@@ -38,12 +39,16 @@ dependencies {
         testImplementation(it)
         (mods + harness).forEach { set -> set.compileOnlyConfigurationName(it) }
     }
+    compileOnly(mixinExtras)
     mods.forEach {
         it.compileOnlyConfigurationName(mixinExtras)
         it.compileOnlyConfigurationName(game.output)
     }
     testImplementation(game.output)
-    testCompileOnly(modA.output)
+    mods.forEach { testCompileOnly(it.output) }
+    testImplementation(fabricEvents) { isTransitive = false }
+    testRuntimeOnly("com.google.guava:guava:33.3.1-jre")
+    testRuntimeOnly("org.slf4j:slf4j-nop:2.0.17")
     testRuntimeOnly(harness.output)
     mods.forEach { testRuntimeOnly(it.output) }
     testRuntimeOnly(mixinExtras)

@@ -33,6 +33,8 @@ import org.spongepowered.asm.mixin.transformer.meta.MixinMerged;
 import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.util.Annotations;
 
+import dev.qdhshamiro.livemods.engine.owner.ModOwners;
+
 /**
  * Runs right after Mixin has merged all mixins into a class and puts a switch in front of every place where a mod
  * reaches into it.
@@ -108,6 +110,7 @@ public final class GateExtension implements IExtension {
 			if (mixin == null) continue;
 			String modId = FabricUtil.getModId(mixin.getConfig());
 			if (isExempt(modId)) continue;
+			ModOwners.merged(node.name.replace('/', '.'), method.name, method.desc, Gates.gateOf(modId));
 			weave(node, before, mixins, mixin, modId, method);
 		}
 	}

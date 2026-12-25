@@ -15,8 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { java: 25, loader: 0.19.5, mixin: 0.17.4+mixin.0.8.7 }
-          - { java: 21, loader: 0.20.1, mixin: 0.17.5+mixin.0.8.7 }
+          - { minecraft: 1.20.1, java: 17, loader: 0.20.1, mixin: 0.17.5+mixin.0.8.7, events: 0.4.32+1802ada577 }
+          - { minecraft: 1.21.11, java: 21, loader: 0.19.5, mixin: 0.17.4+mixin.0.8.7, events: 1.0.5+4ebb5c083e }
+          - { minecraft: 26.4, java: 25, loader: 0.20.1, mixin: 0.17.5+mixin.0.8.7, events: 2.2.0+d014d2f6ed }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -24,9 +25,9 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew build --stacktrace -Ploader_version=${{ matrix.loader }} -Pmixin_version=${{ matrix.mixin }}
+      - run: ./gradlew build --stacktrace -Ploader_version=${{ matrix.loader }} -Pmixin_version=${{ matrix.mixin }} -Pfabric_base_version=${{ matrix.events }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: test-reports-${{ matrix.java }}
+          name: test-reports-${{ matrix.minecraft }}
           path: "**/build/reports/tests"
