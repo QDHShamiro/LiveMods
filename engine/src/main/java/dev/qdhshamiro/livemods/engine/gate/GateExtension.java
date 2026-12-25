@@ -91,6 +91,7 @@ public final class GateExtension implements IExtension {
 	@Override
 	public void preApply(ITargetClassContext context) {
 		ClassNode node = context.getClassNode();
+		GatedRedirectInfo.forget(node); // the last try for this class may have failed half way
 		Map<String, MethodNode> methods = new HashMap<>();
 		for (MethodNode method : node.methods) methods.put(method.name + method.desc, method);
 		vanilla.put(node.name, new Vanilla(methods, List.copyOf(node.interfaces)));

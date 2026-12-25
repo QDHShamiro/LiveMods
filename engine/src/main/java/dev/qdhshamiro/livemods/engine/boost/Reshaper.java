@@ -1,0 +1,372 @@
+package dev.qdhshamiro.livemods.engine.boost;
+
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodHandles.Lookup;
+import java.lang.invoke.MethodType;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.SortedSet;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
+import org.spongepowered.asm.logging.ILogger;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.mixin.injection.throwables.InjectionError;
+import org.spongepowered.asm.service.MixinService;
+import org.spongepowered.asm.transformers.MixinClassWriter;
+import org.spongepowered.asm.util.asm.MarkerNode;
+
+import dev.qdhshamiro.livemods.engine.gate.Hook;
+import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import dev.qdhshamiro.livemods.engine.owner.ModOwners;
+
+/**
+ * Puts the mixins of new mods into one loaded class. First Mixin does its normal work on a copy. Then the result is
+ * split: new code for the methods Java knows, and a hidden class for all methods that were not there before.
+ */
+final class Reshaper {
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
+	private static final String HIDDEN = "$livemods";
+	private static final String START = "livemods$start";
+	private static final String CALLBACK = "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
+	private static final String FIELDS = "livemods$fields";
+	private static final int ADDED = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC;
+
+	final Shape shape;
+	private final Members members;
+	private final SortedSet<IMixinInfo> mixins;
+	private final Predicate<String> isNew;
+	/** What prepares the added static fields, null if there is nothing to do. */
+	private MethodNode start;
+	/** What prepares the added fields of an object, null if there is nothing to do. */
+	private MethodNode fields;
+	/** The code of {@link #fields}. */
+	private final InsnList preparation = new InsnList();
+	private Slots slots;
+	private byte[] newCode;
+	private byte[] hiddenCode;
+
+	/** @param isNew whether a class belongs to the new mods */
+	Reshaper(Shape shape, Members members, SortedSet<IMixinInfo> mixins, Predicate<String> isNew) {
+		this.isNew = isNew;
+		this.shape = shape;
+		this.members = members;
+		this.mixins = mixins;
+	}
+
+	static ClassNode read(byte[] code, int flags) {
+		return read(new ClassReader(code), flags);
+	}
+
+	static ClassNode read(ClassReader reader, int flags) {
+		ClassNode node = new ClassNode();
+		reader.accept(node, flags);
+		return node;
+	}
+
+	static byte[] write(ClassNode node) {
+		ClassWriter writer = new MixinClassWriter(ClassWriter.COMPUTE_FRAMES);
+		node.accept(writer);
+		return writer.toByteArray();
+	}
+
+	/** Step 1: finds out what the class would look like and what is new. */
+	void merge(LateMixins mixin) throws NotLiveException {
+		members.know(shape.loaded);
+		for (IMixinInfo each : mixins) check(each);
+		Map<String, List<Hook>> untouched = HookRegistry.all();
+		ClassNode node = read(shape.complete, ClassReader.EXPAND_FRAMES);
+		NotLiveException problem = layer(mixin, node);
+		SortedSet<IMixinInfo> all = mixin.mixinsFor(shape.type.getName());
+		if (all.size() > mixins.size()) {
+			Map<String, List<Hook>> layered = HookRegistry.all();
+			try {
+				node = rebuild(new Rebuild(shape, mixin, all, mixins), node, untouched);
+			} catch (NotLiveException e) {
+				if (problem != null) {
+					problem.addSuppressed(e);
+					throw problem;
+				}
+				HookRegistry.reset(layered);
+				LOG.info("The new mixins for {} go on top of the others: {}", name(), e.getMessage());
+			}
+		} else if (problem != null) {
+			throw problem;
+		}
+		if (fields != null) shape.prepared.addAll(Rebuild.Step.of(preparation, node.name, Map.of()));
+		for (IMixinInfo each : mixins) shape.late.add(each.getClassName());
+		accept(node);
+	}
+
+	private ClassNode rebuild(Rebuild rebuild, ClassNode layered, Map<String, List<Hook>> untouched) throws NotLiveException {
+		HookRegistry.reset(untouched);
+		rebuild.check();
+		HookRegistry.reset(untouched);
+		HookRegistry.forget(shape.type.getName());
+		List<InsnList> code = Stream.of(start, fields).filter(Objects::nonNull).map(method -> method.instructions).toList();
+		return rebuild.run(layered, code, preparation);
+	}
+
+	/**
+	 * Puts only the new mixins on top of the class. That is enough if no other mod changes it, and it shows what the new
+	 * mods want to prepare.
+	 *
+	 * @return why they do not fit there, or null
+	 */
+	private NotLiveException layer(LateMixins mixin, ClassNode node) throws NotLiveException {
+		node.methods.removeIf(method -> method.name.equals("<clinit>"));
+		boolean isInterface = (node.access & Opcodes.ACC_INTERFACE) != 0;
+		MethodNode probe = probe(node);
+		if (!isInterface) node.methods.add(probe);
+		NotLiveException problem = null;
+		try {
+			mixin.apply(node, mixins);
+		} catch (NotLiveException e) {
+			// this one comes at the very end, when everything to prepare is there already
+			if (!(e.getCause() instanceof InjectionError)) throw e;
+			problem = e;
+		}
+		node.methods.remove(probe);
+
+		List<AbstractInsnNode> prepares = preparation(probe);
+		for (AbstractInsnNode insn : prepares) {
+			if (insn instanceof TypeInsnNode type && type.desc.startsWith(CALLBACK)) throw new NotLiveException("It changes how " + name() + " is created in a way that needs a restart");
+		}
+		for (MethodNode method : node.methods) {
+			if (method.name.equals("<init>")) removePreparation(method, prepares);
+			if (method.name.equals("<clinit>")) start = asStatic(START, "()V", method.instructions, method);
+		}
+		if (!prepares.isEmpty()) {
+			for (AbstractInsnNode insn : prepares) {
+				probe.instructions.remove(insn);
+				preparation.add(insn);
+			}
+			preparation.add(new InsnNode(Opcodes.RETURN));
+			fields = asStatic(FIELDS, "(L" + node.name + ";)V", preparation, probe);
+		}
+		node.methods.removeIf(method -> method.name.equals("<clinit>"));
+		return problem;
+	}
+
+	/** Finds out what is new in the finished class. */
+	private void accept(ClassNode node) throws NotLiveException {
+		List<FieldNode> added = new ArrayList<>();
+		for (FieldNode field : node.fields) {
+			if (Members.field(shape.loaded, field.name, field.desc) == null && shape.slotsWith(field.name, field.desc) == null) added.add(field);
+		}
+		if (!added.isEmpty()) shape.slots.add(slots = new Slots(added));
+		for (String type : node.interfaces) addInterface(type);
+		for (MethodNode method : node.methods) {
+			MethodNode old = Members.method(shape.loaded, method.name, method.desc);
+			if (old != null && ((old.access ^ method.access) & Opcodes.ACC_STATIC) == 0) continue;
+			if (old != null) throw new NotLiveException("It turns " + method.name + " of " + name() + " into something else");
+			checkAdded(method);
+			shape.add(method.name, method.desc, method.access);
+		}
+		for (MethodNode method : shape.loaded.methods) {
+			// invented methods only have callers that are gone, too, or still running
+			if (!method.name.equals("<clinit>") && !Names.isInvented(method.name) && Members.method(node, method.name, method.desc) == null) throw new NotLiveException("It removes " + method.name + " from " + name());
+		}
+		shape.complete = write(node);
+	}
+
+	private String name() {
+		return CodeChanger.shortName(shape.loaded.name);
+	}
+
+	/** Mixin puts what prepares added fields into every constructor. In this one there is nothing else. */
+	private static MethodNode probe(ClassNode node) {
+		MethodNode probe = new MethodNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC, "<init>", '(' + Type.getDescriptor(Shape.class) + ")V", null, null);
+		probe.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+		probe.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, node.superName == null ? "java/lang/Object" : node.superName, "<init>", "()V", false));
+		probe.instructions.add(new InsnNode(Opcodes.RETURN));
+		probe.maxStack = 1;
+		probe.maxLocals = 2;
+		return probe;
+	}
+
+	private static List<AbstractInsnNode> preparation(MethodNode probe) {
+		AbstractInsnNode tail = tail(probe);
+		List<AbstractInsnNode> code = new ArrayList<>();
+		for (AbstractInsnNode insn = tail == null ? null : tail.getPrevious(); insn != null; insn = insn.getPrevious()) {
+			if (insn instanceof MethodInsnNode call && call.name.equals("<init>") && call.desc.equals("()V") && insn.getPrevious() == probe.instructions.getFirst()) return code;
+			code.add(0, insn);
+		}
+		return List.of();
+	}
+
+	private static AbstractInsnNode tail(MethodNode constructor) {
+		for (AbstractInsnNode insn : constructor.instructions) {
+			if (insn instanceof MarkerNode marker && marker.type == MarkerNode.INITIALISER_TAIL) return insn;
+		}
+		return null;
+	}
+
+	/** Fields are prepared when somebody looks at them, for old and new objects alike. */
+	private void removePreparation(MethodNode constructor, List<AbstractInsnNode> code) throws NotLiveException {
+		AbstractInsnNode tail = code.isEmpty() ? null : tail(constructor);
+		if (tail == null) return;
+		for (int i = code.size() - 1; i >= 0; i--) {
+			AbstractInsnNode insn = tail.getPrevious();
+			if (insn == null || insn.getOpcode() != code.get(i).getOpcode()) throw new NotLiveException("It changes how " + name() + " is created in a way that needs a restart");
+			constructor.instructions.remove(insn);
+		}
+	}
+
+	private static MethodNode asStatic(String name, String desc, InsnList code, MethodNode from) {
+		MethodNode method = new MethodNode(ADDED, name, desc, null, null);
+		method.instructions = code;
+		method.tryCatchBlocks = from.tryCatchBlocks;
+		method.maxLocals = from.maxLocals;
+		method.maxStack = from.maxStack;
+		return method;
+	}
+
+	private void check(IMixinInfo mixin) throws NotLiveException {
+		ClassNode node = mixin.getClassNode(ClassReader.SKIP_DEBUG);
+		for (MethodNode method : node.methods) {
+			if (mentionsStart(method.visibleAnnotations) || mentionsStart(method.invisibleAnnotations)) {
+				throw new NotLiveException("It changes how " + name() + " starts, and that has already happened");
+			}
+		}
+		for (var inner : node.innerClasses) {
+			if (!inner.name.startsWith(node.name + '$') || !uses(inner.name, node.name)) continue;
+			throw new NotLiveException("Its code for " + name() + " has classes inside that need a restart");
+		}
+	}
+
+	private static boolean mentionsStart(Object value) {
+		if (value instanceof String text) return text.startsWith("<clinit>");
+		if (value instanceof AnnotationNode annotation) return mentionsStart(annotation.values);
+		return value instanceof List<?> list && list.stream().anyMatch(Reshaper::mentionsStart);
+	}
+
+	private static boolean uses(String type, String owner) throws NotLiveException {
+		for (MethodNode method : read(Members.code(type), ClassReader.SKIP_DEBUG).methods) {
+			for (AbstractInsnNode insn : method.instructions) {
+				if (insn instanceof MethodInsnNode call && call.owner.equals(owner) || insn instanceof FieldInsnNode field && field.owner.equals(owner)) return true;
+			}
+		}
+		return false;
+	}
+
+	private void addInterface(String type) throws NotLiveException {
+		if (shape.interfaces.contains(type) || members.isImplemented(shape.loaded.name, type)) return;
+		if (!World.current().isDuck(type) && !isNew.test(type)) {
+			throw new NotLiveException("It makes " + name() + " a " + CodeChanger.shortName(type) + ", which Java only allows at the start");
+		}
+		shape.interfaces.add(type);
+		ClassNode node = members.raw(type);
+		if (node == null) throw new NotLiveException(CodeChanger.shortName(type) + " is missing");
+		for (String parent : node.interfaces) addInterface(parent);
+	}
+
+	/** The game never calls an added method by itself. That is a problem if it should replace one of a parent. */
+	private void checkAdded(MethodNode method) throws NotLiveException {
+		if ((method.access & (Opcodes.ACC_SYNCHRONIZED | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
+			throw new NotLiveException("It adds " + method.name + " to " + name() + " in a way that needs a restart");
+		}
+		if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) != 0) return;
+		Members.Found inherited = members.find(shape.loaded.name, method.name, method.desc);
+		if (inherited == null || inherited.has(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) return;
+		throw new NotLiveException("It gives " + name() + " its own " + method.name + ", which Java only allows at the start");
+	}
+
+	/** Step 2: writes the code, now that all classes are known. */
+	void write(World world) throws NotLiveException {
+		String home = shape.loaded.name + HIDDEN;
+		CodeChanger inPlace = new CodeChanger(world, members, shape.loaded, CodeChanger.Place.LOADED, shape.loaded.name);
+		CodeChanger moved = new CodeChanger(world, members, shape.loaded, CodeChanger.Place.MOVED, home);
+		ClassNode complete = read(shape.complete, ClassReader.SKIP_FRAMES);
+		ClassNode result = read(shape.original, ClassReader.SKIP_FRAMES);
+		ClassNode hidden = new ClassNode();
+		hidden.visit(Math.max(result.version, Opcodes.V17), Opcodes.ACC_FINAL | Opcodes.ACC_SUPER | Opcodes.ACC_SYNTHETIC, home, null, "java/lang/Object", null);
+		hidden.sourceFile = result.sourceFile;
+
+		for (MethodNode method : complete.methods) {
+			Shape.Added added = shape.added(method.name, method.desc);
+			if (added == null) {
+				inPlace.change(method);
+				replace(Members.method(result, method.name, method.desc), method);
+			} else {
+				method.access = ADDED;
+				method.desc = added.movedDesc();
+				method.signature = null;
+				method.visibleAnnotations = method.invisibleAnnotations = null;
+				method.visibleParameterAnnotations = method.invisibleParameterAnnotations = null;
+				method.visibleAnnotableParameterCount = method.invisibleAnnotableParameterCount = 0;
+				hidden.methods.add(method);
+			}
+		}
+		for (MethodNode bridge : inPlace.bridges()) {
+			shape.add(bridge.name, bridge.desc, bridge.access);
+			hidden.methods.add(bridge);
+		}
+		if (start != null) hidden.methods.add(start);
+		if (fields != null) hidden.methods.add(fields);
+		for (MethodNode method : hidden.methods) moved.change(method);
+		hidden.methods.addAll(moved.bridges());
+		try {
+			newCode = write(result);
+			hiddenCode = write(hidden);
+		} catch (RuntimeException | LinkageError e) {
+			throw new NotLiveException("Its code for " + name() + " needs a restart", e);
+		}
+	}
+
+	private static void replace(MethodNode old, MethodNode next) {
+		old.instructions = next.instructions;
+		old.tryCatchBlocks = next.tryCatchBlocks;
+		old.localVariables = next.localVariables;
+		old.visibleLocalVariableAnnotations = old.invisibleLocalVariableAnnotations = null;
+		old.maxLocals = next.maxLocals;
+		old.maxStack = next.maxStack;
+	}
+
+	byte[] newCode() {
+		return newCode;
+	}
+
+	/** Step 3: Java checks the hidden class. Nothing uses it yet. */
+	void define() throws NotLiveException {
+		try {
+			Lookup lookup = MethodHandles.privateLookupIn(shape.type, MethodHandles.lookup());
+			shape.code = lookup.defineHiddenClass(hiddenCode, false, Lookup.ClassOption.NESTMATE);
+			shape.code.ensureInitialized(shape.code.lookupClass());
+			if (fields != null) slots.setup(shape.code.findStatic(shape.code.lookupClass(), FIELDS, MethodType.methodType(void.class, shape.type)));
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			throw new NotLiveException("Its code for " + name() + " needs a restart", e);
+		}
+		String from = shape.type.getName();
+		String to = shape.code.lookupClass().getName();
+		for (Shape.Added added : shape.methods.values()) ModOwners.moved(from, added.name(), added.desc(), to, added.movedDesc());
+	}
+
+	/** Step 4: prepares the added static fields. */
+	void start() throws Throwable {
+		if (start != null) shape.code.findStatic(shape.code.lookupClass(), START, MethodType.methodType(void.class)).invoke();
+	}
+
+	/** @return the classes with their new code */
+	static Map<Class<?>, byte[]> results(List<Reshaper> all) {
+		return all.stream().collect(Collectors.toMap(each -> each.shape.type, Reshaper::newCode));
+	}
+}

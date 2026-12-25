@@ -22,12 +22,17 @@ public final class SwitchBoard {
 	public interface Part {
 		String name();
 
+		/** New mods have just had their first moment in the running game. They are still off and go on next. */
+		default void joined(BitSet gates) {
+		}
+
 		/** The mods are about to go off and still react, the last chance for them to clean up. */
 		default void beforeOff(BitSet gates) {
 		}
 
 		/** All switches have moved. */
-		void after(BitSet gates, boolean on);
+		default void after(BitSet gates, boolean on) {
+		}
 	}
 
 	private interface Step {
@@ -53,14 +58,31 @@ public final class SwitchBoard {
 		List<String> problems = new ArrayList<>();
 		long start = System.nanoTime();
 		if (!mods.isEmpty()) {
-			BitSet gates = new BitSet();
-			mods.forEach(mod -> gates.set(Gates.gateOf(mod)));
+			BitSet gates = gatesOf(mods);
 			if (!on) PARTS.forEach(part -> attempt(part.name(), problems, () -> part.beforeOff(gates)));
 			mods.forEach(mod -> Gates.set(mod, on));
 			attempt("events", problems, () -> EventSwitch.refresh(gates));
 			PARTS.forEach(part -> attempt(part.name(), problems, () -> part.after(gates, on)));
 		}
 		return new SwitchResult(mods, on, System.nanoTime() - start, List.copyOf(problems));
+	}
+
+	/**
+	 * New mods came into the running game and are about to go on.
+	 *
+	 * @return what went wrong, empty if everything worked
+	 */
+	public static synchronized List<String> joined(Set<String> mods) {
+		List<String> problems = new ArrayList<>();
+		BitSet gates = gatesOf(mods);
+		PARTS.forEach(part -> attempt(part.name(), problems, () -> part.joined(gates)));
+		return problems;
+	}
+
+	private static BitSet gatesOf(Set<String> mods) {
+		BitSet gates = new BitSet();
+		mods.forEach(mod -> gates.set(Gates.gateOf(mod)));
+		return gates;
 	}
 
 	/** The game ends. Mods save their settings then, so nobody stays off. */

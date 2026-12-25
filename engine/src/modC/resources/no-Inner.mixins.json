@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.no",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["InnerMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

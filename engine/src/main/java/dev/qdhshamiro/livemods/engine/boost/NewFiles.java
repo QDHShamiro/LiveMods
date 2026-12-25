@@ -1,0 +1,126 @@
+package dev.qdhshamiro.livemods.engine.boost;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.util.Annotations;
+
+/** The jars or folders of the mods that join. */
+final class NewFiles implements Closeable {
+	private final List<Path> roots = new ArrayList<>();
+	private final List<FileSystem> jars = new ArrayList<>();
+
+	NewFiles(Collection<Path> files) throws IOException {
+		try {
+			for (Path file : files) {
+				if (Files.isDirectory(file)) {
+					roots.add(file);
+					continue;
+				}
+				FileSystem jar = FileSystems.newFileSystem(file);
+				jars.add(jar);
+				jar.getRootDirectories().forEach(roots::add);
+			}
+		} catch (IOException | RuntimeException e) {
+			close();
+			throw e;
+		}
+	}
+
+	/** @param type internal name */
+	boolean has(String type) {
+		return roots.stream().anyMatch(root -> Files.exists(root.resolve(type + ".class")));
+	}
+
+	private byte[] code(String type) throws IOException {
+		for (Path root : roots) {
+			Path file = root.resolve(type + ".class");
+			if (Files.exists(file)) return Files.readAllBytes(file);
+		}
+		throw new NoSuchFileException(type);
+	}
+
+	/** @param folder like {@code net/minecraft} */
+	List<String> classesIn(String folder) throws IOException {
+		List<String> types = new ArrayList<>();
+		for (Path root : roots) {
+			Path start = root.resolve(folder);
+			if (!Files.isDirectory(start)) continue;
+			try (Stream<Path> all = Files.walk(start)) {
+				all.map(file -> root.relativize(file).toString().replace('\\', '/')).filter(name -> name.endsWith(".class"))
+						.forEach(name -> types.add(name.substring(0, name.length() - ".class".length())));
+			}
+		}
+		return types;
+	}
+
+	/** @return internal names of the classes that these mixins change, except for those that only a mixin plugin names */
+	Set<String> targets(List<MixinFile> mixins) throws IOException {
+		Set<String> targets = new HashSet<>();
+		for (MixinFile mixin : mixins) {
+			for (Path root : roots) {
+				Path config = root.resolve(mixin.name());
+				if (!Files.isRegularFile(config)) continue;
+				JsonElement folder;
+				try (Reader reader = Files.newBufferedReader(config)) {
+					folder = JsonParser.parseReader(reader).getAsJsonObject().get("package");
+				} catch (JsonParseException | IllegalStateException e) {
+					continue; // Mixin has better words for it
+				}
+				if (folder == null) continue;
+				for (String type : classesIn(folder.getAsString().replace('.', '/'))) {
+					ClassNode node = Reshaper.read(code(type), ClassReader.SKIP_CODE);
+					AnnotationNode annotation = Annotations.getInvisible(node, Mixin.class);
+					if (annotation == null) continue;
+					for (Type target : Annotations.<Type>getValue(annotation, "value", true)) targets.add(target.getInternalName());
+					for (String target : Annotations.<String>getValue(annotation, "targets", true)) targets.add(target.replace('.', '/'));
+				}
+			}
+		}
+		return targets;
+	}
+
+	/** Makes sure that none of their classes would fail later, when it is too late to say no. */
+	void check(World world, LateTweaks tweaks) throws IOException, NotLiveException {
+		Members members = new Members();
+		for (Path root : roots) {
+			List<Path> classes;
+			try (Stream<Path> all = Files.walk(root)) {
+				classes = all.filter(file -> file.toString().endsWith(".class") && !root.relativize(file).startsWith("META-INF")).toList();
+			}
+			for (Path file : classes) {
+				ClassReader reader = new ClassReader(Files.readAllBytes(file));
+				Mentions mentions = Mentions.in(reader);
+				tweaks.check(members, reader, mentions.types());
+				if (LateClasses.change(world, members, reader, mentions) != null && !Boost.isOn()) {
+					throw new NotLiveException("It uses closed parts of the game, which needs Boost or a restart");
+				}
+			}
+		}
+	}
+
+	@Override
+	public void close() throws IOException {
+		for (FileSystem jar : jars) jar.close();
+	}
+}

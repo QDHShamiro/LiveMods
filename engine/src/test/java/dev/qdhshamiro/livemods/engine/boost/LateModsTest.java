@@ -1,0 +1,338 @@
+package dev.qdhshamiro.livemods.engine.boost;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.spongepowered.asm.mixin.FabricUtil;
+
+import dev.qdhshamiro.livemods.engine.boot.AlwaysOn;
+import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.gate.Hook;
+import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import mini.game.Cellar;
+import mini.game.Game;
+import mini.game.Porch;
+import mini.game.Room;
+import mod.a.Guests;
+import mod.c.ModC;
+import mod.d.ModD;
+import net.fabricmc.loader.impl.launch.FabricLauncherBase;
+
+/** Two mods join after the game has loaded and used the classes they change. The order matters, like in a real game. */
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class LateModsTest {
+	private static final List<Path> C = paths("mini.modC");
+	private static final List<Path> D = paths("mini.modD");
+
+	/** Made before the first mod joins. */
+	private static Room old;
+	private static Cellar oldCellar;
+	private static Game oldGame;
+	private static Porch oldPorch;
+
+	private static List<Path> paths(String property) {
+		return Stream.of(System.getProperty(property).split(File.pathSeparator)).map(Path::of).toList();
+	}
+
+	private static void join(String file, String mod, List<Path> paths) throws NotLiveException {
+		AlwaysOn.MODS.joins(mod);
+		LateMods.join(List.of(new MixinFile(file, mod, FabricUtil.COMPATIBILITY_LATEST)), paths, new LateTweaks());
+	}
+
+	@BeforeAll
+	static void gameRuns(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path folder) throws Exception {
+		assertNull(LiveEngine.problem());
+		old = new Room(4);
+		oldCellar = new Cellar();
+		oldGame = new Game();
+		assertEquals(16, oldGame.armor());
+		oldPorch = new Porch(5);
+		assertEquals(5, oldPorch.lamps());
+		assertEquals("{wrapped x}", oldPorch.wrapped("x"));
+		assertEquals("<called x>", oldPorch.called("x"));
+		assertEquals("no x", oldPorch.redirected("x"));
+		assertEquals("a porch", oldPorch.title());
+		untouched(old);
+		for (List<Path> paths : List.of(C, D)) paths.forEach(path -> FabricLauncherBase.getLauncher().addToClassPath(path));
+		assertThrows(NotLiveException.class, () -> join("mod-c.mixins.json", "mod-c", C), "without Boost");
+		untouched(old);
+		Boost.start(folder);
+		assertTrue(Boost.isOn());
+	}
+
+	private static void untouched(Room room) {
+		assertEquals("room", room.describe());
+		assertEquals("exit", room.sign());
+		assertEquals(3, room.windows(3));
+		assertEquals(1, room.weight());
+		assertEquals(2.5, room.height());
+		assertEquals("nobody4", room.later().get());
+	}
+
+	@Order(1)
+	@ParameterizedTest
+	@ValueSource(strings = {"Start", "Inherited", "KnownInterface", "JavaInterface", "Missing", "Inner"})
+	void saysNoAndChangesNothing(String name) {
+		Map<String, List<Hook>> hooks = HookRegistry.all();
+		NotLiveException problem = assertThrows(NotLiveException.class, () -> join("no-" + name + ".mixins.json", "mod-c", C));
+		System.out.println("INFO " + name + ": " + problem.getMessage());
+		assertNotNull(problem.getMessage());
+		assertEquals(hooks, HookRegistry.all());
+		untouched(old);
+		untouched(new Room());
+	}
+
+	@Order(2)
+	@Test
+	void modCJoins() throws Exception {
+		assertEquals(14, guests(oldPorch));
+		assertEquals(101, total());
+		List<String> hooks = hooks("mod-a");
+		long start = System.nanoTime();
+		join("mod-c.mixins.json", "mod-c", C);
+		System.out.println("INFO mod-c joined in " + (System.nanoTime() - start) / 1_000_000 + " ms");
+		assertEquals(hooks, hooks("mod-a"), "the class went through Mixin once more, but its hooks are the same ones");
+	}
+
+	@Order(3)
+	@Test
+	void addedFieldsWorkForOldObjects() {
+		assertEquals(5, ModC.count(old));
+		assertEquals(List.of("fresh"), ModC.notes(old));
+		old.put("b ");
+		old.put("nothing");
+		assertEquals(7, ModC.count(old));
+		ModC.setCount(old, 20);
+		assertEquals(20, ModC.count(old));
+		assertEquals(5, ModC.count(oldCellar));
+	}
+
+	@Order(3)
+	@Test
+	void addedFieldsWorkForNewObjects() {
+		Room room = new Room(9);
+		assertEquals(5, ModC.count(room));
+		assertEquals(List.of("fresh", "made with 9"), ModC.notes(room));
+		assertEquals(List.of("fresh"), ModC.notes(new Room()));
+	}
+
+	@Order(3)
+	@Test
+	void everyHookWorks() {
+		Room room = new Room(4);
+		room.put(" z ");
+		assertEquals(List.of("z6", "added", " z *4"), room.sorted());
+		assertEquals("room of body, counting 6, start", room.describe());
+		assertEquals("cellar under a room of body, counting 5, start", new Cellar().describe());
+		assertEquals("open", room.open("abc"));
+		assertEquals("open", new Room(0).open("master"));
+		assertEquals("shut", new Room(0).open("abcdefghijkl"));
+		assertEquals(12, room.windows(3));
+		assertEquals(24, room.price(3));
+		assertEquals(5.0, room.height());
+		assertEquals(7, room.doors());
+		assertTrue(room.sign().startsWith("way out "), room.sign());
+		assertEquals("nobody4", room.later().get());
+		assertEquals("room", Room.kind());
+	}
+
+	@Order(3)
+	@Test
+	void addedInterfacesWork() {
+		Room room = new Room(4);
+		assertEquals("marked (counting 5)", ModC.mark(room));
+		assertTrue(ModC.isCounting(room));
+		assertTrue(ModC.isCounting(new Cellar()));
+		assertFalse(ModC.isCounting(oldGame));
+		assertFalse(ModC.isCounting(null));
+		assertEquals("counts 5", ModC.pattern(room));
+		assertEquals("no", ModC.pattern("text"));
+		assertEquals(List.of("marked (counting 5)", "marked (counting 70)", "marked (counting 5)"), ModC.mixed(room));
+		assertEquals(1000, ModC.overridden());
+		assertThrows(NullPointerException.class, () -> ModC.count(null));
+	}
+
+	@Order(3)
+	@Test
+	void lambdasAndArraysWork() {
+		Room a = new Room(1);
+		Room b = new Room(2);
+		ModC.setCount(a, 3);
+		ModC.setCount(b, 1);
+		assertEquals(List.of(1, 3), ModC.lambdas(List.of(a, b)));
+		Supplier<Integer> bound = ModC.bound(a);
+		assertEquals(3, bound.get());
+		assertEquals(4 + 73, ModC.plainArray(a, b));
+	}
+
+	@Order(3)
+	@Test
+	void accessorsWork() {
+		assertEquals("6 18", ModC.access(new Room(5)));
+		int made = ModC.made();
+		new Room();
+		assertEquals(made + 1, ModC.made());
+		assertEquals("me4", ModC.create("me"));
+	}
+
+	@Order(3)
+	@Test
+	void joinsAClassOtherModsChanged() {
+		assertEquals(116, oldGame.armor());
+		assertEquals(216, oldGame.armor());
+		assertEquals(116, new Game().armor());
+	}
+
+	private static int guests(Porch porch) {
+		return ((Guests) porch).modA$guests();
+	}
+
+	private static int total() {
+		return ((Guests) oldPorch).modA$total();
+	}
+
+	private static List<String> hooks(String mod) {
+		return HookRegistry.of(mod).stream().map(hook -> hook.target() + ' ' + hook.method()).sorted().toList();
+	}
+
+	private static void porchWithout(String mod, String wrapped, String called, String redirected, String title) {
+		Gates.set(mod, false);
+		try {
+			assertEquals(wrapped, oldPorch.wrapped("x"));
+			assertEquals(called, oldPorch.called("x"));
+			assertEquals(redirected, oldPorch.redirected("x"));
+			assertEquals(title, oldPorch.title());
+		} finally {
+			Gates.set(mod, true);
+		}
+	}
+
+	/** Like after a normal start: the mods from the start are not lost, and the new one gets into places they have changed. */
+	@Order(3)
+	@Test
+	void findsPlacesThatOtherModsHaveChanged() {
+		assertEquals("[{wrapped x2}]", oldPorch.wrapped("x"));
+		assertEquals("(<called x>)", oldPorch.called("x"));
+		assertEquals("(no x)", oldPorch.redirected("x"));
+		assertEquals("a porch c", oldPorch.title());
+		porchWithout("mod-c", "{wrapped x}", "<called x>", "no x", "a porch");
+		// with a whole method of mod A everything inside it pauses, too
+		porchWithout("mod-a", "[wrapped x3]", "(called x)", "(redirected x)", "the porch");
+	}
+
+	@Order(3)
+	@Test
+	void oldModsKeepWhatTheyHaveStored() {
+		assertEquals(14, guests(oldPorch));
+		assertEquals(101, total());
+		assertEquals(5 + 51 + 501, oldPorch.lamps());
+		assertEquals(15, guests(oldPorch));
+		assertEquals(102, total());
+		Porch porch = new Porch();
+		assertEquals(13, guests(porch));
+		assertEquals(4 + 51 + 502, porch.lamps());
+		assertEquals(List.of("made"), porch.log);
+	}
+
+	@Order(4)
+	@Test
+	void canBeSwitchedOff() {
+		Room room = new Room(4);
+		Gates.set("mod-c", false);
+		try {
+			assertEquals("room", room.describe());
+			assertEquals(3, room.windows(3));
+			assertEquals(2.5, room.height());
+			assertEquals(30, room.price(3));
+			assertEquals(1, room.doors());
+			assertEquals("exit", room.sign());
+			assertEquals(16, oldGame.armor());
+			room.put("nothing");
+			assertEquals(List.of("nothing"), room.sorted());
+		} finally {
+			Gates.set("mod-c", true);
+		}
+		assertEquals("room of body, counting 5, start", room.describe());
+	}
+
+	@Order(5)
+	@Test
+	void nextModJoins() throws Exception {
+		Supplier<Integer> bound = ModC.bound(old);
+		int before = bound.get();
+		join("mod-d.mixins.json", "mod-d", D);
+
+		assertEquals(before + 10000, ModC.count(old));
+		assertEquals("room of body, counting " + (before + 10000) + ", start + d90", old.describe());
+		assertEquals(40, ModD.depth(old));
+		assertEquals(41, ModD.depth(old));
+		assertEquals(40, ModD.depth(new Room()));
+		assertEquals(-1, ModD.depth(oldCellar));
+		assertEquals(5 + 52 + 503 + 7000, oldPorch.lamps());
+		assertEquals(16, guests(oldPorch));
+		assertEquals(104, total());
+		assertEquals(4 + 51 + 504 + 7000, new Porch().lamps());
+		assertEquals(List.of("fresh", "made with 2"), ModC.notes(new Room(2)));
+		assertTrue(old.sign().startsWith("way out "), old.sign());
+		assertFalse(old.sign().contains("90"), old.sign());
+		assertEquals(5.0, old.height());
+	}
+
+	@Order(6)
+	@Test
+	void everyHookOfTheNextModWorks() {
+		Room room = new Room(4);
+		room.put("a_");
+		room.put("forbidden");
+		assertEquals(List.of("a6", "added", "a_*4"), room.sorted());
+		assertEquals("deep red!red!", room.paint("red"));
+		assertEquals("deeper red!red!", new Cellar().paint("red"));
+		Gates.set("mod-d", false);
+		try {
+			room.put("forbidden");
+			assertTrue(room.sorted().contains("forbidden6"), room.sorted()::toString);
+			assertEquals("red!", room.paint("red"));
+		} finally {
+			Gates.set("mod-d", true);
+		}
+	}
+
+	@Order(6)
+	@Test
+	void theNextModAlsoFindsChangedPlaces() {
+		assertEquals("[{ddwrapped x4}]", oldPorch.wrapped("x"));
+		assertEquals("(<dcalled x>)", oldPorch.called("x"));
+		assertEquals("(no x)", oldPorch.redirected("x"));
+		assertEquals("a porch c", oldPorch.title());
+		porchWithout("mod-d", "[{wrapped x5}]", "(<called x>)", "(no x)", "a porch c");
+		porchWithout("mod-c", "{ddwrapped x}", "<dcalled x>", "no x", "a porch");
+		porchWithout("mod-a", "[ddwrapped x6]", "(dcalled x)", "(redirected x)", "the porch");
+	}
+
+	@Order(6)
+	@Test
+	void aFileCannotJoinTwice() {
+		assertThrows(NotLiveException.class, () -> join("mod-d.mixins.json", "mod-d", D));
+		assertEquals(5.0, old.height());
+	}
+}

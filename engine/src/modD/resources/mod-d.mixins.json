@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "plugin": "mod.d.Plugin",
+  "package": "mod.d.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["CellarMixin", "NeverMixin", "PorchMixin", "RoomMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

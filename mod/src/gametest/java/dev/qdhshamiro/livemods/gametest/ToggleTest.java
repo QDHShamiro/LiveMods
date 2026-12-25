@@ -42,11 +42,14 @@ public final class ToggleTest implements FabricClientGameTest {
 		try (LogWatch log = new LogWatch(); TestSingleplayerContext world = context.worldBuilder().create()) {
 			world.getClientWorld().waitForChunksRender();
 			ProbeChecks.run(context, world);
+			AddingChecks.run(context);
 			log.take();
 			mods().forEach(mod -> {
 				results.add(toggle(context, log, mod));
 				write(results);
 			});
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
 		List<String> failed = results.stream().filter(result -> !result.problems().isEmpty()).map(Result::mod).toList();
 		if (!failed.isEmpty()) throw new AssertionError("Failed: " + failed + ", see " + REPORT.toAbsolutePath());

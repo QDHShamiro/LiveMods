@@ -4,12 +4,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 /** Every hook seen so far. Classes load lazily, so the list grows while the game runs. */
 public final class HookRegistry {
-	private static final Map<String, List<Hook>> BY_MOD = new ConcurrentHashMap<>();
+	private static volatile Map<String, List<Hook>> byMod = new ConcurrentHashMap<>();
 	private static final AtomicInteger NEXT = new AtomicInteger();
 
 	private HookRegistry() {
@@ -20,15 +22,38 @@ public final class HookRegistry {
 	}
 
 	static void add(Hook hook) {
-		BY_MOD.computeIfAbsent(hook.modId(), id -> Collections.synchronizedList(new ArrayList<>())).add(hook);
+		byMod.computeIfAbsent(hook.modId(), id -> Collections.synchronizedList(new ArrayList<>())).add(hook);
 	}
 
 	public static List<Hook> of(String modId) {
-		List<Hook> hooks = BY_MOD.get(modId);
+		List<Hook> hooks = byMod.get(modId);
 		if (hooks == null) return List.of();
 		synchronized (hooks) {
 			return List.copyOf(hooks);
 		}
+	}
+
+	/** @return every hook by the id of its mod, good for {@link #reset(Map)} */
+	public static Map<String, List<Hook>> all() {
+		return byMod.keySet().stream().filter(modId -> !of(modId).isEmpty()).collect(Collectors.toMap(modId -> modId, HookRegistry::of));
+	}
+
+	/** Forgets what came after {@link #all()}. No class may go through Mixin meanwhile. */
+	public static void reset(Map<String, List<Hook>> hooks) {
+		Map<String, List<Hook>> all = new ConcurrentHashMap<>();
+		hooks.forEach((modId, list) -> all.put(modId, Collections.synchronizedList(new ArrayList<>(list))));
+		byMod = all;
+	}
+
+	/** Like {@link #reset(Map)}, but only for the hooks in these classes. */
+	public static void reset(Map<String, List<Hook>> hooks, Set<String> targets) {
+		targets.forEach(HookRegistry::forget);
+		hooks.forEach((modId, list) -> list.stream().filter(hook -> targets.contains(hook.target())).forEach(HookRegistry::add));
+	}
+
+	/** For a class that goes through Mixin once more, otherwise its hooks would be here twice. */
+	public static void forget(String target) {
+		for (List<Hook> hooks : byMod.values()) hooks.removeIf(hook -> hook.target().equals(target));
 	}
 
 	/** Hooks that keep this mod from being switched off cleanly. */

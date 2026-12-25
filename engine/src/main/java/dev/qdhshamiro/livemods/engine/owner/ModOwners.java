@@ -16,6 +16,7 @@ import net.fabricmc.loader.impl.ModContainerImpl;
 
 import dev.qdhshamiro.livemods.engine.boot.AlwaysOn;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.util.WeakIdentityMap;
 
 /** Tells which mod a class or a running method belongs to. The loader notes the jar of the mod in every class it loads. */
 public final class ModOwners {
@@ -28,7 +29,7 @@ public final class ModOwners {
 	private static final Map<Path, Integer> BY_JAR = new ConcurrentHashMap<>();
 	private static final Map<String, Integer> BY_URL = new ConcurrentHashMap<>();
 	private static final Map<String, Integer> BY_MERGED_METHOD = new ConcurrentHashMap<>();
-	private static final WeakIdentityMap BY_OBJECT = new WeakIdentityMap();
+	private static final WeakIdentityMap<Integer> BY_OBJECT = new WeakIdentityMap<>();
 	private static final ClassValue<Integer> BY_CLASS = new ClassValue<>() {
 		@Override
 		protected Integer computeValue(Class<?> type) {
@@ -59,6 +60,12 @@ public final class ModOwners {
 		BY_MERGED_METHOD.put(className + '#' + method + desc, gate);
 	}
 
+	/** The same method now runs in another class. */
+	public static void moved(String className, String method, String desc, String newClass, String newDesc) {
+		Integer gate = BY_MERGED_METHOD.get(className + '#' + method + desc);
+		if (gate != null) BY_MERGED_METHOD.put(newClass + '#' + method + newDesc, gate);
+	}
+
 	/** @return a gate, {@link #FIXED} or {@link #UNKNOWN} */
 	public static int of(Class<?> type) {
 		return BY_CLASS.get(type);
@@ -67,7 +74,9 @@ public final class ModOwners {
 	/** Like {@link #of(Class)}, but also for things that carry a class of the game and were handed to {@link #remember}. */
 	public static int ofObject(Object thing) {
 		int gate = of(thing.getClass());
-		return gate == UNKNOWN ? BY_OBJECT.get(thing, gate) : gate;
+		if (gate != UNKNOWN) return gate;
+		Integer known = BY_OBJECT.get(thing);
+		return known == null ? UNKNOWN : known;
 	}
 
 	/** Has to be called while the mod that made this is still among the callers. */

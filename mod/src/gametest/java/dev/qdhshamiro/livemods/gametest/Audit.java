@@ -51,7 +51,7 @@ public final class Audit implements PreLaunchEntrypoint {
 	}
 
 	/** Java looks at the code of a class when it links it. Asking for the fields does that and runs nothing of the class. */
-	private static String verify(String name) {
+	static String verify(String name) {
 		try {
 			Class.forName(name, false, Audit.class.getClassLoader()).getDeclaredFields();
 			return null;

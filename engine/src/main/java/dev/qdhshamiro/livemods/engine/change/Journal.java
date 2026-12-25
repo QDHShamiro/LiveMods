@@ -14,6 +14,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import dev.qdhshamiro.livemods.engine.change.Change.Kind;
+
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
@@ -82,6 +84,7 @@ final class Journal {
 
 	void add(Change change) throws IOException {
 		apply(change);
+		if (change.kind() != Kind.ADD) change.moves().forEach(this::queue);
 		state.history.add(change);
 		if (state.history.size() > STEPS) state.history.remove(0);
 		save();
@@ -89,14 +92,15 @@ final class Journal {
 
 	/** Forgets the last change, after its mods are back where they were. */
 	void undone() throws IOException {
-		apply(state.history.remove(state.history.size() - 1).back());
+		Change back = state.history.remove(state.history.size() - 1).back();
+		apply(back);
+		back.moves().forEach(this::queue);
 		save();
 	}
 
 	private void apply(Change change) {
 		state.off.addAll(change.off());
 		change.on().forEach(state.off::remove);
-		change.moves().forEach(this::queue);
 	}
 
 	/** A file that moves twice moves once, and one that would come back stays where it is. */

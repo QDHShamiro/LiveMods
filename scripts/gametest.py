@@ -50,6 +50,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--audit", action="store_true", help="no window, only load all changed classes and list hooks without a switch")
     parser.add_argument("--restart", action="store_true", help="no window, only check that the game can start itself again")
+    parser.add_argument("--join", action="store_true", help="no window, load the whole game and then let the mods of --with join it")
     parser.add_argument("--print", action="store_true", help="only show the command")
     args = parser.parse_args()
 
@@ -61,8 +62,17 @@ def main():
     shutil.rmtree(mods, ignore_errors=True)
     mods.mkdir(parents=True)
     others = {jar for name in args.jars for jar in args.mods.glob(name) if not jar.name.startswith("fabric-api-")}
-    for jar in own + sorted(others):
+    late = game / "late"  # not there when the game starts
+    shutil.rmtree(late, ignore_errors=True)
+    if args.join:
+        late.mkdir()
+    else:
+        shutil.copytree(ROOT / "mod" / "build" / "gametest" / "late", late)
+    (game / "config" / "livemods.json").unlink(missing_ok=True)
+    for jar in own:
         shutil.copy2(jar, mods)
+    for jar in others:
+        shutil.copy2(jar, late if args.join else mods)
     natives = game / "natives"
     natives.mkdir(exist_ok=True)
     report = game / "report.json"
@@ -93,6 +103,8 @@ def main():
     if args.restart:
         (game / "restart-check.txt").unlink(missing_ok=True)
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.restart={report}"]
+    if args.join:
+        command[1:1] = ["-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=2", f"-Dlivemods.join={report}"]
     if args.print:
         print(subprocess.list2cmdline(command))
         return
@@ -100,7 +112,7 @@ def main():
     with (game / "output.log").open("w", encoding="utf-8") as output:
         try:
             code = subprocess.run(command, cwd=game, stdout=output, stderr=subprocess.STDOUT, timeout=args.timeout,
-                                  creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit or args.restart else 0).returncode
+                                  creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit or args.restart or args.join else 0).returncode
         except subprocess.TimeoutExpired:
             code = f"no end after {args.timeout} s"
     print(f"exit {code} after {time.monotonic() - start:.0f} s, log in {game / 'output.log'}")
@@ -112,6 +124,14 @@ def main():
         results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {"started": False}
         print(f"second game after {time.monotonic() - start:.0f} s:", results)
         sys.exit(0 if code == 0 and all(results.values()) else 1)
+    if args.join:
+        for jar, found in dict(results).items():
+            state = "FAIL" if found["broken"] else "wait" if found["problem"] else "ok"
+            print(f"{state:4} {jar}: " + (" ".join(found["problem"].split())[:300] if found["problem"] else
+                  f"{len(found['mods'])} mods, {found['hooks']} hooks, {len(found['open'])} open, {found['ms']:.0f} ms"))
+            for problem in found["broken"]:
+                print("     ", " ".join(problem.split())[:300])
+        sys.exit(0 if code == 0 and results and not any(found["broken"] for found in results.values()) else 1)
     if args.audit:
         for mod, found in dict(results).items():
             state = "FAIL" if found["broken"] else "open" if found["open"] else "ok"

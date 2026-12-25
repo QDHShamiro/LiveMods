@@ -1,0 +1,59 @@
+package dev.qdhshamiro.livemods.gametest;
+
+import java.util.List;
+
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+
+import net.minecraft.client.resources.language.I18n;
+
+import org.lwjgl.glfw.GLFW;
+
+import dev.qdhshamiro.livemods.late.Late;
+
+/** Whether the late mod got everything. A class of its own, because it can only be loaded once the mod is there. */
+final class LateChecks {
+	/** What happens once, no matter how often the mod is switched. */
+	private record Once(int clientStarts, int serverStarts, int joins, int reads, boolean chunks, boolean entities, String keyName, boolean picture) {
+	}
+
+	private record Seen(boolean ticks, boolean mixin, boolean hud, boolean key, boolean command) {
+		static Seen all(boolean on) {
+			return new Seen(on, on, on, on, on);
+		}
+	}
+
+	private LateChecks() {
+	}
+
+	static void run(ClientGameTestContext context) {
+		equal("caught up", new Once(1, 1, 1, 1, true, true, "Late key", true), once(context));
+		equal("added", Seen.all(true), look(context));
+		int chunks = Late.chunks;
+		AddingChecks.command(context, "livemods off " + Late.ID);
+		equal("switched off", Seen.all(false), look(context));
+		AddingChecks.command(context, "livemods on " + Late.ID);
+		equal("switched on again", Seen.all(true), look(context));
+		equal("not told twice", List.of(1, 1, 1, chunks), List.of(Late.clientStarts, Late.serverStarts, Late.reads, Late.chunks));
+	}
+
+	private static Once once(ClientGameTestContext context) {
+		return context.computeOnClient(client -> new Once(Late.clientStarts, Late.serverStarts, Late.joins, Late.reads, Late.chunks > 0, Late.entities > 0,
+				I18n.get(Late.KEY.getName()), client.getResourceManager().getResource(Late.PICTURE).isPresent()));
+	}
+
+	private static Seen look(ClientGameTestContext context) {
+		int ticks = Late.ticks;
+		int mixin = Late.mixinTicks;
+		int frames = Late.frames;
+		context.getInput().pressKey(GLFW.GLFW_KEY_F7);
+		context.waitTicks(5);
+		boolean key = context.computeOnClient(client -> Late.KEY.consumeClick());
+		boolean command = ClientCommandManager.getActiveDispatcher().getRoot().getChild(Late.COMMAND) != null;
+		return new Seen(Late.ticks > ticks, Late.mixinTicks > mixin, Late.frames > frames, key, command);
+	}
+
+	private static void equal(String what, Object expected, Object actual) {
+		if (!expected.equals(actual)) throw new AssertionError(what + ": expected " + expected + " but was " + actual);
+	}
+}

@@ -1,0 +1,167 @@
+package dev.qdhshamiro.livemods.engine.boost;
+
+import java.io.IOException;
+import java.lang.instrument.UnmodifiableClassException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
+
+import net.fabricmc.loader.impl.launch.FabricLauncherBase;
+
+import dev.qdhshamiro.livemods.engine.gate.Hook;
+import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+
+/** Adds the mixins of new mods while the game runs, all of them or none. */
+public final class LateMods {
+	/** Classes that were loaded while a mod tried to join and could not. Its mixins are still in there, switched off. */
+	private static final Set<String> LEFT_OVER = new HashSet<>();
+	private static final int TRIES = 10;
+
+	private final LateMixins mixins = LateMixins.get();
+	private final List<MixinFile> mixinFiles;
+	private final NewFiles files;
+	private final LateTweaks tweaks;
+	/** Internal names of the classes that the mods change. */
+	private final Set<String> targets;
+	private final Map<String, Class<?>> loaded = new HashMap<>();
+	private final Map<Class<?>, byte[]> code = new HashMap<>();
+
+	private final World before = World.current();
+	private final World world = before.copy();
+	private final List<Reshaper> all = new ArrayList<>();
+
+	private LateMods(List<MixinFile> mixinFiles, NewFiles files, LateTweaks tweaks) throws NotLiveException, IOException {
+		this.mixinFiles = mixinFiles;
+		this.files = files;
+		this.tweaks = tweaks;
+		targets = files.targets(mixinFiles);
+	}
+
+	/**
+	 * Has to run between two ticks.
+	 *
+	 * @param jars   the files of the mods. They must be on the class path already, but none of their classes may be loaded,
+	 *               and {@link dev.qdhshamiro.livemods.engine.boot.AlwaysOn} has to know that the mods join
+	 * @param tweaks what they open up, only good for one try
+	 * @throws NotLiveException if they need a restart. Then nothing has changed
+	 */
+	public static void join(List<MixinFile> mixinFiles, Collection<Path> jars, LateTweaks tweaks) throws NotLiveException {
+		try (NewFiles files = new NewFiles(jars)) {
+			tweaks.use(new Members());
+			LateMods mods = new LateMods(mixinFiles, files, tweaks);
+			for (int tries = 0; tries < TRIES; tries++) {
+				mods.look();
+				if (mods.join()) return;
+			}
+			throw new NotLiveException("The game is still loading what it changes, please try again");
+		} catch (IOException e) {
+			throw new NotLiveException("Its files cannot be read", e);
+		}
+	}
+
+	/** Reads the classes that are loaded already. Java may load others for that, so Mixin must not be locked yet. */
+	private void look() throws NotLiveException {
+		mixins.passed().clear();
+		for (String target : targets) {
+			// this waits for other threads that are loading the class right now
+			if (!FabricLauncherBase.getLauncher().isClassLoaded(target.replace('/', '.')) || Boost.isOn()) continue;
+			throw new NotLiveException("It changes " + CodeChanger.shortName(target) + ", which needs Boost or a restart");
+		}
+		if (!Boost.isOn()) return;
+		loaded.putAll(Boost.loaded(targets));
+		Set<Class<?>> unknown = new HashSet<>();
+		loaded.forEach((name, type) -> {
+			if (!code.containsKey(type) && before.shape(name) == null) unknown.add(type);
+		});
+		if (unknown.isEmpty()) return;
+		try {
+			code.putAll(Boost.codeOf(unknown));
+		} catch (UnmodifiableClassException | LinkageError e) {
+			throw new NotLiveException("Java does not show the code of the game", e);
+		}
+	}
+
+	/**
+	 * Mixin is locked while the new code is made, so that no class of the game gets only half of it. But no class may be
+	 * loaded under that lock: another thread that is loading the same one waits for Mixin and would never finish.
+	 *
+	 * @return false if another thread has loaded one of the classes since the last look. Then nothing has changed
+	 */
+	private boolean join() throws NotLiveException {
+		Map<String, List<Hook>> hooks;
+		synchronized (mixins.lock()) {
+			List<IMixinConfig> configs = mixins.add(mixinFiles);
+			boolean isNew = false;
+			for (IMixinConfig config : configs) {
+				for (String target : config.getTargets()) isNew |= targets.add(target.replace('.', '/'));
+			}
+			if (isNew || !Collections.disjoint(mixins.passed(), targets)) {
+				mixins.remove(mixinFiles);
+				return false;
+			}
+			mixins.passed().clear();
+			hooks = HookRegistry.all();
+			try {
+				merge(configs);
+				write();
+			} catch (Throwable e) {
+				throw undo(hooks, e);
+			}
+		}
+		try {
+			switchTo();
+			return true;
+		} catch (Throwable e) {
+			throw undo(hooks, e);
+		}
+	}
+
+	private NotLiveException undo(Map<String, List<Hook>> hooks, Throwable problem) {
+		before.use();
+		synchronized (mixins.lock()) {
+			HookRegistry.reset(hooks, all.stream().map(each -> each.shape.type.getName()).collect(Collectors.toSet()));
+			mixins.remove(mixinFiles);
+			mixins.passed().stream().filter(targets::contains).forEach(LEFT_OVER::add);
+		}
+		return problem instanceof NotLiveException reason ? reason : new NotLiveException("Java does not take its code while the game runs", problem);
+	}
+
+	/** Puts the new mixins into the classes that were loaded too early. */
+	private void merge(List<IMixinConfig> configs) throws NotLiveException {
+		Members members = new Members();
+		for (Map.Entry<String, Class<?>> each : loaded.entrySet()) {
+			String name = each.getKey();
+			if (LEFT_OVER.contains(name)) throw new NotLiveException(CodeChanger.shortName(name) + " still has something from a mod that could not join, which needs a restart");
+			Shape shape = before.shape(name);
+			if (shape == null && !code.containsKey(each.getValue())) throw new NotLiveException("Java does not show the code of " + CodeChanger.shortName(name));
+			shape = shape == null ? new Shape(each.getValue(), code.get(each.getValue())) : shape.next();
+			Reshaper reshaper = new Reshaper(shape, members, mixins.mixinsFor(configs, name.replace('/', '.')), files::has);
+			all.add(reshaper);
+			reshaper.merge(mixins);
+		}
+	}
+
+	private void write() throws NotLiveException, IOException {
+		for (Reshaper each : all) world.put(each.shape);
+		tweaks.addTo(world);
+		for (Reshaper each : all) each.write(world);
+		files.check(world, tweaks);
+		world.announce();
+	}
+
+	private void switchTo() throws Throwable {
+		for (Reshaper each : all) each.define();
+		world.use();
+		for (Reshaper each : all) each.start();
+		if (!all.isEmpty()) Boost.replace(Reshaper.results(all));
+	}
+}

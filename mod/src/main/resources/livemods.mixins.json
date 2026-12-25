@@ -7,8 +7,12 @@
     "GlobalReceiverRegistryMixin",
     "HudElementRegistryMixin",
     "HudRootLayerMixin",
+    "KeyBindingRegistryMixin",
     "KeyMappingMixin",
-    "MinecraftMixin"
+    "MinecraftMixin",
+    "OptionsAccess",
+    "ResourceLoaderMixin",
+    "ResourceManagerAccess"
   ],
   "injectors": {
     "defaultRequire": 1
