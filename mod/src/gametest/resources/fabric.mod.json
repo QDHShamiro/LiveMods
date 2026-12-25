@@ -8,6 +8,7 @@
     "preLaunch": ["dev.qdhshamiro.livemods.gametest.Audit", "dev.qdhshamiro.livemods.gametest.RestartCheck", "dev.qdhshamiro.livemods.gametest.JoinCheck"],
     "fabric-client-gametest": ["dev.qdhshamiro.livemods.gametest.ToggleTest"]
   },
+  "mixins": ["livemods-gametest.mixins.json"],
   "depends": {
     "livemods": "*",
     "fabric-client-gametest-api-v1": "*"

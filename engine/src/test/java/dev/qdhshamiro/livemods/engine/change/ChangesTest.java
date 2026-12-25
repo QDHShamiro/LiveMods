@@ -188,6 +188,16 @@ class ChangesTest {
 		changes.turn(NEW, true);
 		assertTrue(Gates.isOn(NEW) && Gates.isOn(A));
 		assertEquals(Map.of(), changes.movesAtExit(), "it stays");
+
+		changes.keepOut(NEW);
+		assertEquals(Map.of(), changes.movesAtExit(), "it is on");
+		changes.turn(NEW, false);
+		for (int i = 0; i < 2; i++) changes.keepOut(NEW);
+		assertEquals(Map.of(added, added.resolveSibling("new.jar.disabled")), changes.movesAtExit());
+		changes.undo();
+		assertTrue(Gates.isOn(NEW));
+		assertEquals(Map.of(), changes.movesAtExit());
+
 		changes.undo();
 		assertEquals(Map.of(added, removed("new.jar")), changes.movesAtExit());
 		end();

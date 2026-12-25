@@ -22,11 +22,10 @@ OUT = Path(__file__).parent.parent / "engine/src/main/resources/assets/livemods/
 ICONS = ["package", "compass", "layers", "bookmark", "settings", "search", "undo-2", "rotate-cw", "power", "trash-2", "external-link", "x", "plus",
          "check", "chevron-left", "chevron-right", "folder", "download", "triangle-alert", "ellipsis", "server", "refresh-cw", "info", "image", "sun",
          "save", "loader-circle", "arrow-up"]
-LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), *range(0x370, 0x400), *range(0x400, 0x460), *range(0x2010, 0x2028), 0x2030, 0x20AC, 0x2122, 0x2190,
-           0x2191, 0x2192, 0x2193, 0x2212, 0x2022]
+LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), *range(0x370, 0x460), *range(0x2010, 0x2028), 0x2030, 0x20AC, 0x2122, *range(0x2190, 0x2194), 0x2212]
 # name: file, size. One letter is as large as the pixels of the screen, so there is one font for each scale of the interface.
 FONTS = {"small": ("medium", 7), "body": ("medium", 8), "bold": ("semibold", 8), "title": ("semibold", 12), "icon": ("icons", 9), "big_icon": ("icons", 14)}
-SCALES = range(1, 9)
+SCALES = range(2, 9)
 UNITS = 960
 
 
@@ -37,6 +36,7 @@ def inter(source, weight, name):
     small.populate(unicodes=LETTERS)
     small.subset(font)
     font.save(OUT / f"{name}.ttf")
+    return font.getBestCmap()
 
 
 def icons(folder):
@@ -66,7 +66,8 @@ def icons(folder):
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-inter(sys.argv[1], 500, "medium")
+# all other letters come from the font of the game
+(OUT / "letters.txt").write_text("".join(map(chr, sorted(inter(sys.argv[1], 500, "medium")))), encoding="utf-8", newline="\n")
 inter(sys.argv[1], 600, "semibold")
 icons(sys.argv[2])
 for old in OUT.glob("*.json"):
@@ -74,7 +75,5 @@ for old in OUT.glob("*.json"):
 for name, (file, size) in FONTS.items():
     for scale in SCALES:
         providers = [{"type": "ttf", "file": f"livemods:{file}.ttf", "size": size, "oversample": scale}]
-        if file != "icons":
-            providers.append({"type": "reference", "id": "minecraft:default"})
         (OUT / f"{name}_{scale}.json").write_text(json.dumps({"providers": providers}) + "\n", newline="\n")
 print(*(f"{file.name} {file.stat().st_size}" for file in sorted(OUT.glob("*.ttf"))))

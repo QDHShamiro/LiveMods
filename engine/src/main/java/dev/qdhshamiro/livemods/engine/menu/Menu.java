@@ -1,8 +1,10 @@
 package dev.qdhshamiro.livemods.engine.menu;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.library.Library.Item;
 import dev.qdhshamiro.livemods.engine.menu.Desk.Toast;
 import dev.qdhshamiro.livemods.engine.menu.Input.Key;
@@ -12,6 +14,8 @@ import dev.qdhshamiro.livemods.engine.source.Project;
 
 /** The window of LiveMods. The game gives it a place to draw and what the player does, once for every frame. */
 public final class Menu {
+	/** For {@link Font#BIG_ICON}. */
+	public static final String LOGO = Icon.MODS.text;
 	private static final float WIDEST = 660;
 	private static final float HIGHEST = 410;
 	private static final float MARGIN = 10;
@@ -64,6 +68,24 @@ public final class Menu {
 
 	public void closed() {
 		desk.open(false);
+	}
+
+	/** Files the player has dropped onto the window. They only come in after a question. */
+	public void drop(List<Path> files) {
+		List<Path> known = files.stream().filter(Menu::isKnown).toList();
+		if (known.isEmpty()) desk.say("Drop mods, resource packs or shaders here", Desk.Tone.WARNING);
+		else show(new DropDialog(this, known));
+	}
+
+	/** Whether this could be a mod, a resource pack or a shader. */
+	public static boolean isKnown(Path file) {
+		String name = file.toString();
+		return name.endsWith(".jar") || name.endsWith(".jar" + Changes.STORED) || name.endsWith(".zip");
+	}
+
+	/** Whether letters end up in a field right now, so they are no shortcuts. */
+	public boolean isTyping() {
+		return ui.isTyping();
 	}
 
 	/**

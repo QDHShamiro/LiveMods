@@ -9,6 +9,16 @@ import net.fabricmc.loader.api.FabricLoader;
 import dev.qdhshamiro.livemods.command.LiveModsCommand;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.change.Changes;
+import dev.qdhshamiro.livemods.engine.library.Installer;
+import dev.qdhshamiro.livemods.engine.library.Library;
+import dev.qdhshamiro.livemods.engine.menu.Desk;
+import dev.qdhshamiro.livemods.engine.menu.Menu;
+import dev.qdhshamiro.livemods.engine.profile.Profiles;
+import dev.qdhshamiro.livemods.engine.settings.Settings;
+import dev.qdhshamiro.livemods.engine.source.Downloads;
+import dev.qdhshamiro.livemods.menu.Entrances;
+import dev.qdhshamiro.livemods.menu.GameBridge;
+import dev.qdhshamiro.livemods.menu.ServerWatch;
 import dev.qdhshamiro.livemods.part.ChunkPart;
 import dev.qdhshamiro.livemods.part.CommandPart;
 import dev.qdhshamiro.livemods.part.KeyPart;
@@ -19,27 +29,57 @@ import dev.qdhshamiro.livemods.part.ResourcePart;
 import dev.qdhshamiro.livemods.part.SessionPart;
 import dev.qdhshamiro.livemods.restart.FirstTick;
 
+/** Puts everything together. All of it belongs to the main thread of the game, unless it says something else. */
 public final class LiveMods implements ClientModInitializer {
 	private static Settings settings;
+	private static Library library;
 	private static Changes changes;
+	private static Installer installer;
+	private static Desk desk;
+	private static Menu menu;
 
 	public static Settings settings() {
 		return settings;
 	}
 
-	/** What the player changed. Belongs to the main thread of the game. */
+	public static Library library() {
+		return library;
+	}
+
+	/** What the player changed. */
 	public static Changes changes() {
 		return changes;
 	}
 
+	public static Installer installer() {
+		return installer;
+	}
+
+	/** What is behind the menu, also while it is closed. */
+	public static Desk desk() {
+		return desk;
+	}
+
+	public static Menu menu() {
+		return menu;
+	}
+
 	@Override
 	public void onInitializeClient() {
+		GameBridge game = new GameBridge();
 		settings = new Settings(FabricLoader.getInstance().getConfigDir());
-		changes = new Changes(FabricLoader.getInstance().getGameDir());
+		library = new Library(game.folder());
+		changes = new Changes(game.folder());
+		installer = new Installer(game.folder(), game.version(), library, changes, new Downloads()::get, game.background(), game.main(), settings::boost);
+		desk = new Desk(game, settings, library, changes, installer, new Profiles(game.folder()));
+		menu = new Menu(desk);
 		// the session comes late, a mod that joins again wants its keys, packets and commands back
 		List.of(new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new ChunkPart(), new MissedStart(), new SessionPart(), new MissedWorld())
 				.forEach(SwitchBoard::add);
 		LiveModsCommand.register();
+		Entrances.register();
+		ServerWatch.register();
 		ClientTickEvents.END_CLIENT_TICK.register(new FirstTick());
+		ClientTickEvents.END_CLIENT_TICK.register(client -> desk.tick());
 	}
 }

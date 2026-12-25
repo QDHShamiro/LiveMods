@@ -17,6 +17,10 @@ public final class ModA {
 		return to.apply(thing);
 	}
 
+	public static Runnable worker(Supplier<?> work) {
+		return () -> work.get();
+	}
+
 	public static <T> T call(Supplier<T> work) {
 		return work.get();
 	}

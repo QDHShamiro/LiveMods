@@ -31,6 +31,7 @@ import dev.qdhshamiro.livemods.engine.library.Library;
 import dev.qdhshamiro.livemods.engine.library.Library.Item;
 import dev.qdhshamiro.livemods.engine.library.Library.Place;
 import dev.qdhshamiro.livemods.engine.menu.Game.Pack;
+import dev.qdhshamiro.livemods.engine.owner.OwnThreads;
 import dev.qdhshamiro.livemods.engine.profile.Profiles;
 import dev.qdhshamiro.livemods.engine.profile.Profiles.Profile;
 import dev.qdhshamiro.livemods.engine.settings.Settings;
@@ -63,8 +64,11 @@ public final class Desk {
 		}
 	}
 
-	/** @param open how many of its changes to the game have no switch */
-	record Mod(Item item, State state, boolean on, int open, Release update) {
+	/**
+	 * @param open    how many of its changes to the game have no switch
+	 * @param threads that go on although it is off
+	 */
+	record Mod(Item item, State state, boolean on, int open, List<String> threads, Release update) {
 		String name() {
 			return item.about().name();
 		}
@@ -78,6 +82,10 @@ public final class Desk {
 
 	/** @param action null if there is nothing to click */
 	record Toast(String text, Tone tone, long until, String action, Runnable run) {
+	}
+
+	/** @param threads null if nobody looked */
+	private record Scan(List<Item> items, Map<String, List<String>> threads) {
 	}
 
 	interface Work<T> {
@@ -100,6 +108,9 @@ public final class Desk {
 	private final Set<String> installed = new HashSet<>();
 	private final Set<String> busy = new HashSet<>();
 	private final Set<Path> seen = new HashSet<>();
+	private Map<String, List<String>> threads = Map.of();
+	private Map<String, List<String>> before = Map.of();
+	private int looks = 2;
 	private final List<Toast> toasts = new ArrayList<>();
 	private boolean open;
 	private boolean started;
@@ -166,14 +177,25 @@ public final class Desk {
 
 	private void scan() {
 		scanning = true;
-		ask(library::scan, found -> {
-			items = found;
+		boolean all = open || looks > 0;
+		if (all) looks--;
+		List<String> off = Gates.off();
+		ask(() -> new Scan(library.scan(), all ? OwnThreads.of(off) : null), found -> {
+			items = found.items();
+			if (found.threads() != null) compare(found.threads());
 			refresh();
 			if (installer.step().isEmpty()) greet();
 		}, problem -> say(problem, Tone.BAD)).whenComplete((done, problem) -> {
 			scanning = false;
 			nextScan = System.nanoTime() + (open ? 2 : 5) * SECOND;
 		});
+	}
+
+	/** Most threads end soon after their mod went off, so only those that are there twice count. */
+	private void compare(Map<String, List<String>> found) {
+		threads = found.entrySet().stream().filter(mod -> before.containsKey(mod.getKey())).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+		before = found;
+		threads.keySet().forEach(id -> keep(() -> changes.keepOut(id)));
 	}
 
 	/** Tells about jars somebody has put into the folder. */
@@ -234,17 +256,23 @@ public final class Desk {
 		if (item.place() != Place.LOADED) {
 			State state = item.problem() != null ? State.BROKEN : leaves ? State.REMOVED : item.place() == Place.STORED ? State.STORED
 					: changes.isExpected(item.jar()) ? State.LATER : State.NEW;
-			return new Mod(item, state, state == State.LATER, 0, null);
+			return new Mod(item, state, state == State.LATER, 0, List.of(), null);
 		}
 		int open = HookRegistry.open(id).size();
 		boolean on = Gates.isOn(id);
+		List<String> running = on ? List.of() : threads.getOrDefault(id, List.of());
 		State state;
 		if (changes.isUpdating(id)) state = State.UPDATING;
 		else if (leaves) state = State.REMOVED;
 		else if (!SwitchBoard.hasSwitch(id)) state = State.ALWAYS;
 		else if (on) state = open == 0 ? State.LIVE : State.RESTART;
-		else state = open == 0 ? State.OFF : State.PARTLY;
-		return new Mod(item, state, on, open, state == State.UPDATING ? null : updates.get(id));
+		else state = open == 0 && running.isEmpty() ? State.OFF : State.PARTLY;
+		return new Mod(item, state, on, open, running, state == State.UPDATING ? null : updates.get(id));
+	}
+
+	/** The menu is a part of the frame, and in the middle of one a mod may have started something that only it can end. */
+	private void next(Runnable change) {
+		game.main().execute(change);
 	}
 
 	/** On goes off, off goes on, and what does not run yet joins. */
@@ -254,11 +282,11 @@ public final class Desk {
 			case STORED -> bring(mod.item().jar().toString(), installer.wake(mod.item().jar()));
 			case LATER -> remove(mod);
 			case REMOVED, BROKEN, ALWAYS -> { }
-			default -> changes.turn(mod.item().id(), !mod.on()).ifPresent(outcome -> {
+			default -> next(() -> changes.turn(mod.item().id(), !mod.on()).ifPresent(outcome -> {
 				done(outcome);
 				if (!mod.on() || mod.open() == 0) return;
 				say(mod.name() + " is off. Parts of it stay until a restart.", Tone.WARNING, "Restart now", game::restart);
-			});
+			}));
 		}
 	}
 
@@ -274,10 +302,10 @@ public final class Desk {
 	}
 
 	void remove(Mod mod) {
-		changes.remove(mod.item().id(), mod.item().jar()).ifPresent(outcome -> {
+		next(() -> changes.remove(mod.item().id(), mod.item().jar()).ifPresent(outcome -> {
 			done(outcome);
 			say(mod.name() + " is removed", Tone.PLAIN, "Undo", this::undo);
-		});
+		}));
 	}
 
 	void update(Mod mod) {
@@ -292,8 +320,8 @@ public final class Desk {
 		mods.stream().filter(mod -> mod.update() != null && !isBusy(mod.item().id())).forEach(this::update);
 	}
 
-	/** Mods, resource packs and shaders from the disk, for example dropped onto the window. */
-	public void drop(List<Path> files) {
+	/** Mods, resource packs and shaders from the disk. */
+	void drop(List<Path> files) {
 		for (Path file : files) {
 			String name = file.getFileName().toString();
 			if (name.endsWith(".jar") || name.endsWith(".jar" + Changes.STORED)) bring(file.toString(), installer.copy(file));
@@ -386,7 +414,7 @@ public final class Desk {
 	}
 
 	void turn(Pack pack, boolean on) {
-		game.turn(pack, on);
+		next(() -> game.turn(pack, on));
 	}
 
 	/** What {@link #undo()} takes back, in a few words. Empty if there is nothing. */
@@ -403,12 +431,12 @@ public final class Desk {
 
 	void undo() {
 		String last = last();
-		changes.undo().ifPresent(outcome -> {
+		next(() -> changes.undo().ifPresent(outcome -> {
 			done(outcome);
 			nextScan = System.nanoTime();
 			if (outcome.missing().isEmpty()) say("Taken back: " + last, Tone.PLAIN);
 			else say("Taken back after a restart: " + last, Tone.WARNING, "Restart now", game::restart);
-		});
+		}));
 	}
 
 	/** Whether something is only finished after a restart. */
@@ -417,6 +445,7 @@ public final class Desk {
 	}
 
 	private void done(Outcome outcome) {
+		looks = 2;
 		refresh();
 		Change change = outcome.change();
 		if (change.kind() == Change.Kind.ON || change.kind() == Change.Kind.OFF || change.kind() == Change.Kind.REMOVE) {
@@ -424,6 +453,11 @@ public final class Desk {
 			tell("Also off: ", change.mod(), change.off());
 		}
 		if (!outcome.problems().isEmpty()) say("Not everything worked: " + outcome.problems().get(0), Tone.BAD);
+	}
+
+	/** A message that also shows without the menu. */
+	public void tell(String text) {
+		game.tell(text);
 	}
 
 	private void tell(String what, String mod, List<String> moved) {
@@ -470,8 +504,10 @@ public final class Desk {
 	}
 
 	void apply(Profile profile) {
-		int count = change(profile);
-		say(count == 0 ? profile.name() + " is on already" : profile.name() + " is on, " + count + (count == 1 ? " mod" : " mods") + " changed", Tone.GOOD, count == 0 ? null : "Undo", this::undo);
+		next(() -> {
+			int count = change(profile);
+			say(count == 0 ? profile.name() + " is on already" : profile.name() + " is on, " + count + (count == 1 ? " mod" : " mods") + " changed", Tone.GOOD, count == 0 ? null : "Undo", this::undo);
+		});
 	}
 
 	private int change(Profile profile) {

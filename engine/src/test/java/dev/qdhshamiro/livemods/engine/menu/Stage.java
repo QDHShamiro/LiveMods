@@ -37,6 +37,9 @@ final class Stage implements Game, Source {
 	String clipboard = "";
 	String server;
 	boolean shaders;
+	/** Whether the game does things only after the frame, like the real one. */
+	boolean waits;
+	final List<Runnable> waiting = new ArrayList<>();
 	int width = 1920;
 	int height = 1080;
 	int scale = 2;
@@ -115,7 +118,10 @@ final class Stage implements Game, Source {
 
 	@Override
 	public Executor main() {
-		return Runnable::run;
+		return task -> {
+			if (waits) waiting.add(task);
+			else task.run();
+		};
 	}
 
 	@Override

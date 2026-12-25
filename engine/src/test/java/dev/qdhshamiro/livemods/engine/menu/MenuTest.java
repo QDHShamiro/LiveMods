@@ -6,9 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +27,7 @@ import dev.qdhshamiro.livemods.engine.menu.Game.Pack;
 import dev.qdhshamiro.livemods.engine.menu.Input.Key;
 import dev.qdhshamiro.livemods.engine.source.Kind;
 import dev.qdhshamiro.livemods.engine.source.Project;
+import mod.a.ModA;
 
 /** Clicks through the menu like a player, with the small mods of the other tests. */
 class MenuTest {
@@ -93,6 +99,92 @@ class MenuTest {
 		assertTrue(stage.shows(A + " off"), "what can be taken back");
 		stage.click(A);
 		assertTrue(Gates.isOn(A));
+	}
+
+	/** Threads that end a moment later are nothing to tell. */
+	@Test
+	void whatGoesOnIsShown() throws InterruptedException {
+		CountDownLatch end = new CountDownLatch(1);
+		CountDownLatch there = new CountDownLatch(1);
+		Thread thread = new Thread(ModA.worker(() -> {
+			there.countDown();
+			try {
+				return end.await(1, TimeUnit.MINUTES);
+			} catch (InterruptedException e) {
+				return false;
+			}
+		}), "counts sheep");
+		thread.start();
+		there.await();
+		try {
+			stage.click(A);
+			look();
+			assertEquals(Desk.State.OFF, mod(A).state());
+			look();
+			assertEquals(Desk.State.PARTLY, mod(A).state());
+			stage.menu.show(new ModDetails(stage.menu, mod(A)));
+			assertTrue(stage.shows("A thread of it goes on: counts sheep."));
+			stage.menu.close();
+			stage.click(A);
+			assertEquals(Desk.State.LIVE, mod(A).state());
+			stage.click(A);
+		} finally {
+			end.countDown();
+			thread.join();
+		}
+		look();
+		assertEquals(Desk.State.OFF, mod(A).state());
+	}
+
+	/** Opening the menu always looks again. */
+	private void look() {
+		stage.menu.closed();
+		stage.menu.opened();
+		stage.desk.tick();
+	}
+
+	@Test
+	void nothingChangesInTheMiddleOfAFrame() {
+		stage.waits = true;
+		stage.click(A);
+		assertTrue(Gates.isOn(A));
+		stage.waits = false;
+		stage.waiting.forEach(Runnable::run);
+		assertFalse(Gates.isOn(A));
+	}
+
+	@Test
+	void droppedFilesOnlyComeInAfterAQuestion() throws IOException {
+		Path pack = temp.resolve("from-somewhere.zip");
+		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(pack))) {
+			zip.putNextEntry(new ZipEntry("shaders/final.fsh"));
+		}
+		Path copy = temp.resolve("shaderpacks/from-somewhere.zip");
+		stage.menu.drop(List.of(temp.resolve("holiday.png")));
+		assertFalse(stage.shows("Add this file?"));
+		stage.menu.drop(List.of(pack, temp.resolve("holiday.png")));
+		assertTrue(stage.shows("Add this file?"));
+		assertTrue(stage.shows("from-somewhere.zip"));
+		stage.click("Cancel");
+		assertFalse(Files.exists(copy));
+		stage.menu.drop(List.of(pack));
+		stage.click("Add");
+		assertTrue(Files.exists(copy));
+		assertFalse(stage.shows("Add this file?"));
+	}
+
+	@Test
+	void theGameHelpsWithLettersTheMenuDoesNotHave() {
+		assertEquals(List.of(new Font.Run("Größe – Привет", true)), Font.BODY.runs("Größe – Привет"));
+		assertEquals(List.of(new Font.Run("Mod ", true), new Font.Run("日本", false), new Font.Run(" x", true), new Font.Run("😀", false)), Font.TITLE.runs("Mod 日本 x😀"));
+		assertEquals(List.of(), Font.BODY.runs(""));
+		for (Font font : Font.values()) {
+			for (int letter = 0x20; letter < 0xFFFF; letter++) {
+				if (Character.isSurrogate((char) letter) || !font.runs(Character.toString(letter)).get(0).ours()) continue;
+				if (font != Font.ICON && font != Font.BIG_ICON) assertTrue(ImageCanvas.has(font, letter), font + " has no " + Integer.toHexString(letter));
+			}
+		}
+		for (Icon icon : Icon.values()) assertTrue(ImageCanvas.has(Font.ICON, icon.text.charAt(0)), icon + " is missing");
 	}
 
 	@Test

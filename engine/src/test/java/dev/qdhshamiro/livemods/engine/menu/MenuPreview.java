@@ -56,7 +56,7 @@ class MenuPreview {
 			State state = about.id().contains("fabric") ? State.ALWAYS : i % 11 == 3 ? State.OFF : i % 13 == 5 ? State.RESTART : i % 29 == 7 ? State.PARTLY : i == 2 ? State.NEW : i % 31 == 9 ? State.LATER : State.LIVE;
 			Release update = i % 9 != 4 ? null : new Release("Modrinth", "x", Kind.MOD, "9.4.1", Release.Channel.RELEASE, java.time.Instant.EPOCH, "x.jar", null, null, 0, java.util.Map.of(), List.of());
 			boolean on = state != State.OFF && state != State.PARTLY && state != State.NEW;
-			mods.add(new Mod(new Item(about, Place.WAITING, jar, i % 5 == 0 ? List.of("Cloth Config", "Some Library") : List.of(), null), state, on, state == State.RESTART || state == State.PARTLY ? 3 : 0, update));
+			mods.add(new Mod(new Item(about, Place.WAITING, jar, i % 5 == 0 ? List.of("Cloth Config", "Some Library") : List.of(), null), state, on, state == State.RESTART || state == State.PARTLY ? 3 : 0, List.of(), update));
 		}
 		return mods;
 	}

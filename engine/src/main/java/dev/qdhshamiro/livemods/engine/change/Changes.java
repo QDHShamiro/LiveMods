@@ -85,6 +85,13 @@ public final class Changes {
 		return storing(gone);
 	}
 
+	/** This mod is off, but it goes on in threads of its own. The next start does not load it, it would start them again. */
+	public void keepOut(String mod) throws IOException {
+		if (Gates.isOn(mod) || jarOf(mod).isEmpty()) return;
+		List<Move> moves = storing(SwitchBoard.goneWith(mod));
+		if (!moves.isEmpty()) journal.extend(mod, moves);
+	}
+
 	private List<Move> storing(Set<String> mods) {
 		Map<Path, Path> leaving = journal.pending();
 		return mods.stream().map(this::jarOf).flatMap(Optional::stream).filter(jar -> !leaving.containsKey(jar))

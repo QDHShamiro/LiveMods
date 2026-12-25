@@ -68,7 +68,7 @@ final class ModDetails implements Dialog {
 		return switch (mod.state()) {
 			case LIVE -> "Turns off and on right away.";
 			case RESTART -> parts + " no switch. Turned off, the rest stops right away and these stop after a restart.";
-			case PARTLY -> parts + " no switch and still runs. A restart finishes it.".replace("runs", mod.open() == 1 ? "runs" : "run");
+			case PARTLY -> (mod.open() == 0 ? "" : parts + " no switch and still " + (mod.open() == 1 ? "runs. " : "run. ")) + threads() + "A restart finishes it.";
 			case OFF -> "Off. Turns on right away.";
 			case ALWAYS -> "Always on, the game does not work without it.";
 			case UPDATING -> "The new version starts with the next restart.";
@@ -78,6 +78,12 @@ final class ModDetails implements Dialog {
 			case STORED -> "Its file is turned off. Turn it on to add it now.";
 			case BROKEN -> mod.item().problem() + ".";
 		};
+	}
+
+	private String threads() {
+		List<String> names = mod.threads();
+		if (names.isEmpty()) return "";
+		return (names.size() == 1 ? "A thread of it goes on: " : names.size() + " of its threads go on: ") + String.join(", ", names) + ". ";
 	}
 
 	@Override

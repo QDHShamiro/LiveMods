@@ -10,8 +10,6 @@ import com.mojang.logging.LogUtils;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.toasts.SystemToast;
-import net.minecraft.network.chat.Component;
 
 import org.slf4j.Logger;
 
@@ -40,13 +38,11 @@ public final class FirstTick implements ClientTickEvents.EndTick {
 		problems.addAll(LiveMods.changes().started(rescued));
 		problems.forEach(problem -> LOG.warn("After the start: {}", problem));
 		if (rescued) {
-			say(client, "The game crashed with your last change, so it was taken back.");
+			LiveMods.desk().tell("The game crashed with your last change, so it was taken back.");
 		} else if (!problems.isEmpty()) {
-			say(client, "Not everything worked, see the log: " + problems.get(0));
+			LiveMods.desk().tell("Not everything worked, see the log: " + problems.get(0));
 		}
-	}
-
-	private static void say(Minecraft client, String text) {
-		SystemToast.add(client.getToastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION, Component.literal("LiveMods"), Component.literal(text));
+		LiveMods.installer().clean();
+		LiveMods.desk().started();
 	}
 }

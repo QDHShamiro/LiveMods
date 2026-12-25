@@ -48,6 +48,10 @@ final class ImageCanvas implements Canvas {
 		}
 	}
 
+	static boolean has(Font font, int letter) {
+		return FONTS.get(font).canDisplay(letter);
+	}
+
 	ImageCanvas(int width, int height, int scale) {
 		this.scale = scale;
 		image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);

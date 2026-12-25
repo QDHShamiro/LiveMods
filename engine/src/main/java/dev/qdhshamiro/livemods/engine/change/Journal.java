@@ -99,6 +99,20 @@ final class Journal {
 		save();
 	}
 
+	/** More files that have to move because this mod is off. */
+	synchronized void extend(String mod, List<Move> moves) throws IOException {
+		for (int i = state.history.size() - 1; i >= 0; i--) {
+			Change change = state.history.get(i);
+			if (!change.off().contains(mod)) continue;
+			List<Move> all = new ArrayList<>(change.moves());
+			all.addAll(moves);
+			state.history.set(i, new Change(change.kind(), change.mod(), change.on(), change.off(), all));
+			break;
+		}
+		moves.forEach(this::queue);
+		save();
+	}
+
 	/** Forgets the last change, after its mods are back where they were. */
 	synchronized void undone() throws IOException {
 		Change back = state.history.remove(state.history.size() - 1).back();

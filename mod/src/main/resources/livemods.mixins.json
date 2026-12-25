@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "AbstractNetworkAddonMixin",
+    "ConnectScreenMixin",
     "GlobalReceiverRegistryMixin",
     "HudElementRegistryMixin",
     "HudRootLayerMixin",
@@ -12,7 +13,8 @@
     "MinecraftMixin",
     "OptionsAccess",
     "ResourceLoaderMixin",
-    "ResourceManagerAccess"
+    "ResourceManagerAccess",
+    "ScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1
