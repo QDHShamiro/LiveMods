@@ -31,7 +31,7 @@ import dev.qdhshamiro.livemods.engine.owner.ModOwners;
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury");
+	private static final List<String> FILES = List.of("malilib", "architectury", "puzzleslib");
 
 	/**
 	 * Everything is written as {@code class#field.field.method}. What a version of the library does not have is left out.

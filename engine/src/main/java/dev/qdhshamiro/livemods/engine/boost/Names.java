@@ -25,6 +25,7 @@ final class Names {
 	private static final Pattern MIDDLE = Pattern.compile("^(?:md|fd)[0-9a-f]{6}\\$(.+)\\$[0-9a-f]+$|^(.+)_\\$md\\$[0-9a-f]{6}\\$[0-9a-f]+$");
 	private static final Pattern EXTRAS = Pattern.compile("(\\$mixinextras\\$(?:wrapped|bridge))\\$\\d+");
 	private static final String BRIDGE = "mixinextras$bridge$";
+	private static final Pattern HANDLER = Pattern.compile("^[a-zA-Z]+\\$[0-9a-z]+\\$(.+)$");
 	private static final Pattern NUMBER = Pattern.compile("\\$\\d+$");
 
 	private Names() {
@@ -59,8 +60,22 @@ final class Names {
 		String front = parts.group(1);
 		String back = parts.group(2);
 		return names.stream()
-				.filter(each -> front != null ? ('$' + front).endsWith('$' + each) || same(front, each) : (back + '$').startsWith(each + '$'))
+				.filter(each -> front != null ? endsWith(front, each) : (back + '$').startsWith(each + '$'))
 				.max(Comparator.comparingInt(String::length)).orElse(plain(name));
+	}
+
+	/**
+	 * @param name  of a method that Mixin calls for an injector. It has the kind of injector and the id of the mod in front
+	 * @param names what the mixin calls its methods
+	 * @return which of them it was, null if none
+	 */
+	static String hook(String name, List<String> names) {
+		Matcher parts = HANDLER.matcher(name);
+		return parts.matches() ? names.stream().filter(each -> endsWith(parts.group(1), each)).max(Comparator.comparingInt(String::length)).orElse(null) : null;
+	}
+
+	private static boolean endsWith(String name, String old) {
+		return ('$' + name).endsWith('$' + old) || same(name, old);
 	}
 
 	/** If the old name started with the id of the mod, it is not there twice. */

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -31,9 +32,11 @@ import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import mini.game.Body;
 import mini.game.Cellar;
+import mini.game.Desk;
 import mini.game.Game;
 import mini.game.Hut;
 import mini.game.Item;
+import mini.game.Lobby;
 import mini.game.Menu;
 import mini.game.Named;
 import mini.game.Porch;
@@ -55,6 +58,7 @@ class LateModsTest {
 	private static Cellar oldCellar;
 	private static Game oldGame;
 	private static Porch oldPorch;
+	private static Lobby oldLobby;
 
 	private static List<Path> paths(String property) {
 		return Stream.of(System.getProperty(property).split(File.pathSeparator)).map(Path::of).toList();
@@ -87,7 +91,11 @@ class LateModsTest {
 		assertThrows(NotLiveException.class, () -> join("mod-c.mixins.json", "mod-c", C), "without Boost");
 		untouched(old);
 		Boost.start(folder);
-		LateMods.thereForGood(Game.class);
+		oldLobby = new Lobby(" main ", new Desk("oak"), 3);
+		LateObjects.know(() -> Stream.of(oldLobby, null), Desk.class, Lobby.class);
+		LateObjects.value(String.class, () -> "later");
+		LateObjects.ALSO_LATER.add("mod.c.mixin.once.LobbyMixin.named");
+		LateObjects.OVER.add("mod.c.mixin.once.LobbyMixin.over");
 		assertTrue(Boost.isOn());
 	}
 
@@ -102,7 +110,7 @@ class LateModsTest {
 
 	@Order(1)
 	@ParameterizedTest
-	@ValueSource(strings = {"Start", "StartFirst", "StartFinal", "Once", "Inherited", "Between", "KnownInterface", "JavaInterface", "Missing", "Inner"})
+	@ValueSource(strings = {"Start", "StartFirst", "StartFinal", "Once", "OnceValue", "OnceReplace", "Inherited", "Between", "KnownInterface", "JavaInterface", "Missing", "Inner"})
 	void saysNoAndChangesNothing(String name) {
 		Map<String, List<Hook>> hooks = HookRegistry.all();
 		NotLiveException problem = assertThrows(NotLiveException.class, () -> join("no-" + name + ".mixins.json", "mod-c", C));
@@ -403,5 +411,29 @@ class LateModsTest {
 		assertEquals(List.of("soup", "cake", "tea"), Menu.dishes());
 		assertEquals(1100, Menu.limit());
 		assertEquals("soup", Menu.first());
+	}
+
+	/** The game creates some objects only once, so what a mod does then has to happen to those that are there. */
+	@Order(10)
+	@Test
+	void finishesObjectsThatAreThereAlready() throws Exception {
+		Gates.set("once-c", false);
+		join("once-c.mixins.json", "once-c", C);
+		BitSet gates = new BitSet();
+		gates.set(Gates.gateOf("once-c"));
+		assertTrue(LateObjects.isWaiting(Desk.class, gates));
+		assertEquals(List.of("main3"), oldLobby.log);
+		Gates.set("once-c", true);
+		LateObjects.run(new BitSet());
+		assertEquals(List.of("main3"), oldLobby.log, "that was another mod");
+
+		IllegalStateException problem = assertThrows(IllegalStateException.class, () -> LateObjects.run(gates));
+		assertTrue(problem.getMessage().contains("broken <init>"), problem.getMessage());
+		assertEquals(List.of("oak", "desk"), oldLobby.desk.log);
+		assertEquals(List.of("main3", "named later", "ready 8 [oak, desk]"), oldLobby.log);
+		assertFalse(LateObjects.isWaiting(Desk.class, gates));
+		LateObjects.run(gates);
+		assertEquals(3, oldLobby.log.size(), "only once");
+		assertEquals(List.of("elm", "desk"), new Desk("elm").log);
 	}
 }

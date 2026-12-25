@@ -24,7 +24,6 @@ import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 public final class LateMods {
 	/** Classes that were loaded while a mod tried to join and could not. Its mixins are still in there, switched off. */
 	private static final Set<String> LEFT_OVER = new HashSet<>();
-	private static final Set<Class<?>> THERE_FOR_GOOD = new HashSet<>();
 	private static final int TRIES = 10;
 
 	private final LateMixins mixins = LateMixins.get();
@@ -45,15 +44,6 @@ public final class LateMods {
 		this.files = files;
 		this.tweaks = tweaks;
 		targets = files.targets(mixinFiles);
-	}
-
-	/** Tells which classes the game creates only once, at the start. A mod that wants to be there for that comes too late. */
-	public static void thereForGood(Class<?>... types) {
-		THERE_FOR_GOOD.addAll(List.of(types));
-	}
-
-	static boolean isThereForGood(Class<?> type) {
-		return THERE_FOR_GOOD.contains(type);
 	}
 
 	/**
@@ -208,6 +198,9 @@ public final class LateMods {
 		for (Reshaper each : all) each.define();
 		world.use();
 		for (Reshaper each : all) each.start();
+		List<LateObjects.Missed> missed = new ArrayList<>();
+		for (Reshaper each : all) missed.addAll(each.missed());
 		if (!all.isEmpty()) Boost.replace(Reshaper.results(all));
+		LateObjects.add(missed);
 	}
 }

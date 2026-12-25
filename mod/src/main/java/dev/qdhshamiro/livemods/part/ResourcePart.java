@@ -23,6 +23,7 @@ import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.ReloadableResourceManager;
@@ -33,6 +34,7 @@ import net.minecraft.util.Util;
 import org.slf4j.Logger;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
+import dev.qdhshamiro.livemods.engine.boost.LateObjects;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
@@ -71,7 +73,7 @@ public final class ResourcePart implements SwitchBoard.Part {
 		ADDED.clear();
 		List<String> files = mods.stream().flatMap(mod -> FabricLoader.getInstance().getModContainer(mod).stream()).flatMap(mod -> assets(mod).stream()).toList();
 		Minecraft client = Minecraft.getInstance();
-		if (files.stream().anyMatch(file -> needsLoading(file, mods))) {
+		if (LateObjects.isWaiting(PackRepository.class, gates) || files.stream().anyMatch(file -> needsLoading(file, mods))) {
 			client.schedule(client::reloadResourcePacks); // the new mods are on by then and can take part
 			return;
 		}

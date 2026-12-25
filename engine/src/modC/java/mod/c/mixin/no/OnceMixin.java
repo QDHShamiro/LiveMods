@@ -1,15 +1,17 @@
 package mod.c.mixin.no;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import mini.game.Game;
+import mini.game.Lobby;
 
-@Mixin(Game.class)
+/** Too late for a value that the game needs only once. */
+@Mixin(Lobby.class)
 abstract class OnceMixin {
-	@Inject(method = "<init>", at = @At("RETURN"))
-	private void created(CallbackInfo info) {
+	@ModifyExpressionValue(method = "<init>", at = @At(value = "INVOKE", target = "Ljava/lang/String;trim()Ljava/lang/String;"))
+	private String named(String name) {
+		return name + "!";
 	}
 }
