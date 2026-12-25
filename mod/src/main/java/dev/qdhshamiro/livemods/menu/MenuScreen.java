@@ -86,7 +86,7 @@ public final class MenuScreen extends Screen {
 		});
 	}
 
-	//? if >=1.20.2 {
+	//? if >=1.20.5 {
 	@Override
 	//? if <26.4 {
 	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partial) {

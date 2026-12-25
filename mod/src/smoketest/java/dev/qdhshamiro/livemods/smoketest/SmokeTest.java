@@ -162,7 +162,7 @@ public final class SmokeTest implements ClientModInitializer {
 		*///?}
 		LevelSettings settings = new LevelSettings("smoke", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
 		String folder = "smoke-" + System.currentTimeMillis();
-		//? if >=1.20.5
+		//? if >=1.20.3
 		client.createWorldOpenFlows().createFreshLevel(folder, settings, options, WorldPresets::createNormalWorldDimensions, client.screen);
 		//? else
 		//client.createWorldOpenFlows().createFreshLevel(folder, settings, options, WorldPresets::createNormalWorldDimensions);
