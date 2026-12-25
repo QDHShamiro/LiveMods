@@ -1,5 +1,7 @@
 package mod.a.mixin;
 
+import java.util.List;
+
 import com.llamalad7.mixinextras.sugar.Local;
 
 import org.objectweb.asm.Opcodes;
@@ -80,6 +82,27 @@ abstract class RedirectMixin extends Body {
 	@Redirect(method = "redirectedTwice", at = @At(value = "INVOKE", target = "Lmini/game/Game;()I"))
 	private int both(Game game) {
 		return 9;
+	}
+
+	@Redirect(method = "measure", at = @At(value = "INVOKE", target = "Ljava/lang/String;length()I"))
+	private int sameName(String text) {
+		return 100;
+	}
+
+	@Redirect(method = "measure", at = @At(value = "INVOKE", target = "Ljava/util/List;size()I"))
+	private int sameName(List<String> texts) {
+		return 200;
+	}
+
+	/** Meant for another version of the game, mods do that. */
+	@Redirect(method = "measure", at = @At(value = "INVOKE", target = "Ljava/lang/String;isBlank()Z"), require = 0)
+	private boolean neverUsed(String text) {
+		return true;
+	}
+
+	@Redirect(method = "notInThisVersion", at = @At(value = "INVOKE", target = "Ljava/lang/String;isBlank()Z"), require = 0)
+	private boolean neverApplied(String text) {
+		return true;
 	}
 
 	@Redirect(method = "sharedCall", at = @At(value = "INVOKE", target = MIX))

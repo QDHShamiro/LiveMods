@@ -1,0 +1,105 @@
+package dev.qdhshamiro.livemods.gametest;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import com.google.gson.GsonBuilder;
+
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+
+import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
+import dev.qdhshamiro.livemods.engine.board.SwitchResult;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import dev.qdhshamiro.livemods.probe.Probe;
+
+/** Turns real mods off and on in a real world, again and again. Which ones is said by {@code -Dlivemods.test.mods=a,b}. */
+public final class ToggleTest implements FabricClientGameTest {
+	private static final int TIMES = Integer.getInteger("livemods.test.times", 20);
+	private static final double LIMIT_MS = 100;
+	private static final Path REPORT = Path.of(System.getProperty("livemods.test.report", "livemods-report.json"));
+
+	/**
+	 * @param runsOn  calls into the mod while it was on, 0 means the test saw nothing of it
+	 * @param runsOff calls into the mod while it was off, has to be 0
+	 * @param open    hooks without a switch
+	 */
+	private record Result(String mod, Set<String> moved, int hooks, List<String> open, long runsOn, long runsOff,
+			double firstMs, double maxMs, List<String> problems) {
+	}
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		List<Result> results = new ArrayList<>();
+		try (LogWatch log = new LogWatch(); TestSingleplayerContext world = context.worldBuilder().create()) {
+			world.getClientWorld().waitForChunksRender();
+			ProbeChecks.run(context, world);
+			log.take();
+			mods().forEach(mod -> {
+				results.add(toggle(context, log, mod));
+				write(results);
+			});
+		}
+		List<String> failed = results.stream().filter(result -> !result.problems().isEmpty()).map(Result::mod).toList();
+		if (!failed.isEmpty()) throw new AssertionError("Failed: " + failed + ", see " + REPORT.toAbsolutePath());
+	}
+
+	private static Stream<String> mods() {
+		return Stream.concat(Stream.of(Probe.ID), Stream.of(System.getProperty("livemods.test.mods", "").split(","))
+				.map(String::strip).filter(mod -> !mod.isEmpty()));
+	}
+
+	private static Result toggle(ClientGameTestContext context, LogWatch log, String mod) {
+		Set<String> moved = context.computeOnClient(client -> SwitchBoard.preview(mod, false));
+		List<String> problems = new ArrayList<>();
+		if (moved.isEmpty()) problems.add("no switch");
+		long runsOn = 0;
+		long runsOff = 0;
+		double first = 0;
+		double max = 0;
+		for (int i = 0; i < TIMES && !moved.isEmpty(); i++) {
+			long before = HookRegistry.runs(mod);
+			context.waitTicks(2);
+			runsOn += HookRegistry.runs(mod) - before;
+
+			double off = change(context, mod, false, problems);
+			context.waitTick(); // calls that were already on their way
+			before = HookRegistry.runs(mod);
+			context.waitTicks(3);
+			runsOff += HookRegistry.runs(mod) - before;
+
+			double on = change(context, mod, true, problems);
+			if (i == 0) first = Math.max(off, on);
+			max = Math.max(max, Math.max(off, on));
+			for (String other : moved) if (!Gates.isOn(other)) problems.add(other + " did not come back");
+		}
+		context.waitTicks(5);
+		problems.addAll(log.take());
+		if (runsOff > 0) problems.add(runsOff + " calls while off");
+		if (max >= LIMIT_MS) problems.add("slower than " + LIMIT_MS + " ms");
+		return new Result(mod, moved, HookRegistry.of(mod).size(), HookRegistry.open(mod).stream().map(Object::toString).toList(),
+				runsOn, runsOff, first, max, problems.stream().distinct().toList());
+	}
+
+	private static double change(ClientGameTestContext context, String mod, boolean on, List<String> problems) {
+		SwitchResult result = context.computeOnClient(client -> SwitchBoard.set(mod, on));
+		problems.addAll(result.problems());
+		return result.nanos() / 1e6;
+	}
+
+	private static void write(List<Result> results) {
+		try {
+			Files.writeString(REPORT, new GsonBuilder().setPrettyPrinting().create().toJson(results));
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+}

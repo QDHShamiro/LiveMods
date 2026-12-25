@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods.engine.mixin;
 
 import java.util.BitSet;
+import java.util.function.Function;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
@@ -14,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 import dev.qdhshamiro.livemods.engine.event.EventSwitch;
 import dev.qdhshamiro.livemods.engine.event.SwitchableEvent;
+import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 
 /** The events of Fabric API. These parts are the same from Minecraft 1.20.1 to 26.4. */
 @Pseudo
@@ -24,6 +26,9 @@ abstract class ArrayBackedEventMixin implements SwitchableEvent {
 	@Shadow
 	@Final
 	private Object lock;
+	@Shadow
+	@Final
+	private Function<Object[], Object> invokerFactory;
 
 	@Shadow
 	abstract void update();
@@ -35,10 +40,20 @@ abstract class ArrayBackedEventMixin implements SwitchableEvent {
 		}
 	}
 
+	@Override
+	public boolean livemods$concerns(BitSet gates) {
+		return EventSwitch.concerns(handlers, gates);
+	}
+
+	@Override
+	public Object livemods$only(BitSet gates) {
+		return invokerFactory.apply(EventSwitch.only(handlers, gates));
+	}
+
 	@ModifyArg(method = "register*", index = 0, at = @At(value = "INVOKE", ordinal = 1,
 			target = "Ljava/util/Objects;requireNonNull(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;"))
 	private Object livemods$registering(Object listener) {
-		return EventSwitch.registering(listener);
+		return ModOwners.remember(listener);
 	}
 
 	@ModifyExpressionValue(method = "update", at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,

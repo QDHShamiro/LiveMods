@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 
 import org.objectweb.asm.Opcodes;
@@ -35,28 +36,47 @@ import org.spongepowered.asm.mixin.transformer.MixinTargetContext;
 @HandlerPrefix("redirect")
 @InjectorOrder(InjectorOrder.REDIRECT)
 public final class GatedRedirectInfo extends RedirectInjectionInfo {
-	/** @param original what the handler itself has to do when it is off, null if {@code problem} says why nobody knows */
-	record Result(RedirectTarget original, String problem) {
-	}
-
 	/** MixinExtras redirects to a bridge first when the handler has extra parameters. */
 	private static final Pattern BRIDGE = Pattern.compile("\\$mixinextras\\$bridge\\$\\d+$");
-	private static final Map<String, Result> RESULTS = new ConcurrentHashMap<>();
+	private static final Map<String, List<GatedRedirectInfo>> BY_CLASS = new ConcurrentHashMap<>();
 
 	/** Calls of the handler, grouped by what they replaced. */
 	private final Map<RedirectTarget, List<MethodInsnNode>> calls = new LinkedHashMap<>();
+	private RedirectTarget original;
 	private String problem;
 
 	public GatedRedirectInfo(MixinTargetContext mixin, MethodNode method, AnnotationNode annotation) {
 		super(mixin, method, annotation);
+		BY_CLASS.computeIfAbsent(classNode.name, key -> new CopyOnWriteArrayList<>()).add(this);
 	}
 
-	static Result take(ClassNode owner, MethodNode handler) {
-		return RESULTS.remove(key(owner, handler));
+	/** Handlers of one mixin may share a name, only their parameters differ then. */
+	static GatedRedirectInfo find(ClassNode owner, MethodNode handler) {
+		String name = withoutBridge(handler.name);
+		List<GatedRedirectInfo> sameName = BY_CLASS.getOrDefault(owner.name, List.of()).stream()
+				.filter(info -> withoutBridge(info.method.name).equals(name)).toList();
+		for (GatedRedirectInfo info : sameName) {
+			if (info.method.desc.equals(handler.desc)) return info;
+		}
+		return sameName.size() == 1 ? sameName.get(0) : null;
 	}
 
-	private static String key(ClassNode owner, MethodNode handler) {
-		return owner.name + "." + BRIDGE.matcher(handler.name).replaceFirst("");
+	static void forget(ClassNode owner) {
+		BY_CLASS.remove(owner.name);
+	}
+
+	private static String withoutBridge(String name) {
+		return BRIDGE.matcher(name).replaceFirst("");
+	}
+
+	/** What the handler has to do when it is off, null if it replaced nothing. */
+	RedirectTarget original() {
+		return original;
+	}
+
+	/** Why nobody knows what the handler replaced, otherwise null. */
+	String problem() {
+		return problem;
 	}
 
 	/** MixinExtras applies some redirects node by node without calling {@link #inject()}, so the injector is the place to look. */
@@ -65,9 +85,9 @@ public final class GatedRedirectInfo extends RedirectInjectionInfo {
 		return new RedirectInjector(this) {
 			@Override
 			protected void inject(Target target, InjectionNode node) {
-				RedirectTarget original = null;
+				RedirectTarget replaced = null;
 				try {
-					original = RedirectTarget.read(target, node, method);
+					replaced = RedirectTarget.read(target, node, method);
 				} catch (RuntimeException e) {
 					problem = e.toString();
 				}
@@ -75,10 +95,10 @@ public final class GatedRedirectInfo extends RedirectInjectionInfo {
 				super.inject(target, node);
 				List<MethodInsnNode> added = findCalls(target);
 				added.removeAll(before);
-				if (original == null) {
+				if (replaced == null) {
 					if (!added.isEmpty()) problem = "the replaced instruction could not be read";
 				} else {
-					calls.computeIfAbsent(original, key -> new ArrayList<>()).addAll(added);
+					calls.computeIfAbsent(replaced, key -> new ArrayList<>()).addAll(added);
 				}
 			}
 		};
@@ -86,26 +106,25 @@ public final class GatedRedirectInfo extends RedirectInjectionInfo {
 
 	@Override
 	public void postInject() {
-		RESULTS.put(key(classNode, method), finish());
+		finish();
 		super.postInject();
 	}
 
-	private Result finish() {
-		if (calls.isEmpty() || problem != null) {
-			return new Result(null, problem == null ? "nothing was redirected" : problem);
-		}
+	private void finish() {
+		if (calls.isEmpty() || problem != null) return;
 		List<RedirectTarget> originals = List.copyOf(calls.keySet());
 		if (originals.size() > 1) {
 			HandlerOrigin origin = HandlerOrigin.of(mixin.getMixin(), method);
-			if (origin == null || origin.sugar()) {
-				return new Result(null, "one handler with extra parameters replaces different instructions");
+			if (origin == null || origin.extras() > 0) {
+				problem = "one handler with extra parameters replaces different instructions";
+				return;
 			}
 			String modId = FabricUtil.getModId(mixin.getMixin().getConfig());
 			if (!GateExtension.isExempt(modId)) {
 				for (int i = 1; i < originals.size(); i++) addDispatcher(modId, i, originals.get(i));
 			}
 		}
-		return new Result(originals.get(0), null);
+		original = originals.get(0);
 	}
 
 	/**

@@ -51,6 +51,10 @@ public final class Gates {
 		return gate;
 	}
 
+	public static synchronized String nameOf(int gate) {
+		return NAMES.get(gate);
+	}
+
 	public static void set(String modId, boolean on) {
 		CELL.setVolatile(OFF, gateOf(modId), (byte) (on ? 0 : 1));
 	}

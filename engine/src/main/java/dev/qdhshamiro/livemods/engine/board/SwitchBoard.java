@@ -23,11 +23,11 @@ public final class SwitchBoard {
 		String name();
 
 		/** The mods are about to go off and still react, the last chance for them to clean up. */
-		default void beforeOff(Set<String> mods) {
+		default void beforeOff(BitSet gates) {
 		}
 
 		/** All switches have moved. */
-		void after(Set<String> mods, boolean on);
+		void after(BitSet gates, boolean on);
 	}
 
 	private interface Step {
@@ -53,14 +53,12 @@ public final class SwitchBoard {
 		List<String> problems = new ArrayList<>();
 		long start = System.nanoTime();
 		if (!mods.isEmpty()) {
-			if (!on) PARTS.forEach(part -> attempt(part.name(), problems, () -> part.beforeOff(mods)));
 			BitSet gates = new BitSet();
-			for (String mod : mods) {
-				gates.set(Gates.gateOf(mod));
-				Gates.set(mod, on);
-			}
+			mods.forEach(mod -> gates.set(Gates.gateOf(mod)));
+			if (!on) PARTS.forEach(part -> attempt(part.name(), problems, () -> part.beforeOff(gates)));
+			mods.forEach(mod -> Gates.set(mod, on));
 			attempt("events", problems, () -> EventSwitch.refresh(gates));
-			PARTS.forEach(part -> attempt(part.name(), problems, () -> part.after(mods, on)));
+			PARTS.forEach(part -> attempt(part.name(), problems, () -> part.after(gates, on)));
 		}
 		return new SwitchResult(mods, on, System.nanoTime() - start, List.copyOf(problems));
 	}

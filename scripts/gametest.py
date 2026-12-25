@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Runs the game test in the real Minecraft of the Modrinth App, next to the original jars of other mods.
+
+    gradlew :mod:assemble
+    python scripts/gametest.py --with freelook-1.2.8.jar --toggle freelook
+
+Nothing in the folders of the launcher is changed, the game gets a folder of its own.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+META = Path(os.environ.get("MODRINTH_META", Path(os.environ.get("APPDATA", "~")).expanduser() / "ModrinthApp" / "meta"))
+
+
+def allowed(entry):
+    """The rules Mojang puts on a library, for Windows on x64."""
+    result = "rules" not in entry
+    for rule in entry.get("rules", []):
+        system = rule.get("os", {})
+        if system.get("name", "windows") == "windows" and system.get("arch", "x86_64") == "x86_64":
+            result = rule["action"] == "allow"
+    return result
+
+
+def library(entry):
+    path = entry.get("downloads", {}).get("artifact", {}).get("path")
+    if not path:
+        group, name, version, *classifier = entry["name"].split(":")
+        path = f"{group.replace('.', '/')}/{name}/{version}/{'-'.join([name, version, *classifier])}.jar"
+    return META / "libraries" / path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--version", default="1.21.11-0.19.5", help="folder in the launcher's versions")
+    parser.add_argument("--java", type=Path, default=next(iter(sorted((META / "java_versions").glob("*/bin/java.exe"))), "java"))
+    parser.add_argument("--mods", type=Path, default=META.parent / "profiles" / "1.21.11" / "mods", help="where --with looks")
+    parser.add_argument("--with", dest="jars", nargs="*", default=[], help="jars to copy from there, * works")
+    parser.add_argument("--toggle", nargs="*", default=[], help="ids of the mods to turn off and on")
+    parser.add_argument("--times", type=int, default=20)
+    parser.add_argument("--dir", type=Path, default=ROOT / "run" / "gametest")
+    parser.add_argument("--ram", default="3g")
+    parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--audit", action="store_true", help="no window, only load all changed classes and list hooks without a switch")
+    parser.add_argument("--print", action="store_true", help="only show the command")
+    args = parser.parse_args()
+
+    own = sorted((ROOT / "mod" / "build" / "gametest").glob("*.jar"))
+    if not own:
+        sys.exit("Build first: gradlew :mod:assemble")
+    game = args.dir.resolve()
+    mods = game / "mods"
+    shutil.rmtree(mods, ignore_errors=True)
+    mods.mkdir(parents=True)
+    others = {jar for name in args.jars for jar in args.mods.glob(name) if not jar.name.startswith("fabric-api-")}
+    for jar in own + sorted(others):
+        shutil.copy2(jar, mods)
+    natives = game / "natives"
+    natives.mkdir(exist_ok=True)
+    report = game / "report.json"
+    report.unlink(missing_ok=True)
+    (game / "options.txt").write_text("onboardAccessibility:false\nskipMultiplayerWarning:true\nrenderDistance:6\nsoundCategory_master:0.0\n")
+
+    folder = META / "versions" / args.version
+    version = json.loads((folder / f"{args.version}.json").read_text(encoding="utf-8"))
+    classpath = [library(entry) for entry in version["libraries"] if entry.get("include_in_classpath", True) and allowed(entry)]
+    missing = [str(path) for path in classpath if not path.exists()]
+    if missing:
+        sys.exit("Missing in the launcher: " + ", ".join(missing))
+    classpath.append(folder / f"{args.version}.jar")
+
+    command = [
+        str(args.java), f"-Xmx{args.ram}", "-cp", os.pathsep.join(map(str, classpath)),
+        f"-Djava.library.path={natives}", f"-Djna.tmpdir={natives}",
+        f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}", f"-Dio.netty.native.workdir={natives}",
+        "-Dfabric.client.gametest=true", "-Dlivemods.trace=true",
+        f"-Dlivemods.test.mods={','.join(args.toggle)}", f"-Dlivemods.test.times={args.times}", f"-Dlivemods.test.report={report}",
+        version["mainClass"],
+        "--username", "LiveModsTest", "--uuid", "0" * 32, "--accessToken", "0", "--version", args.version,
+        "--gameDir", str(game), "--assetsDir", str(META / "assets"), "--assetIndex", version["assetIndex"]["id"],
+        "--width", "854", "--height", "480",
+    ]
+    if args.audit:
+        command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.audit={report}"]
+    if args.print:
+        print(subprocess.list2cmdline(command))
+        return
+    start = time.monotonic()
+    with (game / "output.log").open("w", encoding="utf-8") as output:
+        try:
+            code = subprocess.run(command, cwd=game, stdout=output, stderr=subprocess.STDOUT, timeout=args.timeout,
+                                  creationflags=getattr(subprocess, "IDLE_PRIORITY_CLASS", 0) if args.audit else 0).returncode
+        except subprocess.TimeoutExpired:
+            code = f"no end after {args.timeout} s"
+    print(f"exit {code} after {time.monotonic() - start:.0f} s, log in {game / 'output.log'}")
+    results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
+    if args.audit:
+        for mod, found in dict(results).items():
+            state = "FAIL" if found["broken"] else "open" if found["open"] else "ok"
+            print(f"{state:4} {mod}: {found['hooks']} hooks, {len(found['open'])} open")
+            for problem in found["broken"]:
+                print("     ", " ".join(problem.split())[:300])
+        sys.exit(0 if code == 0 and not any(found["broken"] for found in results.values()) else 1)
+    for result in results:
+        print(f"{'FAIL' if result['problems'] else 'ok':4} {result['mod']}: {result['hooks']} hooks, {len(result['open'])} open, "
+              f"calls on/off {result['runsOn']}/{result['runsOff']}, first {result['firstMs']:.1f} ms, max {result['maxMs']:.1f} ms")
+        for problem in result["problems"][:5]:
+            print("     ", problem[:300])
+    sys.exit(0 if code == 0 else 1)
+
+
+if __name__ == "__main__":
+    main()

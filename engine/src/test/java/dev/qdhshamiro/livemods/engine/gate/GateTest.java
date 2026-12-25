@@ -42,6 +42,8 @@ class GateTest {
 		return Stream.of(
 				hook("Inject, cancelled", game -> { game.tick(); return game.ticks; }, 0, 1),
 				hook("ModifyArg with index", game -> game.greet("bob"), "hi BOB2", "hi bob"),
+				hook("ModifyConstant on instanceof", game -> game.isText(1) + " " + game.isText("a"), "true true", "false true"),
+				hook("ModifyArg with extra parameter", game -> game.whisper("bob", 7), "psst bob7", "psst bob"),
 				hook("ModifyArgs", game -> game.move(1, 2), "101/102", "1/2"),
 				hook("ModifyConstant", Game::reach, 5.0, 3.0),
 				hook("ModifyVariable", game -> game.speed(5), 12, 10),
@@ -66,6 +68,7 @@ class GateTest {
 				hook("Redirect of instanceof", game -> game.redirectedInstanceof(new Item("i")), false, true),
 				hook("Redirect with extra parameter", game -> game.redirectedLocal("a", 3), "a3", "a3false"),
 				hook("Redirect of two different calls", Game::redirectedTwice, "9:9", "1:2"),
+				hook("Two redirects with the same name", game -> game.measure("abc"), 300, 4),
 				hook("Overwrite", Game::title, "overwritten", "vanilla t!"),
 				hook("Overwrite, static", game -> Game.sum(1, 2), -1, 3),
 				hook("Override of a superclass method", Game::weight, 101, 1),
@@ -144,6 +147,11 @@ class GateTest {
 		Gates.set(A, false);
 		loop.join(5000);
 		assertTrue(!loop.isAlive(), "the loop never noticed");
+	}
+
+	@Test
+	void redirectWithoutATargetIsNoHook() {
+		assertTrue(HookRegistry.of(A).stream().noneMatch(hook -> hook.method().contains("$never")));
 	}
 
 	private static Hook only(String modId, String method) {

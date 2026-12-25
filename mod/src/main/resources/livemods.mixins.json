@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "dev.qdhshamiro.livemods.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "AbstractNetworkAddonMixin",
+    "GlobalReceiverRegistryMixin",
+    "HudElementRegistryMixin",
+    "HudRootLayerMixin",
+    "KeyMappingMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

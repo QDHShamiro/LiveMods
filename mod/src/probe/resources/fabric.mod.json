@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "livemods-probe",
+  "version": "1.0.0",
+  "name": "LiveMods probe",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.qdhshamiro.livemods.probe.Probe"]
+  },
+  "depends": {
+    "fabric-api": "*"
+  }
+}

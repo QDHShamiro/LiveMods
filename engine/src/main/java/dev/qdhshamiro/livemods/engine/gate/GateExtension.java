@@ -113,6 +113,7 @@ public final class GateExtension implements IExtension {
 			ModOwners.merged(node.name.replace('/', '.'), method.name, method.desc, Gates.gateOf(modId));
 			weave(node, before, mixins, mixin, modId, method);
 		}
+		GatedRedirectInfo.forget(node);
 	}
 
 	@Override
@@ -162,14 +163,17 @@ public final class GateExtension implements IExtension {
 			}
 			case MODIFY_CONSTANT, MODIFY_VARIABLE, MODIFY_EXPRESSION_VALUE, MODIFY_RECEIVER, MODIFY_RETURN_VALUE -> {
 				if (args.length == 0) return Plan.open(kind, "takes no value");
+				boolean instanceOf = kind == Kind.MODIFY_CONSTANT && !result.equals(args[0]) && method.desc.startsWith("(Ljava/lang/Object;Ljava/lang/Class;");
+				if (instanceOf) return Plan.gated(kind, GateWriter.returnInstanceOf(method));
 				return Plan.gated(kind, GateWriter.returnArgument(method, 0));
 			}
 			case MODIFY_ARG -> {
-				int index = args.length == 1 ? 0 : origin.value("index", -1);
-				for (int i = 0; index < 0 && i < args.length; i++) {
+				int own = args.length - origin.extras();
+				int index = own == 1 ? 0 : origin.value("index", -1);
+				for (int i = 0; index < 0 && i < own; i++) {
 					if (args[i].equals(result)) index = i;
 				}
-				if (index < 0 || index >= args.length) return Plan.open(kind, "changed argument not found");
+				if (index < 0 || index >= own || !args[index].equals(result)) return Plan.open(kind, "changed argument not found");
 				return Plan.gated(kind, GateWriter.returnArgument(method, index));
 			}
 			case WRAP_WITH_CONDITION -> {
@@ -184,9 +188,10 @@ public final class GateExtension implements IExtension {
 				return Plan.open(kind, "original operation not found");
 			}
 			case REDIRECT -> {
-				GatedRedirectInfo.Result redirect = GatedRedirectInfo.take(node, method);
+				GatedRedirectInfo redirect = GatedRedirectInfo.find(node, method);
 				if (redirect == null) return Plan.open(kind, "applied by another injector");
 				if (redirect.problem() != null) return Plan.open(kind, redirect.problem());
+				if (redirect.original() == null) return null; // replaced nothing: made for another version, or another mod was first
 				return Plan.gated(kind, redirect.original().replay(method, node.name));
 			}
 			default -> {

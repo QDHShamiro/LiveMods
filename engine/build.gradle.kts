@@ -14,10 +14,10 @@ java {
 }
 
 // A tiny game and two mods, so that the tests run with the real loader and the real Mixin but without Minecraft.
-val harness: SourceSet by sourceSets.creating
-val game: SourceSet by sourceSets.creating
-val modA: SourceSet by sourceSets.creating
-val modB: SourceSet by sourceSets.creating
+val harness = sourceSets.create("harness")
+val game = sourceSets.create("game")
+val modA = sourceSets.create("modA")
+val modB = sourceSets.create("modB")
 val mods = listOf(modA, modB)
 
 val loaderVersion = property("loader_version") as String

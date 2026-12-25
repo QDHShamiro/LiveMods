@@ -5,11 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -171,27 +170,18 @@ class EventSwitchTest {
 		assertSame(before, onlyB.invoker());
 	}
 
-	/** Proxies and similar listeners have no jar. Nobody may keep them alive or call their equals. */
 	@Test
-	void forgottenListenersAreCollected() throws InterruptedException {
-		WeakIdentityMap map = new WeakIdentityMap();
-		List<Object> kept = new ArrayList<>();
-		for (int i = 0; i < 100; i++) {
-			Object listener = Proxy.newProxyInstance(Game.class.getClassLoader(), new Class<?>[] {Listener.class}, (proxy, method, args) -> {
-				throw new AssertionError(method);
-			});
-			map.put(listener, i);
-			if (i == 7) kept.add(listener);
-		}
-		WeakReference<Object> gone = new WeakReference<>(new Object());
-		for (int i = 0; i < 100 && (gone.get() != null || map.size() > 2); i++) {
-			System.gc();
-			Thread.sleep(10);
-			map.put(EventSwitchTest.class, 1);
-		}
-		assertEquals(2, map.size());
-		assertEquals(7, map.get(kept.get(0), -1));
-		assertEquals(-1, map.get(new Object(), -1));
+	void onlyTheListenersOfOneMod() {
+		Event<Listener> event = Style.PLAIN.create();
+		event.register(ModA.listener("a"));
+		event.register(ModB.listener("b"));
+		BitSet gates = new BitSet();
+		gates.set(Gates.gateOf(B));
+		SwitchableEvent switchable = (SwitchableEvent) (Object) event;
+		List<String> log = new ArrayList<>();
+		((Listener) switchable.livemods$only(gates)).hear(log);
+		assertEquals(List.of("b"), log);
+		assertTrue(switchable.livemods$concerns(gates));
 	}
 
 	private static void set(String mod, boolean on) {
