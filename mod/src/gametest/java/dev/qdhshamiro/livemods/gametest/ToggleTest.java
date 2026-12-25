@@ -26,6 +26,8 @@ import dev.qdhshamiro.livemods.probe.Probe;
 /** Turns real mods off and on in a real world, again and again. Which ones is said by {@code -Dlivemods.test.mods=a,b}. */
 public final class ToggleTest implements FabricClientGameTest {
 	private static final int TIMES = Integer.getInteger("livemods.test.times", 20);
+	/** Many mods are tried one after the other, LiveMods itself has been tested before. */
+	private static final boolean ONLY_TOGGLE = Boolean.getBoolean("livemods.test.only");
 	private static final double LIMIT_MS = 100;
 	private static final Path REPORT = Path.of(System.getProperty("livemods.test.report", "livemods-report.json"));
 
@@ -43,7 +45,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	public void runTest(ClientGameTestContext context) {
 		List<Result> results = new ArrayList<>();
 		try {
-			MenuChecks.onTitle(context);
+			if (!ONLY_TOGGLE) MenuChecks.onTitle(context);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
@@ -55,10 +57,12 @@ public final class ToggleTest implements FabricClientGameTest {
 			*///?} else {
 			/*world.getConnection().waitForChunksRender();
 			*///?}
-			ProbeChecks.run(context, world);
-			MenuChecks.inWorld(context);
-			AddingChecks.run(context);
-			ShaderChecks.run(context, world);
+			if (!ONLY_TOGGLE) {
+				ProbeChecks.run(context, world);
+				MenuChecks.inWorld(context);
+				AddingChecks.run(context);
+				ShaderChecks.run(context, world);
+			}
 			log.take();
 			mods().forEach(mod -> {
 				results.add(toggle(context, log, mod));
@@ -72,7 +76,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	}
 
 	private static Stream<String> mods() {
-		return Stream.concat(Stream.of(Probe.ID), Stream.of(System.getProperty("livemods.test.mods", "").split(","))
+		return Stream.concat(ONLY_TOGGLE ? Stream.empty() : Stream.of(Probe.ID), Stream.of(System.getProperty("livemods.test.mods", "").split(","))
 				.map(String::strip).filter(mod -> !mod.isEmpty()));
 	}
 

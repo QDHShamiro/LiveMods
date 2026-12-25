@@ -45,6 +45,7 @@ def main():
     parser.add_argument("--mods", type=Path, default=META.parent / "profiles" / "1.21.11" / "mods", help="where --with looks")
     parser.add_argument("--with", dest="jars", nargs="*", default=[], help="jars to copy from there, * works")
     parser.add_argument("--toggle", nargs="*", default=[], help="ids of the mods to turn off and on")
+    parser.add_argument("--only-toggle", action="store_true", help="skip the tests of LiveMods itself")
     parser.add_argument("--shader", type=Path, help="shader pack to start with, needs Iris in --with")
     parser.add_argument("--times", type=int, default=20)
     parser.add_argument("--dir", type=Path, default=ROOT / "run" / "gametest")
@@ -119,6 +120,8 @@ def main():
     ]
     if args.shader:
         command[1:1] = ["-Dlivemods.test.shader=true"]
+    if args.only_toggle:
+        command[1:1] = ["-Dlivemods.test.only=true"]
     if args.audit:
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.audit={report}"]
     if args.restart:
