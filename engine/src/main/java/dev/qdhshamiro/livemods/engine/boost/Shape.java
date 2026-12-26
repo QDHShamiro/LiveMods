@@ -56,6 +56,8 @@ final class Shape {
 	final Map<String, String> overrides = new HashMap<>();
 	/** Methods of this class that a child got its own version of, by name and desc. The value is where their code is now. */
 	final Map<String, Added> forwards = new HashMap<>();
+	/** By name and desc of a method that stays closed, the classes of mods that have their own version of it. */
+	final Map<String, Set<String>> replaced = new HashMap<>();
 	/** The hidden class with the added methods. */
 	Lookup code;
 
@@ -80,6 +82,7 @@ final class Shape {
 		next.difference = difference;
 		next.forwards.putAll(forwards);
 		forwards.values().forEach(own -> next.methods.put(own.name + own.desc, own));
+		replaced.forEach((method, by) -> next.replaced.put(method, new HashSet<>(by)));
 		return next;
 	}
 
@@ -107,6 +110,12 @@ final class Shape {
 		if (forwards.containsKey(key)) return;
 		add(OWN + name, desc, Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC);
 		forwards.put(key, added(OWN + name, desc));
+	}
+
+	/** Java does not call the version that the class {@code by} has, so the method has to. */
+	void replaced(String name, String desc, String by) {
+		forward(name, desc);
+		replaced.computeIfAbsent(name + desc, key -> new HashSet<>()).add(by);
 	}
 
 	/** @return the fields one mod added, null if none of them has this one */

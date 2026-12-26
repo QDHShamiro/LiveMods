@@ -33,6 +33,7 @@ public final class LateMods {
 	private final LateTweaks tweaks;
 	/** Internal names of the classes that the mods change. */
 	private final Set<String> targets;
+	private final List<LateTweaks.Replacement> replacements;
 	private final Map<String, Class<?>> loaded = new HashMap<>();
 	private final Map<Class<?>, byte[]> code = new HashMap<>();
 
@@ -45,6 +46,8 @@ public final class LateMods {
 		this.files = files;
 		this.tweaks = tweaks;
 		targets = files.targets(mixinFiles);
+		replacements = tweaks.replacements(new Members(), files.classes());
+		for (LateTweaks.Replacement each : replacements) targets.add(each.parent());
 	}
 
 	/**
@@ -182,6 +185,9 @@ public final class LateMods {
 			Shape shape = before.shape(name);
 			if (shape == null && !code.containsKey(each.getValue())) throw new NotLiveException("Java does not show the code of " + CodeChanger.shortName(name));
 			shape = shape == null ? new Shape(each.getValue(), code.get(each.getValue())) : shape.next();
+			for (LateTweaks.Replacement one : replacements) {
+				if (one.parent().equals(name)) shape.replaced(one.name(), one.desc(), one.by());
+			}
 			Reshaper reshaper = new Reshaper(shape, members, mixins.mixinsFor(configs, name.replace('/', '.')), files::has);
 			all.add(reshaper);
 			reshaper.merge(mixins);

@@ -54,6 +54,8 @@ final class CodeChanger {
 	private final Place place;
 	/** The class the code will be in. */
 	private final String home;
+	/** A copy that Mixin has made uses private parts of its class. Java does not let it, unless the two started together. */
+	private final boolean byMixin;
 	private final List<MethodNode> bridges = new ArrayList<>();
 
 	CodeChanger(World world, Members members, ClassNode user, Place place, String home) {
@@ -62,6 +64,7 @@ final class CodeChanger {
 		this.user = user;
 		this.place = place;
 		this.home = home;
+		byMixin = place == Place.NEW && LateClasses.copiedFor(user.name) != null;
 	}
 
 	private static Handle link(String name, Class<?>... arguments) {
@@ -136,6 +139,13 @@ final class CodeChanger {
 		if (place == Place.NEW && call.getOpcode() == Opcodes.INVOKESPECIAL && members.isParent(owner, user.superName) && (!isInit || isStartOfParent(method, call))) {
 			// a child may do this if the parent is not completely closed
 			if (found.has(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) return false;
+			Shape parent = isInit ? null : world.findForwarding(members, owner, name, call.desc);
+			if (parent != null) {
+				// past the part of the method that would find this class again
+				Shape.Added own = parent.forwards.get(name + call.desc);
+				method.instructions.set(call, new InvokeDynamicInsnNode(own.name(), own.movedDesc(), METHOD, parent.loaded.name, call.desc, call.getOpcode()));
+				return true;
+			}
 			throw new NotLiveException("It builds on " + shortName(owner) + ", which is closed after the start");
 		}
 		if (isInit) {
@@ -333,8 +343,9 @@ final class CodeChanger {
 	/** @return the member if this code may not use it without help, otherwise null */
 	private Members.Found foundUnreachable(String owner, String name, String desc) {
 		if (owner.startsWith("[")) return null;
-		if (place == Place.NEW) return world.findWidened(members, owner, name, desc);
+		if (place == Place.NEW && !byMixin) return world.findWidened(members, owner, name, desc);
 		Members.Found found = members.find(owner, name, desc);
+		if (place == Place.NEW) return found != null && found.has(Opcodes.ACC_PRIVATE) && !found.owner().name.equals(user.name) ? found : world.findWidened(members, owner, name, desc);
 		return found == null || members.reachable(user, place == Place.MOVED, owner, found) ? null : found;
 	}
 
