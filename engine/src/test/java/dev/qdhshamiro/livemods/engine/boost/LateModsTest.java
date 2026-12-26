@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -23,6 +24,9 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.FabricUtil;
 
 import dev.qdhshamiro.livemods.engine.boot.AlwaysOn;
@@ -30,6 +34,7 @@ import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import mini.game.Bell;
 import mini.game.Body;
 import mini.game.Cellar;
 import mini.game.Desk;
@@ -39,10 +44,13 @@ import mini.game.Item;
 import mini.game.Lobby;
 import mini.game.Menu;
 import mini.game.Named;
+import mini.game.Plant;
 import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Shed;
+import mini.game.Ticket;
 import mod.a.Guests;
+import mod.c.ByName;
 import mod.c.ModC;
 import mod.d.ModD;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
@@ -120,6 +128,46 @@ class LateModsTest {
 		assertEquals(hooks, HookRegistry.all());
 		untouched(old);
 		untouched(new Room());
+	}
+
+	@Order(1)
+	@Test
+	void tellsWhyJavaDoesNotTakeAClass() throws Exception {
+		ClassNode room = Reshaper.read(Boost.codeOf(Set.of(Room.class)).get(Room.class), 0);
+		room.methods.add(Members.method(room, "describe", "()Ljava/lang/String;"));
+		ClassWriter writer = new ClassWriter(0);
+		room.accept(writer);
+		ClassFormatError problem = assertThrows(ClassFormatError.class, () -> Boost.replace(Map.of(Room.class, writer.toByteArray())));
+		assertTrue(problem.getMessage().contains("describe") && problem.getMessage().contains("mini/game/Room"), problem.getMessage());
+		untouched(old);
+	}
+
+	/** Java before 22 counts annotations of a record that it has left out, and then does not understand its own answer. */
+	@Order(1)
+	@Test
+	void readsRecordsThatJavaMiscounts() throws Exception {
+		Set<Class<?>> types = Set.of(Bell.class, Room.class, Ticket.class);
+		Map<Class<?>, byte[]> code = Boost.codeOf(types);
+		assertEquals(types, code.keySet());
+		assertEquals("[name null, seat null, extras Ljava/util/List<Ljava/lang/String;>;]", Reshaper.read(code.get(Ticket.class), 0).recordComponents.stream()
+				.map(part -> part.name + ' ' + part.signature).toList().toString());
+		Boost.replace(code);
+		assertEquals("Ticket[name=front, seat=3, extras=[]]", new Ticket("front", 3, List.of()).toString());
+		untouched(old);
+	}
+
+	@Order(1)
+	@Test
+	void oldClassesCanHaveLinks() throws Exception {
+		ClassNode room = Reshaper.read(Boost.codeOf(Set.of(Room.class)).get(Room.class), 0);
+		room.version = Opcodes.V1_2;
+		byte[] code = Reshaper.write(room);
+		Class<?> next = new ClassLoader(Room.class.getClassLoader()) {
+			Class<?> load() {
+				return defineClass(null, code, 0, code.length);
+			}
+		}.load();
+		assertEquals(Room.class.getName(), next.getName());
 	}
 
 	@Order(2)
@@ -213,6 +261,32 @@ class LateModsTest {
 		new Room();
 		assertEquals(made + 1, ModC.made());
 		assertEquals("me4", ModC.create("me"));
+	}
+
+	/** The library of a mod often does this and knows neither the class nor the field. */
+	@Order(3)
+	@Test
+	void findsAddedFieldsByName() throws Exception {
+		for (Room room : List.of(new Room(4), Room.of("somebody"), old)) {
+			ModC.setCount(room, 8);
+			assertEquals(8, ByName.get(Room.class, "count", room));
+			assertEquals(8L, ByName.getLong(Room.class, "count", room));
+			ByName.set(Room.class, "count", room, 9);
+			assertEquals(9, ModC.count(room));
+			ByName.setInt(Room.class, "count", room, 10);
+			assertEquals(10, ModC.count(room));
+			assertEquals(ModC.notes(room), ByName.get(Room.class, "notes", room));
+		}
+		ByName.setInt(Room.class, "untouched", old, 3);
+		assertEquals(3.0, ByName.get(Room.class, "untouched", old));
+
+		int rooms = (int) ByName.get(Room.class, "rooms", null);
+		ByName.setInt(Room.class, "rooms", null, rooms + 1);
+		assertEquals("way out " + (rooms + 1), old.sign());
+		assertEquals("somebody", ByName.get(Room.class, "owner", Room.of("somebody")));
+		NoSuchFieldException problem = assertThrows(NoSuchFieldException.class, () -> ByName.get(Room.class, "nothing", old));
+		assertEquals("nothing", problem.getMessage());
+		assertThrows(NoSuchFieldException.class, () -> ByName.get(Game.class, "count", oldGame));
 	}
 
 	@Order(3)
@@ -445,5 +519,30 @@ class LateModsTest {
 		LateObjects.run(gates);
 		assertEquals(3, oldLobby.log.size(), "only once");
 		assertEquals(List.of("elm", "desk"), new Desk("elm").log);
+	}
+
+	/** Java does not keep the order of the methods in the file. */
+	@Order(11)
+	@Test
+	void aNameAloneMeansTheFirstMethod() throws Exception {
+		Bell bell = new Bell();
+		assertEquals("ding a ding 2", bell.apply("a", 2));
+		join("name-c.mixins.json", "name-c", C);
+		assertEquals("ding a! ding 2", bell.apply("a", 2));
+	}
+
+	/** Many mods keep something for every entity or chunk, and those of an open world are older than the mod. */
+	@Order(12)
+	@Test
+	void fillsItsFieldsForOldObjects() throws Exception {
+		Plant fern = new Plant("fern");
+		Plant ivy = new Plant("ivy");
+		join("fill-c.mixins.json", "fill-c", C);
+		assertEquals("rosemary, 2, pot 1, mary, null", new Plant("rosemary").describe());
+		assertEquals("fern, 1, pot 2, , null", fern.describe());
+		assertEquals("fern, 1, pot 2, , null", fern.describe(), "only once");
+		assertEquals("ivy, 1, pot 3, null, null", ivy.describe(), "the name is too short for the mod");
+		assertEquals("3 seeds, 1, pot 4, eds, sown", new Plant(3).describe());
+		assertEquals("grass, 2, pot 6, s, null", new Plant().describe());
 	}
 }

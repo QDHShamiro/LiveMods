@@ -44,6 +44,7 @@ final class LateClasses implements ClassFileTransformer {
 			if (isInterface) bridge.access = Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC;
 			node.methods.add(bridge);
 		}
+		if ((node.version & 0xFFFF) < Opcodes.V1_8) return Reshaper.write(node); // too old for links
 		ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
 		node.accept(writer);
 		return writer.toByteArray();

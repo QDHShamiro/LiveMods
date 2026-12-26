@@ -28,6 +28,7 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.20" && !(stonecutter.current.parsed >= "26.3" && stonecutter.current.parsed < "26.4")) add("WindowMixin")
     if (stonecutter.current.parsed >= "1.20" && stonecutter.current.parsed < "26.3") add("WindowAccess")
     if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
+    if (stonecutter.current.parsed >= "1.21.9") add("PacketProcessorMixin")
     add(when {
         stonecutter.current.parsed >= "1.20.3" -> "RenderBuffersAccess"
         stonecutter.current.parsed >= "1.20.2" -> "SectionBuffersMixin"
@@ -36,6 +37,7 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.21.6") {
         add("HudElementRegistryMixin")
         add("HudRootLayerMixin")
+        add("GuiElementRegistryMixin")
     } else if (isTestable) {
         add("HudAccess")
         add("HudLayersMixin")
@@ -121,6 +123,8 @@ stonecutter {
             replace("renderBackground", "extractBackground")
             replace("renderPanorama", "extractPanorama")
             replace("renderBlurredBackground", "extractBlurredBackground")
+            replace("SpecialGuiElementRegistry", "PictureInPictureRendererRegistry")
+            replace("client.gui.render.state.pip", "client.renderer.state.gui.pip")
             replace("BlockRenderDispatcher", "BlockStateModelSet")
             replace("LiquidBlockRenderer", "FluidRenderer")
             replace(".render(graphics, tick)", ".extractRenderState(graphics, tick)")
