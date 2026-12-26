@@ -49,6 +49,10 @@ public final class ToggleTest implements FabricClientGameTest {
 	public void runTest(ClientGameTestContext context) {
 		List<Result> results = new ArrayList<>();
 		try {
+			if (Boolean.getBoolean("livemods.test.beside")) {
+				BesideCheck.run(context, REPORT);
+				return;
+			}
 			if (!ONLY_TOGGLE) MenuChecks.onTitle(context);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);

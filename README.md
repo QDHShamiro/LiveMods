@@ -31,19 +31,24 @@ Not every mod can do this live, and the card of the mod says so.
 
 These cannot join a running game, they start with the next one:
 
-- mods with new blocks, items or anything else in a registry
 - mods that have to run before the game starts, like Sodium or Lithium
+- mods that change how a part of the game is built that already exists
+- mods that need another one you do not have
+
+Mods with new blocks and items can join. If you are in your own world, it loads its recipes, loot and tags again. A server only knows them if it has the mod too.
 
 Once they are in the game, many of them still go off and on live. Sodium does. Lithium does not: it takes tables away from the game that it no longer needs, and without Lithium the game would miss them.
 
-For everything else there is a quick restart. It closes the game, moves the files, starts the game again and brings you back to the same server or world.
+For everything else there is a quick restart. The next game loads in the background while you go on playing. When it is ready you switch over with one click, and you are back on the same server or in the same world. If it does not start, nothing is lost and you just go on.
+
+That needs Minecraft 1.20 or newer, but not 26.3, and enough free memory for a second game. Otherwise the game closes first, starts again and brings you back.
 
 Boost is a setting that is off at first. With it LiveMods may change parts of the game that are already in use, so more mods can join without a restart.
 
 ## Good to know
 
 - If two mods replace the same piece of the game, only one of them has it. Turning that one off gives you the original, not the other mod's.
-- Commands and data packs that a mod adds to a world show up after `/reload`.
+- Commands that a mod adds to a world may only show up after `/reload`.
 - A mod that looks for other mods only at the start does not see one that joined later.
 - If the game crashes at the start right after a change, LiveMods takes the file changes back. That does not help with a mod that has joined live and only crashes at a later start.
 

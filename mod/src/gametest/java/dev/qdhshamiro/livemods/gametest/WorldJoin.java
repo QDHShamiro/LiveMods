@@ -33,6 +33,8 @@ final class WorldJoin {
 	}
 
 	private static final int TICKS = 20;
+	/** Fabric's words for a mod that is not in the game. */
+	private static final String MISSING = "which is missing";
 
 	private final ClientGameTestContext context;
 	private final LogWatch log;
@@ -67,6 +69,7 @@ final class WorldJoin {
 					write(name, result);
 				} else {
 					refused.put(name, result);
+					if (!result.problem().contains(MISSING)) waiting.remove(jar);
 				}
 			}
 		}
@@ -83,13 +86,13 @@ final class WorldJoin {
 		try {
 			Report added = AddingChecks.join(context, jar);
 			problem = added.later();
-			if (problem == null) notes.addAll(added.outcome().problems());
+			if (added.outcome() != null) notes.addAll(added.outcome().problems());
 		} catch (CompletionException e) {
 			problem = Installer.reason(e);
 		}
 		if (problem != null) {
 			Files.deleteIfExists(jar);
-			return new Result(problem, null, List.of());
+			return new Result(problem, null, notes);
 		}
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);

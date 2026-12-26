@@ -23,6 +23,7 @@ import net.fabricmc.loader.impl.ModContainerImpl;
 final class Start {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static volatile boolean running;
+	private static final List<Runnable> AFTER = new ArrayList<>();
 
 	private final List<ModContainerImpl> mods;
 	private final Set<String> ids;
@@ -39,6 +40,10 @@ final class Start {
 		return running;
 	}
 
+	static void after(Runnable step) {
+		AFTER.add(step);
+	}
+
 	/** @param nanos when it all began */
 	Joined run(long nanos) {
 		SwitchBoard.forgetGraph();
@@ -50,6 +55,7 @@ final class Start {
 			start("main", ModInitializer.class, ModInitializer::onInitialize);
 			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
 		} finally {
+			finish();
 			running = false;
 		}
 
@@ -63,6 +69,18 @@ final class Start {
 			woken.clear();
 		}
 		return new Joined(on, broken, woken, System.nanoTime() - nanos, List.copyOf(problems));
+	}
+
+	private void finish() {
+		for (Runnable step : AFTER) {
+			try {
+				step.run();
+			} catch (RuntimeException | LinkageError e) {
+				LOG.error("The start of {} did not end well", ids, e);
+				problems.add(String.join(", ", ids) + ": " + e);
+			}
+		}
+		AFTER.clear();
 	}
 
 	private void wakeWhatItNeeds(String id) {

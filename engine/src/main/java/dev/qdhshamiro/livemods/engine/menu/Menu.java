@@ -172,8 +172,8 @@ public final class Menu {
 		float y = rail.bottom() - (wide ? 8 : 5) - Look.ROW;
 		if (desk.needsRestart()) {
 			if (wide) {
-				if (ui.button("rail/restart", new Area(x, y, width, Look.ROW), Icon.RESTART, "Restart now", Style.MAIN)) desk.game().restart();
-				List<String> lines = ui.wrap(Font.SMALL, "Some changes finish with a restart. You come back to the same place.", width - 4, 5);
+				if (ui.button("rail/restart", new Area(x, y, width, Look.ROW), Icon.RESTART, desk.game().restartLabel(), Style.MAIN)) desk.game().restart();
+				List<String> lines = ui.wrap(Font.SMALL, "Some changes finish with a restart. It loads while you play and brings you back.", width - 4, 5);
 				y -= lines.size() * 9.5f + 3;
 				for (int i = 0; i < lines.size(); i++) ui.text(Font.SMALL, lines.get(i), x + 2, y + 4 + i * 9.5f, Look.AMBER);
 				y -= Look.ROW + 5;

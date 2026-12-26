@@ -89,6 +89,11 @@ public final class GameBridge implements Game {
 	}
 
 	@Override
+	public String restartLabel() {
+		return GameRestart.label();
+	}
+
+	@Override
 	public List<Pack> packs(Kind kind) {
 		return switch (kind) {
 			case RESOURCE_PACK -> resourcePacks.all();

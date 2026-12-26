@@ -76,6 +76,11 @@ public final class LiveLoader {
 		return Start.isRunning();
 	}
 
+	/** Only while mods start: the step runs once when all of them have started, also if one of them failed. */
+	public static void afterStart(Runnable step) {
+		Start.after(step);
+	}
+
 	/** Deletes the copies of the last time. Only for the start of the game, before anybody joins. */
 	public void clean() {
 		if (!Files.isDirectory(copies)) return;

@@ -1,13 +1,18 @@
 package dev.qdhshamiro.livemods.engine.restart;
 
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
 /** The command that starts this game again, without the launcher. Contains the login of the player, so never print it. */
 public final class GameCommand {
 	private static final String MAIN = "net.fabricmc.loader.impl.launch.knot.KnotClient";
+	/** Tells a {@link SecondGame} for which process it has to wait. */
+	static final String BESIDE = "livemods.beside";
+	private static final String LEAVE_OUT = "-Dfabric.debug.disableModIds=";
 	private static final String MAC_WINDOW = "-XstartOnFirstThread";
 	private static final Set<String> QUICK_PLAY = Set.of("--quickPlayMultiplayer", "--quickPlaySingleplayer", "--quickPlayRealms", "--server", "--port");
 
@@ -38,8 +43,13 @@ public final class GameCommand {
 	static List<String> of(String java, List<String> jvmArguments, String classPath, List<String> gameArguments, Place place, boolean mac) {
 		List<String> command = new ArrayList<>();
 		command.add(java);
-		for (String argument : jvmArguments) {
-			if (!belongsToLauncher(argument)) command.add(argument);
+		for (int i = 0; i < jvmArguments.size(); i++) {
+			String argument = jvmArguments.get(i);
+			if (argument.startsWith("-D" + BESIDE)) {
+				if (i + 1 < jvmArguments.size() && jvmArguments.get(i + 1).startsWith(LEAVE_OUT)) i++;
+			} else if (!belongsToLauncher(argument)) {
+				command.add(argument);
+			}
 		}
 		// the launcher of Java keeps this one for itself, and without it there is no window on a Mac
 		if (mac && !command.contains(MAC_WINDOW)) command.add(MAC_WINDOW);
@@ -62,6 +72,15 @@ public final class GameCommand {
 			command.add(place.value());
 		}
 		return command;
+	}
+
+	/** @param off ids of the mods the second game must not load */
+	static List<String> beside(List<String> command, long first, Collection<String> off) throws IOException {
+		if (command.stream().anyMatch(argument -> argument.startsWith(LEAVE_OUT))) throw new IOException("The launcher already leaves out mods");
+		List<String> all = new ArrayList<>(command);
+		if (!off.isEmpty()) all.add(1, LEAVE_OUT + String.join(",", off));
+		all.add(1, "-D" + BESIDE + "=" + first);
+		return all;
 	}
 
 	/** Fabric adds its name at every start. Without this the title screen says Fabric/Fabric after a restart. */

@@ -232,10 +232,14 @@ public final class Installer {
 		for (Path jar : woken) wake(cargo, jar);
 	}
 
+	private static String failed(List<String> problems) {
+		return "It failed at its start" + (problems.isEmpty() ? "" : ". " + problems.get(0));
+	}
+
 	private Report add(Cargo cargo, NewMods found) throws NotLiveException {
 		try {
 			Outcome outcome = changes.add(found, cargo.moved);
-			return new Report(cargo.mod.name(), outcome, outcome.missing().isEmpty() ? null : "It failed at its start");
+			return new Report(cargo.mod.name(), outcome, outcome.missing().isEmpty() ? null : failed(outcome.problems()));
 		} catch (NotLiveException e) {
 			return later(cargo, e);
 		}

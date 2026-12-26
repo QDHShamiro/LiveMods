@@ -27,12 +27,14 @@ import dev.qdhshamiro.livemods.part.ChunkPart;
 import dev.qdhshamiro.livemods.part.CommandPart;
 import dev.qdhshamiro.livemods.part.KeyPart;
 import dev.qdhshamiro.livemods.part.MissedCreation;
+import dev.qdhshamiro.livemods.part.MissedData;
 import dev.qdhshamiro.livemods.part.MissedStart;
 import dev.qdhshamiro.livemods.part.MissedWorld;
 import dev.qdhshamiro.livemods.part.PacketPart;
 import dev.qdhshamiro.livemods.part.ResourcePart;
 import dev.qdhshamiro.livemods.part.SessionPart;
 import dev.qdhshamiro.livemods.restart.FirstTick;
+import dev.qdhshamiro.livemods.restart.GameRestart;
 
 /** Puts everything together. All of it belongs to the main thread of the game, unless it says something else. */
 public final class LiveMods implements ClientModInitializer {
@@ -80,12 +82,13 @@ public final class LiveMods implements ClientModInitializer {
 		menu = new Menu(desk);
 		// the session comes late, a mod that joins again wants its keys, packets and commands back
 		List.of(new Libraries(Minecraft::getInstance), new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new IrisShaders(), new ChunkPart(),
-				new MissedCreation(), new MissedStart(), new SessionPart(), new MissedWorld()).forEach(SwitchBoard::add);
+				new MissedCreation(), new MissedStart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
 		MissedCreation.prepare();
 		LiveModsCommand.register();
 		Entrances.register();
 		ServerWatch.register();
 		ClientTickEvents.END_CLIENT_TICK.register(new FirstTick());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> desk.tick());
+		ClientTickEvents.END_CLIENT_TICK.register(GameRestart::tick);
 	}
 }

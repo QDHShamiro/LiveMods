@@ -31,10 +31,18 @@ public final class IrisShaders implements SwitchBoard.Part {
 	@Override
 	public void after(BitSet gates, boolean on) throws ReflectiveOperationException {
 		if (!on || !concerns(gates)) return;
-		// the game has deleted textures meanwhile and given their numbers to others
-		((Map<?, ?>) field("net.irisshaders.iris.pbr.TextureInfoCache", "cache")).clear();
+		forgetTextures();
 		call("net.irisshaders.iris.pbr.texture.PBRTextureManager", "clear");
 		call(MAIN, "reload");
+	}
+
+	/** The game has deleted textures meanwhile and given their numbers to others. */
+	private static void forgetTextures() throws ReflectiveOperationException {
+		try {
+			((Map<?, ?>) field("net.irisshaders.iris.pbr.TextureInfoCache", "cache")).clear();
+		} catch (ClassNotFoundException e) {
+			// since 26.4 Iris asks the game every time
+		}
 	}
 
 	private static boolean concerns(BitSet gates) {

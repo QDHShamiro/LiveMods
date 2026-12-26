@@ -10,6 +10,7 @@ import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.api.FabricLoader;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.world.level.storage.LevelResource;
@@ -21,21 +22,114 @@ import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.restart.GameCommand;
 import dev.qdhshamiro.livemods.engine.restart.GameCommand.Place;
 import dev.qdhshamiro.livemods.engine.restart.QuickRestart;
+import dev.qdhshamiro.livemods.engine.restart.SecondGame;
+//? if >=1.20
+import dev.qdhshamiro.livemods.mixin.QuickPlayAccess;
 
 /** Ends the game and brings the player back to the same server or world. */
 public final class GameRestart {
 	private static final Logger LOG = LogUtils.getLogger();
 	private static final QuickRestart HELPER = new QuickRestart(FabricLoader.getInstance().getGameDir());
 	private static Place place;
+	private static SecondGame second;
+	private static boolean isReady;
+	private static boolean cannotLoadBeside;
+	private static int ticks;
 
 	private GameRestart() {
 	}
 
-	/** Saves and closes everything the way the button in the menu does. */
+	/** The next game loads next to this one if it can. Otherwise this one ends first. */
 	public static void now() {
 		Minecraft client = Minecraft.getInstance();
+		if (second != null && !isStillRight()) forget();
+		if (second == null) {
+			if (cannotLoadBeside || !loadBeside()) end(client);
+		} else if (second.state() == SecondGame.State.READY) {
+			end(client);
+		} else {
+			LiveMods.desk().tell("The new game is still loading. You can go on playing.");
+		}
+	}
+
+	/** What the next click on the button does. */
+	public static String label() {
+		return second == null ? "Restart now" : isReady ? "Switch now" : "Loading...";
+	}
+
+	/** Saves and closes everything the way the button in the menu does. */
+	private static void end(Minecraft client) {
 		place = placeOf(client);
 		client.stop();
+	}
+
+	private static boolean loadBeside() {
+		//? if <1.20 || >=26.3 <26.4 {
+		/*return false;
+		*///?} else {
+		try {
+			second = SecondGame.start(FabricLoader.getInstance().getGameDir(), LiveMods.changes().movesAtExit(),
+					GameCommand.ofThisGame(FabricLoader.getInstance().getLaunchArguments(false), Place.MENU));
+		} catch (IOException e) {
+			LOG.info("No second game next to this one: {}", e.toString());
+			return false;
+		}
+		isReady = false;
+		LiveMods.desk().tell("The new game loads in the background. You can go on playing.");
+		return true;
+		//?}
+	}
+
+	private static boolean isStillRight() {
+		return second.isStillRight(LiveMods.changes().movesAtExit());
+	}
+
+	private static void forget() {
+		second.stop();
+		second = null;
+	}
+
+	/** Looks after the next game. Nobody is thrown out of a world for it. */
+	public static void tick(Minecraft client) {
+		if (second == null || place != null || ++ticks % 10 != 0) return;
+		SecondGame.State state = second.state();
+		if (state == SecondGame.State.FAILED) {
+			forget();
+			cannotLoadBeside = true;
+			LiveMods.desk().tell("The new game did not start, so this one goes on. Restart again to try it without this one.");
+		} else if (state == SecondGame.State.READY && !isStillRight()) {
+			// the player has changed something meanwhile
+			forget();
+			if (!loadBeside()) LiveMods.desk().tell("Restart once more for your last change.");
+		} else if (state == SecondGame.State.READY && client.level == null && client.screen instanceof TitleScreen) {
+			end(client);
+		} else if (state == SecondGame.State.READY && !isReady) {
+			isReady = true;
+			LiveMods.desk().tell("The new game is ready. Switch now in LiveMods whenever you like.");
+		}
+	}
+
+	/** Only a second game waits here, until the first one has ended. */
+	static Place waitForTurn(Minecraft client) throws IOException {
+		if (!SecondGame.isSecond()) return Place.MENU;
+		client.getSoundManager().stop();
+		try {
+			return SecondGame.waitForTurn(FabricLoader.getInstance().getGameDir());
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return Place.MENU;
+		} finally {
+			client.options.load(); // the player may have changed them in the first game
+			HiddenWindow.show(client.getWindow());
+		}
+	}
+
+	static void goTo(Minecraft client, Place place) {
+		//? if >=1.20 {
+		if (place.option() == null) return;
+		if (place.equals(Place.world(place.value()))) QuickPlayAccess.livemods$joinWorld(client, place.value());
+		else QuickPlayAccess.livemods$joinServer(client, place.value());
+		//?}
 	}
 
 	private static Place placeOf(Minecraft client) {
@@ -53,14 +147,33 @@ public final class GameRestart {
 	public static void onStop() {
 		SwitchBoard.openAll();
 		Map<Path, Path> moves = LiveMods.changes().movesAtExit();
+		if (second != null) {
+			moves = leaveTo(second, moves);
+			if (moves.isEmpty()) return;
+		}
 		if (place == null && moves.isEmpty()) return;
-		List<String> command = place == null ? List.of()
+		List<String> command = place == null || second != null ? List.of()
 				: GameCommand.ofThisGame(FabricLoader.getInstance().getLaunchArguments(false), place);
 		try {
 			HELPER.prepare(moves, command);
 		} catch (IOException e) {
 			LOG.error("The helper for the restart did not start", e);
 		}
+	}
+
+	/** @return what is left to rename */
+	private static Map<Path, Path> leaveTo(SecondGame next, Map<Path, Path> moves) {
+		if (place != null) {
+			try {
+				return next.handOver(place);
+			} catch (IOException e) {
+				LOG.error("The next game does not know where to go", e);
+			}
+		}
+		// the player only wanted to close the game
+		next.stop();
+		second = null; // the helper has to do it all
+		return moves;
 	}
 
 	/** Called when the game has loaded. */
