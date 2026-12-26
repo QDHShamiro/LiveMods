@@ -42,6 +42,7 @@ GAMES = {"1.20.1": (17, OLD), "1.21.1": (21, OLD), "1.21.4": (21, OLD), "1.21.8"
          "26.4.1": (25, NEW)}
 POPULAR = ("1.21.11", "26.4.1")
 PARTS = 10
+GAMES_AT_ONCE = 3
 ENDED = "the game ended when it was added"
 # a mod that came inside of another one
 RUNS = "is running already"
@@ -177,9 +178,12 @@ def with_needs(index, projects):
     return found
 
 
-def play(index, projects, kind, options):
-    """@return what the report of the game says and why there may be none"""
-    folder = HERE / kind
+def play(index, projects, kind, options, place):
+    """
+    @param place games that run at the same time have different ones
+    @return what the report of the game says, and its log
+    """
+    folder = HERE / f"{kind}-{place}"
     jars = sorted(entry["jar"] for entry in with_needs(index, projects).values())
     command = [sys.executable, "-I", str(ROOT / "scripts" / "gametest.py"), "--version", options.version, "--mods", str(MODS), "--with", *jars,
                "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout)]
@@ -187,16 +191,22 @@ def play(index, projects, kind, options):
         command += ["--java", options.java]
     command += ["--join"] if kind == "join" else ["--join-world"] if kind == "world" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
     if options.screens and kind != "join":
-        command = ["xvfb-run", "-n", str(98 + KINDS.index(kind)), "-s", "-screen 0 1280x720x24", *command]
+        command = ["xvfb-run", "-n", str(98 + place), "-s", "-screen 0 1280x720x24", *command]
+    (folder / "output.log").unlink(missing_ok=True)
     subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return read(folder / "report.json", [] if kind == "toggle" else {}), reason(folder / "output.log")
+    return read(folder / "report.json", [] if kind == "toggle" else {}), folder / "output.log"
+
+
+def lines_of(log):
+    # flite reads texts aloud, no computer of GitHub has it and the game goes on without
+    return [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if "flite" not in line] if log.exists() else []
 
 
 def reason(log):
     """The line of the log that says best why the game has ended."""
     if not log.exists():
         return "the game did not start"
-    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = lines_of(log)
     for pattern in (r"^\s+- (Mod|Install|Replace|Remove) .*", r"^Caused by: .*", r".*(Exception|Error): .*"):
         found = [line.strip() for line in lines if re.match(pattern, line)]
         if found:
@@ -204,46 +214,65 @@ def reason(log):
     return lines[-1].strip()[:300] if lines else "an empty log"
 
 
+def suspect(index, projects, log):
+    """The one of these mods that the log has blamed last."""
+    blamed = re.findall(r"(?:from mod |for mod |provided by ')([\w-]+)", "\n".join(lines_of(log)))
+    return next((project for name in reversed(blamed) for project in projects if index[project]["mod"] == name), None)
+
+
 def run(options):
     index = read(INDEX, {})
-    # each of them has its own game, so they do not wait for each other
-    with concurrent.futures.ThreadPoolExecutor(len(KINDS) if options.together else 1) as pool:
-        for done in [pool.submit(find, index, kind, options) for kind in options.only]:
-            done.result()
+    known = {kind: read(HERE / f"{kind}.json", {}) for kind in options.only}
+    waiting = {kind: [project for project in index if project not in known[kind]] for kind in options.only}
+    todo = [(kind, waiting[kind][start:start + options.batch]) for start in range(0, len(index), options.batch) for kind in options.only]
+    places = list(range(GAMES_AT_ONCE if options.together else 1))
+    playing = {}
+    with concurrent.futures.ThreadPoolExecutor(len(places)) as pool:
+        while todo or playing:
+            while todo and places:
+                kind, projects = todo.pop(0)
+                if projects:
+                    place = places.pop()
+                    playing[pool.submit(play, index, projects, kind, options, place)] = kind, projects, place, time.monotonic()
+            for game in concurrent.futures.wait(playing, return_when=concurrent.futures.FIRST_COMPLETED).done:
+                kind, projects, place, start = playing.pop(game)
+                again = learn(index, known[kind], kind, projects, *game.result())
+                places.append(place)
+                todo[:0] = [(kind, part) for part in again]
+                write(HERE / f"{kind}.json", known[kind])
+                print(f"{kind}: {len(known[kind])} of {len(index)}, {len(projects)} mods took {time.monotonic() - start:.0f} s", flush=True)
 
 
-def find(index, kind, options):
-    done = read(HERE / f"{kind}.json", {})
-    waiting = [project for project, entry in index.items() if project not in done]
-    batches = [waiting[start:start + options.batch] for start in range(0, len(waiting), options.batch)]
-    while batches:
-        batch = batches.pop(0)
-        start = time.monotonic()
-        report, why = play(index, batch, kind, options)
-        if kind == "toggle":
-            seen = {entry["mod"]: entry for entry in report}
-            found = {project: seen[index[project]["mod"]] for project in batch if index[project]["mod"] in seen}
-        else:
-            found = {project: report[index[project]["jar"]] for project in batch if index[project]["jar"] in report}
-        ended = [entry for entry in found.values() if entry.get("crash") == ENDED]
-        for entry in ended:
-            entry["crash"] = f"{ENDED}: {why}"
-        done.update(found)
-        rest = [project for project in batch if project not in found]
-        guilty = next((project for project, entry in found.items() if entry.get("crash")), rest[0] if rest else None)
-        if guilty and (HERE / kind / "output.log").exists():
-            (HERE / "logs").mkdir(exist_ok=True)
-            shutil.copy2(HERE / kind / "output.log", HERE / "logs" / f"{kind}-{index[guilty]['slug']}-{len(batch)}.log")
-        if len(batch) == 1 and rest:
-            done[rest[0]] = {"crash": why}
-        elif rest and any(entry.get("crash") for entry in found.values()):
-            batches.insert(0, rest)  # the one that ended the game is known
-        elif rest:
-            # somewhere in there is the one that ends the game
-            half = (len(rest) + 1) // 2
-            batches[:0] = [part for part in (rest[:half], rest[half:]) if part]
-        write(HERE / f"{kind}.json", done)
-        print(f"{kind}: {len(done)} of {len(index)}, {sum(map(len, batches))} to go, {time.monotonic() - start:.0f} s", flush=True)
+def learn(index, known, kind, projects, report, log):
+    """
+    Notes what a game has found out about these mods.
+
+    @return which of them have to play again, and with whom
+    """
+    if kind == "toggle":
+        seen = {entry["mod"]: entry for entry in report}
+        found = {project: seen[index[project]["mod"]] for project in projects if index[project]["mod"] in seen}
+    else:
+        found = {project: report[index[project]["jar"]] for project in projects if index[project]["jar"] in report}
+    for entry in found.values():
+        if entry.get("crash") == ENDED:
+            entry["crash"] = f"{ENDED}: {reason(log)}"
+    known.update(found)
+    rest = [project for project in projects if project not in found]
+    ended = next((project for project, entry in found.items() if entry.get("crash")), None)
+    guilty = ended or suspect(index, rest, log)
+    if (ended or rest) and log.exists():
+        (HERE / "logs").mkdir(exist_ok=True)
+        shutil.copy2(log, HERE / "logs" / f"{kind}-{index[guilty or rest[0]]['slug']}-{len(projects)}.log")
+    if len(projects) == 1 and rest:
+        known[rest[0]] = {"crash": reason(log)}
+        return []
+    if ended:
+        return [rest] if rest else []
+    # somewhere in there is the one that ends the game
+    half = (len(rest) + 1) // 2
+    parts = [[guilty], [project for project in rest if project != guilty]] if guilty else [rest[:half], rest[half:]]
+    return [part for part in parts if part]
 
 
 def cell(text):
@@ -306,7 +335,7 @@ def show(options):
         words = [f"off and on: {turning(toggled)}"] if toggled else []
         fine = {"broken": [], "problem": None, "notes": []}
         words += [f"adding: {adding(joined or fine, world or fine)}"] if joined or world else []
-        words += [f"start: {cell(note)}" for note in (joined or fine)["notes"][:3]] + [f"world: {cell(note)}" for note in (world or fine)["notes"][:3]]
+        words += [f"{when}: {cell(note)}" for when, result in (("start", joined), ("world", world)) for note in (result or fine).get("notes", [])[:3]]
         print(f"{entry['slug']} {entry['version']}\n    " + "\n    ".join(words))
 
 
@@ -318,7 +347,7 @@ def main():
     parser.add_argument("--part", default="1/1", help="like 3/20")
     parser.add_argument("--mods", nargs="+", default=[], help="names of projects on Modrinth, not the popular ones")
     parser.add_argument("--list", type=Path, help="a file with mods for plan")
-    parser.add_argument("--together", action="store_true", help="play up to three games at the same time")
+    parser.add_argument("--together", action="store_true", help=f"play {GAMES_AT_ONCE} games at the same time")
     parser.add_argument("--screens", action="store_true", help="give each game its own screen that nobody sees, needs xvfb")
     parser.add_argument("--batch", type=int, default=12)
     parser.add_argument("--times", type=int, default=5)
