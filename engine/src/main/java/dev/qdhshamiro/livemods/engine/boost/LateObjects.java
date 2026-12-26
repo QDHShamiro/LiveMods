@@ -73,9 +73,14 @@ public final class LateObjects {
 	private static Supplier<Stream<?>> owners = Stream::empty;
 
 	/** A hook that has not run on objects from before its mod. */
-	record Missed(int gate, Class<?> type, String hook, MethodHandle code) {
+	record Missed(int gate, Class<?> type, String hook, MethodHandle code, List<Field> kept) {
 		void run(Object object) throws Throwable {
-			code.invokeWithArguments(arguments(code, object));
+			List<Object> values = arguments(code, object);
+			int first = values.size() - kept.size();
+			for (int i = 0; i < kept.size(); i++) {
+				if (kept.get(i) != null) values.set(first + i, kept.get(i).get(object));
+			}
+			code.invokeWithArguments(values);
 		}
 	}
 
@@ -118,9 +123,11 @@ public final class LateObjects {
 	/**
 	 * Whether the hook can run on the finished object instead. It only gets what is still there, and what it changes in the
 	 * object is what the game goes on with.
+	 *
+	 * @param kept where the object itself still has what the hook gets, see {@link KeptField}
 	 */
-	static boolean canWait(MethodNode hook) {
-		return isPlain(hook) && hasAllValues(hook);
+	static boolean canWait(MethodNode hook, List<KeptField> kept) {
+		return isPlain(hook) && hasAllValues(hook, kept);
 	}
 
 	static boolean isOver(ClassNode mixin, MethodNode hook) {
@@ -153,16 +160,16 @@ public final class LateObjects {
 	 * @param isNew whether a class belongs to the new mods
 	 * @return whether the hook works just as well when others have used the object for long
 	 */
-	static boolean canComeLate(ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
-		return canWait(hook) && isAtTheEnd(hook) && writes(mixin, hook).stream().noneMatch(field -> field.owner.equals(mixin.name) ? isShadow(mixin, field) : !isNew.test(field.owner));
+	static boolean canComeLate(ClassNode mixin, MethodNode hook, List<KeptField> kept, Predicate<String> isNew) {
+		return canWait(hook, kept) && isAtTheEnd(hook) && writes(mixin, hook).stream().noneMatch(field -> field.owner.equals(mixin.name) ? isShadow(mixin, field) : !isNew.test(field.owner));
 	}
 
 	/**
 	 * @param isNew whether a class belongs to the new mods
 	 * @return whether the hook fills a field that the mod has for every object. Objects from before the mod can still get it, see {@link Slots}
 	 */
-	static boolean fills(ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
-		return canComeLate(mixin, hook, isNew) && writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && !isShadow(mixin, field));
+	static boolean fills(ClassNode mixin, MethodNode hook, List<KeptField> kept, Predicate<String> isNew) {
+		return canComeLate(mixin, hook, kept, isNew) && writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && !isShadow(mixin, field));
 	}
 
 	/** @return every place where the hook or something else in the mixin that it calls writes a field */
@@ -196,15 +203,17 @@ public final class LateObjects {
 	}
 
 	/** What the game gave to the constructor is mostly gone. That is only fine if the hook does not look at it. */
-	private static boolean hasAllValues(MethodNode hook) {
+	private static boolean hasAllValues(MethodNode hook, List<KeptField> kept) {
 		Set<Integer> read = new HashSet<>();
 		for (AbstractInsnNode insn : hook.instructions) {
 			if (insn instanceof VarInsnNode local) read.add(local.var);
 		}
 		int slot = (hook.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1;
+		int index = 0;
 		for (Type argument : Type.getArgumentTypes(hook.desc)) {
-			if (read.contains(slot) && !argument.getDescriptor().equals(CALLBACK) && !isKnown(argument.getDescriptor())) return false;
+			if (read.contains(slot) && kept.get(index) == null && !argument.getDescriptor().equals(CALLBACK) && !isKnown(argument.getDescriptor())) return false;
 			slot += argument.getSize();
+			index++;
 		}
 		return true;
 	}

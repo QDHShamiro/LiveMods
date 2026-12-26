@@ -75,7 +75,8 @@ final class Rebuild {
 		this.added = added.stream().map(IMixinInfo::getClassName).collect(Collectors.toSet());
 	}
 
-	private ClassNode before() throws NotLiveException {
+	/** @return the class without any mixins */
+	ClassNode before() throws NotLiveException {
 		try {
 			byte[] code = FabricLauncherBase.getLauncher().getClassByteArray(shape.type.getName(), true);
 			if (code != null) return Reshaper.read(code, ClassReader.EXPAND_FRAMES);
@@ -141,10 +142,11 @@ final class Rebuild {
 		for (FieldNode field : last.fields) {
 			if (taken.add(field.name + field.desc)) known.computeIfAbsent(key(field), key -> new ArrayList<>()).add(field.name);
 		}
+		for (FieldNode field : shape.loaded.fields) taken.add(field.name + field.desc);
 		Map<String, List<String>> next = new HashMap<>();
 		Map<String, String> descs = new HashMap<>();
 		for (MethodNode method : node.methods) {
-			if (!Names.isInvented(method.name)) continue;
+			if (!Names.isInvented(method.name) && known.getOrDefault(key(method), List.of()).stream().noneMatch(Names::isFree)) continue;
 			next.computeIfAbsent(key(method), key -> new ArrayList<>()).add(method.name);
 			descs.put(key(method), method.desc);
 		}
@@ -172,7 +174,7 @@ final class Rebuild {
 					given.add(then.get(i) + desc);
 					if (!name.equals(then.get(i))) names.put(name + desc, then.get(i));
 				} else if (taken.contains(name + desc)) {
-					names.put(name + desc, free(name, desc, taken));
+					names.put(name + desc, Names.free(name, desc, taken));
 				}
 			}
 		});
@@ -180,20 +182,24 @@ final class Rebuild {
 		for (MethodNode method : node.methods) {
 			if (!added.contains(mixinOf(method.visibleAnnotations)) || names.containsKey(method.name + method.desc) || !given.contains(method.name + method.desc)) continue;
 			if ((method.access & Opcodes.ACC_PRIVATE) == 0) throw new NotLiveException("two mods add " + method.name);
-			names.put(method.name + method.desc, free(method.name, method.desc, taken));
+			names.put(method.name + method.desc, Names.free(method.name, method.desc, taken));
 		}
 		for (FieldNode field : node.fields) {
 			if (!added.contains(mixinOf(field.visibleAnnotations)) || names.containsKey(field.name + field.desc) || !given.contains(field.name + field.desc)) continue;
 			if ((field.access & Opcodes.ACC_PRIVATE) == 0) throw new NotLiveException("two mods add " + field.name);
-			names.put(field.name + field.desc, free(field.name, field.desc, taken));
+			names.put(field.name + field.desc, Names.free(field.name, field.desc, taken));
+		}
+		// what a mod had here that is gone now stays in the class for good, with what its objects have in there
+		for (FieldNode field : node.fields) {
+			if (isLeftOver(field) && !names.containsKey(field.name + field.desc)) names.put(field.name + field.desc, Names.free(field.name, field.desc, taken));
 		}
 		return names;
 	}
 
-	private static String free(String name, String desc, Set<String> taken) {
-		int number = 0;
-		while (!taken.add(name + '$' + number + desc)) number++;
-		return name + '$' + number;
+	private boolean isLeftOver(FieldNode field) {
+		if ((field.access & Opcodes.ACC_PRIVATE) == 0 || !added.contains(mixinOf(field.visibleAnnotations))) return false;
+		FieldNode old = Members.field(shape.loaded, field.name, field.desc);
+		return old != null && mixin.isRetired(mixinOf(old.visibleAnnotations));
 	}
 
 	/**
@@ -210,13 +216,17 @@ final class Rebuild {
 		}
 		Map<String, String> names = new HashMap<>();
 		for (MethodNode method : from.methods) {
-			if (Names.isMixin(method.name) && added.contains(mixinOf(method.visibleAnnotations))) names.put(method.name + method.desc, there.get(key(method)));
+			if (added.contains(mixinOf(method.visibleAnnotations))) rename(names, method.name, method.desc, there.get(key(method)));
 		}
 		for (FieldNode field : from.fields) {
-			if (Names.isMixin(field.name) && added.contains(mixinOf(field.visibleAnnotations))) names.put(field.name + field.desc, there.get(key(field)));
+			if (added.contains(mixinOf(field.visibleAnnotations))) rename(names, field.name, field.desc, there.get(key(field)));
 		}
 		if (names.containsValue(null)) throw new NotLiveException("the names of what the mod adds are not clear");
 		return names;
+	}
+
+	private static void rename(Map<String, String> names, String name, String desc, String next) {
+		if (Names.isMixin(name) || next != null && !next.equals(name)) names.put(name + desc, next);
 	}
 
 	/** @return the same for one member in each version of the class */

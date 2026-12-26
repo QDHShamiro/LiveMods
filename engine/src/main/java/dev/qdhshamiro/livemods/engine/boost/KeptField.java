@@ -1,0 +1,103 @@
+package dev.qdhshamiro.livemods.engine.boost;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * Where a constructor puts something that it gets. Hooks that run later for an object find it there.
+ *
+ * @param owner internal name of the class that has the field
+ */
+record KeptField(String owner, String name, String desc) {
+	private static final String CALLBACK = Type.getDescriptor(CallbackInfo.class);
+
+	/**
+	 * @param type with its code
+	 * @param hook desc of a hook in a constructor
+	 * @return for each of its arguments the field, or null if there is none
+	 */
+	static List<KeptField> of(ClassNode type, String hook) {
+		List<KeptField> fields = new ArrayList<>(Collections.nCopies(Type.getArgumentTypes(hook).length, null));
+		MethodNode constructor = Members.method(type, "<init>", hook.replace(CALLBACK, ""));
+		if (constructor != null) {
+			int slot = 1;
+			int index = 0;
+			for (Type argument : Type.getArgumentTypes(constructor.desc)) {
+				fields.set(index++, find(type, constructor, slot, argument));
+				slot += argument.getSize();
+			}
+		}
+		return fields;
+	}
+
+	private static KeptField find(ClassNode type, MethodNode constructor, int slot, Type argument) {
+		for (AbstractInsnNode insn : constructor.instructions) {
+			if (insn instanceof VarInsnNode local && local.var == slot) {
+				if (local.getOpcode() != argument.getOpcode(Opcodes.ILOAD)) return null; // it is something else from here on
+				if (next(insn) instanceof FieldInsnNode field && field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(type.name) && field.desc.equals(argument.getDescriptor())) {
+					return new KeptField(type.name, field.name, field.desc);
+				}
+			} else if (insn instanceof MethodInsnNode call && call.name.equals("<init>") && CodeChanger.isStartOfParent(constructor, call)) {
+				KeptField field = findInParent(call, slot, argument);
+				if (field != null) return field;
+			}
+		}
+		return null;
+	}
+
+	/** @param call the {@code super(...)} or {@code this(...)} of the constructor */
+	private static KeptField findInParent(MethodInsnNode call, int slot, Type argument) {
+		Type[] arguments = Type.getArgumentTypes(call.desc);
+		int there = Type.getArgumentsAndReturnSizes(call.desc) >> 2;
+		AbstractInsnNode insn = call;
+		for (int i = arguments.length - 1; i >= 0; i--) {
+			do {
+				insn = insn.getPrevious();
+			} while (insn != null && insn.getOpcode() < 0);
+			there -= arguments[i].getSize();
+			// everything else than a value that is ready takes more than one step
+			if (!(insn instanceof VarInsnNode) && !isConstant(insn)) return null;
+			if (!(insn instanceof VarInsnNode local) || local.var != slot || !arguments[i].equals(argument)) continue;
+			try {
+				ClassNode parent = Reshaper.read(Members.code(call.owner), ClassReader.SKIP_DEBUG);
+				MethodNode constructor = Members.method(parent, "<init>", call.desc);
+				return constructor == null ? null : find(parent, constructor, there, argument);
+			} catch (NotLiveException e) {
+				return null;
+			}
+		}
+		return null;
+	}
+
+	private static boolean isConstant(AbstractInsnNode insn) {
+		return insn != null && (insn.getOpcode() >= Opcodes.ACONST_NULL && insn.getOpcode() <= Opcodes.LDC || insn.getOpcode() == Opcodes.GETSTATIC);
+	}
+
+	private static AbstractInsnNode next(AbstractInsnNode insn) {
+		do {
+			insn = insn.getNext();
+		} while (insn != null && insn.getOpcode() < 0);
+		return insn;
+	}
+
+	Field open(Class<?> type) throws ReflectiveOperationException {
+		Class<?> parent = type;
+		while (!parent.getName().equals(owner.replace('/', '.'))) parent = parent.getSuperclass();
+		Field field = parent.getDeclaredField(name);
+		field.setAccessible(true);
+		return field;
+	}
+}
