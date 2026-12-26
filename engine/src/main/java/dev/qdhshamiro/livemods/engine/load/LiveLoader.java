@@ -100,7 +100,7 @@ public final class LiveLoader {
 		return Start.isRunning();
 	}
 
-	/** Only while mods start: the step runs once when all of them have started, also if one of them failed. */
+	/** Only while mods start: the step runs once when all of them have started, also if one of them failed. The newest step is the first. */
 	public static void afterStart(Runnable step) {
 		Start.after(step);
 	}
@@ -388,17 +388,22 @@ public final class LiveLoader {
 		}
 		List<Path> jars = addToClassPath(fresh.mods());
 		Replacement replacement = new Replacement(fresh.gone());
+		Start first = new Start(fresh, jars);
 		boolean isIn = false;
 		try {
 			replacement.start();
+			first.open();
 			enter(fresh, jars, tweaks);
 			isIn = true;
 		} finally {
-			if (!isIn) replacement.undo();
+			if (!isIn) {
+				first.close();
+				replacement.undo();
+			}
 		}
 		REPLACED.addAll(classes);
 		List<String> problems = replacement.clear();
-		Joined joined = new Start(fresh, jars).run(start);
+		Joined joined = first.run(start);
 		List<String> after = new ArrayList<>(problems);
 		after.addAll(joined.problems());
 		after.addAll(replacement.finish(joined.broken()));

@@ -21,6 +21,7 @@ import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.engine.compat.Libraries;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import dev.qdhshamiro.livemods.part.HeldWorld;
 import dev.qdhshamiro.livemods.probe.Probe;
 
 /** Turns real mods off and on in a real world, again and again. Which ones is said by {@code -Dlivemods.test.mods=a,b}. */
@@ -48,6 +49,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		List<Result> results = new ArrayList<>();
+		HeldWorld.takeTurns();
 		try {
 			if (Boolean.getBoolean("livemods.test.beside")) {
 				BesideCheck.run(context, REPORT);

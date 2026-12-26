@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.engine.load;
 
+import mod.l.Visitor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.spongepowered.asm.mixin.transformer.ClassInfo;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.boost.Boost;
@@ -38,9 +40,9 @@ import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import mini.game.Attic;
+import mini.game.Cellar;
 import mini.game.Chest;
 import mini.game.Crate;
-import mini.game.Cellar;
 import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Safe;
@@ -74,6 +76,7 @@ class LiveLoaderTest {
 		new Cellar();
 		chest = new Chest();
 		assertEquals("crate", Crate.kind());
+		ClassInfo.forName("mini/game/Attic"); // Mixin reads many classes long before the game needs them
 	}
 
 	private static String about(String id, String more) {
@@ -313,6 +316,18 @@ class LiveLoaderTest {
 		assertEquals(plain, cellar.describe());
 	}
 
+	/** The library has started long ago, and only then it starts the mods that use it. */
+	@Test
+	@Order(3)
+	void aLibraryStartsWhoComesLater() throws Exception {
+		String uses = "\"depends\": {\"mod-l\": \"*\"}, \"entrypoints\": {\"main\": [\"mod.l.Visitor\"], \"mod-l\": [\"mod.l.Visitor\"]}";
+		assertEquals(List.of(), bring(jar("mod-l", "mod/l", "\"entrypoints\": {\"main\": [\"mod.l.ModL\"]}")).problems());
+		assertEquals(List.of(), bring(jar("mod-v", null, uses)).problems());
+		assertEquals(List.of("arrived", "started"), Visitor.STEPS);
+		assertEquals(List.of(), bring(jar("mod-w", null, uses.replace("\"main\": [\"mod.l.Visitor\"], ", ""))).problems());
+		assertEquals(List.of("arrived", "started", "arrived"), Visitor.STEPS, "the first one is not started again");
+	}
+
 	private static List<String> names(BitSet gates) {
 		return gates.stream().mapToObj(Gates::nameOf).sorted().toList();
 	}
@@ -322,16 +337,17 @@ class LiveLoaderTest {
 	void aBrokenModStaysOff() throws Exception {
 		SwitchBoard.set("mod-a", false);
 		List<String> steps = new ArrayList<>();
+		LiveLoader.afterStart(() -> steps.add("the next one runs"));
 		LiveLoader.afterStart(() -> {
 			throw new IllegalStateException("one step fails");
 		});
-		LiveLoader.afterStart(() -> steps.add("the next one runs"));
+		LiveLoader.afterStart(() -> steps.add("the newest one is the first"));
 		Joined joined = bring(jar("mod-h", "mod/h", "\"entrypoints\": {\"main\": [\"mod.h.ModH\"]}, \"depends\": {\"mod-a\": \"*\"}"), jar("mod-n", null, "\"depends\": {\"mod-h\": \"*\"}"));
 		assertEquals(Set.of("mod-h", "mod-n"), joined.broken());
 		assertEquals(Set.of(), joined.on());
 		assertEquals(Set.of(), joined.woken());
 		assertEquals(2, joined.problems().size());
-		assertEquals(List.of("the next one runs"), steps);
+		assertEquals(List.of("the newest one is the first", "the next one runs"), steps);
 		assertFalse(Gates.isOn("mod-h") || Gates.isOn("mod-n") || Gates.isOn("mod-a"));
 		SwitchBoard.set("mod-a", true);
 	}
@@ -377,12 +393,15 @@ class LiveLoaderTest {
 	@Order(7)
 	void mixinsStillFitIntoWhatWasOpened() throws Exception {
 		assertEquals("a gray door", new Safe().look());
+		assertEquals("dust7", ModG.peek(new Attic()));
 		assertEquals(Set.of("mod-rust"), bring(jar("mod-rust", "mod/rust", Map.of(
-				"mod-rust.mixins.json", text(mixins("mod.rust.mixin", "SafeMixin")),
+				"mod-rust.mixins.json", text(mixins("mod.rust.mixin", "SafeMixin\", \"AtticMixin")),
 				"fabric.mod.json", text(about("mod-rust", "\"mixins\": [\"mod-rust.mixins.json\"]"))))).on());
 		assertEquals("a rusty gray door", new Safe().look());
+		assertEquals("dust8", ModG.peek(new Attic()));
 		SwitchBoard.set("mod-rust", false);
 		assertEquals("a gray door", new Safe().look());
+		assertEquals("dust7", ModG.peek(new Attic()));
 	}
 
 	@Test

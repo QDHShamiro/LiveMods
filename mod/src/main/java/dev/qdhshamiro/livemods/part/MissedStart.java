@@ -1,8 +1,13 @@
 package dev.qdhshamiro.livemods.part;
 
 import java.util.BitSet;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 //? if >=1.21
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
@@ -16,31 +21,123 @@ import net.fabricmc.fabric.impl.client.rendering.LayeredDrawerWrapperImpl;
 *///?}
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
+import dev.qdhshamiro.livemods.engine.boost.LateObjects;
 //? if >=1.21.4 <1.21.6
 //import dev.qdhshamiro.livemods.mixin.HudAccess;
 
 /** The game and the world have started without the new mods. {@link SessionPart} goes on from here. */
 public final class MissedStart extends LatePart {
+	private static final Logger LOG = LogUtils.getLogger();
+	private static final long LONGEST_WAIT = TimeUnit.SECONDS.toNanos(15);
+	private static final int LONGEST_TICK = 1;
+	/** Mods join in the middle of a turn, and the rest of it does not know them yet. */
+	private static final int WHOLE_TURN = 2;
+	private static final Queue<News> NEWS = new ConcurrentLinkedQueue<>();
+	/** How often the game has gone through a tick and has drawn after it. */
+	private static volatile int turns;
+	private static boolean hasTicked;
+
+	/** What new mods still have to hear about a world, in its own thread. */
+	private record News(MinecraftServer server, Runnable telling, int turn, long since) {
+		/** Mods finish their own start in the first tick of the game or when it draws after it, and no world opens before that. */
+		boolean isDue() {
+			return turns - turn >= WHOLE_TURN || System.nanoTime() - since > LONGEST_WAIT;
+		}
+
+		/** A mod that fails here must not end the world. */
+		void tell() {
+			try {
+				telling.run();
+			} catch (RuntimeException | LinkageError e) {
+				LOG.error("A new mod failed in the open world", e);
+			}
+		}
+	}
+
+	public MissedStart() {
+		ClientTickEvents.END_CLIENT_TICK.register(client -> hasTicked = true);
+	}
+
+	/** The game calls this whenever it has drawn. */
+	public static void drawn() {
+		HeldWorld.letGo();
+		if (hasTicked) turns = turns + 1; // only this thread writes
+		hasTicked = false;
+	}
+
+	/** @param telling runs in the thread of the world, in the order of these calls */
+	static void tellLater(MinecraftServer server, Runnable telling) {
+		NEWS.removeIf(each -> each.server != server); // it has closed in the meantime
+		NEWS.add(new News(server, telling, turns, System.nanoTime()));
+	}
+
+	/**
+	 * A world asks this before it takes packets and before it moves on. A new mod has to know the world by then.
+	 *
+	 * @return false if it has to stand still, because a mod is not ready for it
+	 */
+	public static boolean tellNews() {
+		for (News each : NEWS) {
+			if (!each.server.isSameThread()) continue;
+			if (!each.isDue()) return false;
+			if (NEWS.remove(each)) each.tell();
+		}
+		return true;
+	}
+
 	@Override
 	public String name() {
 		return "start";
 	}
 
+	/** In the middle of a tick the hooks of a mod would run in a world that nobody has told it about. */
+	@Override
+	void expect(Minecraft client) {
+		HeldWorld.hold(client, LONGEST_TICK);
+	}
+
 	@Override
 	void tell(Minecraft client, BitSet mods) {
+		Consumer<Object> missed = LateObjects.missed(mods);
+		MinecraftServer server = client.getSingleplayerServer();
+		if (server != null) tellLater(server, () -> tell(server, mods, missed));
+
 		//? if >=1.21.4 <1.21.6
 		//Listeners.of(HudLayerRegistrationCallback.EVENT, mods).register(new LayeredDrawerWrapperImpl(((HudAccess) client.gui).livemods$layers()));
-		Listeners.of(ClientLifecycleEvents.CLIENT_STARTED, mods).onClientStarted(client);
-		MinecraftServer server = client.getSingleplayerServer();
-		if (server != null) server.execute(() -> tell(server, mods));
+		clientStarted(client, mods);
+		tellTags(client, mods);
 		if (client.level == null) return;
-		Listeners.of(CommonLifecycleEvents.TAGS_LOADED, mods).onTagsLoaded(client.level.registryAccess(), true);
+		missed.accept(client.level);
 		//? if >=1.21
 		worldChanged(client, mods);
+	}
+
+	/** Mods look in their files for what belongs to a tag, so they hear this again when they have read those. */
+	static void tellTags(Minecraft client, BitSet mods) {
+		if (client.level != null) Listeners.of(CommonLifecycleEvents.TAGS_LOADED, mods).onTagsLoaded(client.level.registryAccess(), true);
+	}
+
+	/** There is no world yet when the game starts. Some mods only prepare what they have for one, others trip over it. */
+	private static void clientStarted(Minecraft client, BitSet mods) {
+		ClientLevel level = client.level;
+		LocalPlayer player = client.player;
+		client.level = null;
+		client.player = null;
+		try {
+			Listeners.of(ClientLifecycleEvents.CLIENT_STARTED, mods).onClientStarted(client);
+		} finally {
+			client.level = level;
+			client.player = player;
+		}
 	}
 
 	//? if >=1.21 {
@@ -54,9 +151,12 @@ public final class MissedStart extends LatePart {
 	}
 	//?}
 
-	private static void tell(MinecraftServer server, BitSet mods) {
+	private static void tell(MinecraftServer server, BitSet mods, Consumer<Object> missed) {
 		Listeners.of(ServerLifecycleEvents.SERVER_STARTING, mods).onServerStarting(server);
-		for (ServerLevel level : server.getAllLevels()) Listeners.of(ServerWorldEvents.LOAD, mods).onWorldLoad(server, level);
+		for (ServerLevel level : server.getAllLevels()) {
+			missed.accept(level);
+			Listeners.of(ServerWorldEvents.LOAD, mods).onWorldLoad(server, level);
+		}
 		Listeners.of(ServerLifecycleEvents.SERVER_STARTED, mods).onServerStarted(server);
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			Listeners.of(ServerPlayConnectionEvents.INIT, mods).onPlayInit(player.connection, server);

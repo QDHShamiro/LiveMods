@@ -10,6 +10,7 @@ import net.minecraft.client.MouseHandler;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.main.GameConfig;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -18,8 +19,10 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.resources.ReloadInstance;
+import net.minecraft.world.level.Level;
 
 import com.mojang.blaze3d.platform.Window;
 
@@ -51,6 +54,7 @@ public final class MissedCreation extends LatePart {
 	public static void prepare() {
 		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, Window.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
 				SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
+		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class); // MissedStart tells them
 		//? if <26.2
 		LateObjects.value(MultiBufferSource.BufferSource.class, () -> Minecraft.getInstance().renderBuffers().bufferSource());
 		LateObjects.value(ReloadInstance.class, () -> LOADED);
