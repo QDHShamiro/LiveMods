@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 
 import org.objectweb.asm.Type;
 import org.spongepowered.asm.logging.ILogger;
@@ -40,12 +42,33 @@ final class Finals {
 	private static final Deque<Undo> BEFORE = new ArrayDeque<>();
 	/** By name and desc of a field the code that reaches it through {@link Links#member}, where Java does not show it. */
 	private static final Map<String, Map<Class<?>, Class<?>>> LINKED = new HashMap<>();
+	private static final List<BiConsumer<Object, Object>> LISTENERS = new CopyOnWriteArrayList<>();
+	/** What they have heard since {@link #hold()}, the last one first. */
+	private static final Deque<Swap> SWAPS = new ArrayDeque<>();
 	private static boolean held;
 	private static int times;
 	private static boolean isWaiting;
 
 	private interface Undo {
 		void run() throws Throwable;
+	}
+
+	/** Another object has taken the place of the one that the game had made for a static field. */
+	private record Swap(Object old, Object next) {
+		/** Never under the lock: a listener may wait for a thread that wants to write a value. */
+		void tell() {
+			for (BiConsumer<Object, Object> listener : LISTENERS) {
+				try {
+					listener.accept(old, next);
+				} catch (RuntimeException | LinkageError e) {
+					LOG.warn("Some part of the game still uses an old value", e);
+				}
+			}
+		}
+
+		Swap back() {
+			return new Swap(next, old);
+		}
 	}
 
 	/** What Java only shows to itself. */
@@ -104,7 +127,10 @@ final class Finals {
 			synchronized (Finals.class) {
 				if (held) {
 					Object before = get.invokeExact(object);
-					BEFORE.push(() -> set.invokeExact(object, before));
+					// without the braces Java takes it for a call that returns something, and that fails
+					BEFORE.push(() -> {
+						set.invokeExact(object, before);
+					});
 				}
 				set.invokeExact(object, value);
 				if (isFinal) changed(this);
@@ -113,7 +139,15 @@ final class Finals {
 
 		/** The statement of the game that prepares a static field has run once more. */
 		void again(Object value) throws Throwable {
-			write(null, filled(value, (Object) get.invokeExact((Object) null)));
+			Object old = (Object) get.invokeExact((Object) null);
+			Object next = filled(value, old);
+			write(null, next);
+			if (old == next || old == null || next == null || type.isPrimitive()) return;
+			Swap swap = new Swap(old, next);
+			synchronized (Finals.class) {
+				if (held) SWAPS.push(swap);
+			}
+			swap.tell();
 		}
 
 		String key() {
@@ -155,6 +189,11 @@ final class Finals {
 		return Spot.AGAIN.bindTo(Spot.of(owner, name, type, true)).asType(MethodType.methodType(void.class, type));
 	}
 
+	/** @see LateMods#whenReplaced */
+	static void whenReplaced(BiConsumer<Object, Object> listener) {
+		LISTENERS.add(listener);
+	}
+
 	/** The game has put things into the old list since it was made. */
 	@SuppressWarnings("unchecked")
 	private static Object filled(Object next, Object old) {
@@ -178,20 +217,27 @@ final class Finals {
 	static synchronized void release() {
 		held = false;
 		BEFORE.clear();
+		SWAPS.clear();
 		showAll();
 	}
 
 	/** Like {@link #release()}, but with the values from before. */
-	static synchronized void undo() {
-		held = false;
-		while (!BEFORE.isEmpty()) {
-			try {
-				BEFORE.pop().run();
-			} catch (Throwable e) {
-				LOG.error("A value of the game stays changed", e);
+	static void undo() {
+		List<Swap> swaps;
+		synchronized (Finals.class) {
+			held = false;
+			while (!BEFORE.isEmpty()) {
+				try {
+					BEFORE.pop().run();
+				} catch (Throwable e) {
+					LOG.error("A value of the game stays changed", e);
+				}
 			}
+			swaps = List.copyOf(SWAPS);
+			SWAPS.clear();
+			showAll();
 		}
-		showAll();
+		for (Swap each : swaps) each.back().tell();
 	}
 
 	private static void changed(Spot spot) {

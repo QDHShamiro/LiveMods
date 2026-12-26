@@ -18,8 +18,31 @@ public final class KeepGoing {
 		//?} else {
 		/*while (!RenderSystem.getModelViewStack().clear()) RenderSystem.getModelViewStack().popPose();
 		*///?}
+		//? if >=26.2 {
+		/*try {
+			giveBackPicture(Minecraft.getInstance());
+		} catch (RuntimeException e) {
+			problem.addSuppressed(e);
+			return false;
+		}
+		*///?}
 		return true;
 	}
+
+	//? if >=26.2 {
+	/*// The game has taken the next picture of the window for this frame. As long as it has one, it does not draw any more.
+	private static void giveBackPicture(Minecraft client) {
+		var window = client.windowSurface();
+		if (!window.isAcquired()) return;
+		try {
+			var picture = client.gameRenderer.mainRenderTarget().getColorTextureView();
+			if (picture != null) window.blitFromTexture(RenderSystem.getDevice().createCommandEncoder(), picture);
+			RenderSystem.getDevice().createCommandEncoder().submit();
+		} finally {
+			window.present();
+		}
+	}
+	*///?}
 
 	/** Runs a tick of the world of a single player, which has a thread of its own. */
 	public static void tick(Runnable tick) {

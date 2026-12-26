@@ -111,14 +111,19 @@ final class GateWriter {
 
 	/** Calls another method of the same shape with the same arguments. */
 	static InsnList returnCall(MethodNode method, int opcode, String owner, String name, boolean ownerIsInterface) {
+		return returnCall(method, opcode, owner, name, method.desc, ownerIsInterface);
+	}
+
+	/** @param desc of the other method, its types may only be wider */
+	static InsnList returnCall(MethodNode method, int opcode, String owner, String name, String desc, boolean ownerIsInterface) {
 		InsnList out = new InsnList();
 		if (opcode != Opcodes.INVOKESTATIC) out.add(new VarInsnNode(Opcodes.ALOAD, 0));
 		Type[] args = Type.getArgumentTypes(method.desc);
 		for (int i = 0; i < args.length; i++) {
 			out.add(new VarInsnNode(args[i].getOpcode(Opcodes.ILOAD), slot(method, args, i)));
 		}
-		out.add(new MethodInsnNode(opcode, owner, name, method.desc, ownerIsInterface));
-		out.add(new InsnNode(Type.getReturnType(method.desc).getOpcode(Opcodes.IRETURN)));
+		out.add(new MethodInsnNode(opcode, owner, name, desc, ownerIsInterface));
+		leave(out, Type.getReturnType(desc), Type.getReturnType(method.desc));
 		return out;
 	}
 

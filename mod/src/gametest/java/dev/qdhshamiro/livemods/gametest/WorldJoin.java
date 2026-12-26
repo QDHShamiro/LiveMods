@@ -6,9 +6,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -17,6 +19,8 @@ import com.google.gson.GsonBuilder;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.Version;
+import net.fabricmc.loader.api.VersionParsingException;
 
 import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.boost.LateMods;
@@ -33,10 +37,11 @@ final class WorldJoin {
 	/**
 	 * @param problem why it needs a restart, null if it joined
 	 * @param crash   what ended the game, null if it goes on
+	 * @param over    whether this game says nothing about other mods any more
 	 * @param waits   hooks that only work from the next start on
 	 * @param notes   errors since it joined
 	 */
-	private record Result(String problem, String crash, List<String> waits, List<String> notes) {
+	private record Result(String problem, String crash, boolean over, List<String> waits, List<String> notes) {
 	}
 
 	private static final int TICKS = 20;
@@ -52,6 +57,8 @@ final class WorldJoin {
 	private final LogWatch log;
 	private final Path report;
 	private final Map<String, Result> results = new LinkedHashMap<>();
+	/** Errors that were there before. A mod that complains all the time does not count for the ones after it. */
+	private final Set<String> said = new HashSet<>();
 	/** The jar that is on its way into the game, and since when. */
 	private volatile String current;
 	private volatile long since;
@@ -78,12 +85,17 @@ final class WorldJoin {
 			for (Path jar : List.copyOf(waiting)) {
 				String name = jar.getFileName().toString();
 				// stays like this if the game does not survive it
-				write(name, new Result(null, "the game ended when it was added", List.of(), List.of()));
+				write(name, new Result(null, "the game ended when it was added", false, List.of(), List.of()));
 				since = System.nanoTime();
 				current = name;
 				Result result = join(jar);
 				current = null;
 				remove(name);
+				if (result.over()) {
+					write(name, result);
+					System.out.flush();
+					Runtime.getRuntime().halt(0); // the test cannot leave a world where nobody is
+				}
 				if (result.problem() == null) {
 					waiting.remove(jar);
 					refused.remove(name);
@@ -112,7 +124,7 @@ final class WorldJoin {
 					for (StackTraceElement line : thread.getValue()) System.out.println("\tat " + line);
 					if (thread.getKey().getName().equals("Render thread")) where = Stream.of(thread.getValue()).limit(DEEP).map(StackTraceElement::toString).collect(Collectors.joining(" < "));
 				}
-				write(jar, new Result(null, "the game stood still at " + where, List.of(), List.of()));
+				write(jar, new Result(null, "the game stood still at " + where, false, List.of(), List.of()));
 				System.out.flush();
 				Runtime.getRuntime().halt(1);
 			}
@@ -122,7 +134,7 @@ final class WorldJoin {
 	}
 
 	private Result join(Path late) throws IOException {
-		log.take();
+		unseen(log.take());
 		Path jar = AddingChecks.MODS.resolve(late.getFileName());
 		Files.copy(late, jar, StandardCopyOption.REPLACE_EXISTING);
 		String problem;
@@ -140,19 +152,33 @@ final class WorldJoin {
 		}
 		if (problem != null) {
 			Files.deleteIfExists(jar);
-			return new Result(problem, null, waits, notes);
+			return new Result(problem, null, false, waits, notes);
 		}
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);
-		// it would not count for the mods after this one either
-		if (context.computeOnClient(client -> client.level == null)) notes.add("the player is not in the world any more");
-		else if (!ToggleTest.isDrawn(context)) notes.add("nothing is drawn any more");
+		boolean left = context.computeOnClient(client -> client.level == null);
+		boolean over = left || !ToggleTest.isDrawn(context);
+		if (over) notes.add(left ? "the player is not in the world any more" : "nothing is drawn any more");
 		JarInfo wanted = JarInfo.read(late);
 		String runs = FabricLoader.getInstance().getModContainer(wanted.id()).map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("none");
-		if (!runs.equals(wanted.version())) notes.add("the game has version " + runs + " and not " + wanted.version());
-		notes.addAll(log.take());
+		if (!runs.equals(asFabric(wanted.version()))) notes.add("the game has version " + runs + " and not " + wanted.version());
+		notes.addAll(unseen(log.take()));
 		String error = notes.stream().filter(note -> note.contains(CAUGHT)).findFirst().orElse(null);
-		return new Result(error, null, waits, notes.stream().distinct().toList());
+		return new Result(error, null, over, waits, notes.stream().distinct().toList());
+	}
+
+	/** The ones that nobody has seen before in this game. */
+	private List<String> unseen(List<String> errors) {
+		return errors.stream().filter(error -> said.add(error.replaceAll("0x[0-9a-f]+|@[0-9a-f]{4,}|\\d+", "#"))).toList();
+	}
+
+	/** Fabric writes some versions in another way, 1.04 becomes 1.4. */
+	private static String asFabric(String version) {
+		try {
+			return Version.parse(version).getFriendlyString();
+		} catch (VersionParsingException e) {
+			return version;
+		}
 	}
 
 	private synchronized void put(String jar, Result result) {

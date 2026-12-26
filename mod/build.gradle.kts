@@ -21,7 +21,6 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed < "1.21.10" || stonecutter.current.parsed >= "26.4") add("CommandsMixin")
     // Fabric takes keys at any time before that, nothing has to be changed then
     if (stonecutter.current.parsed >= "1.19.4") add("KeyBindingRegistryMixin")
-    if (stonecutter.current.parsed >= "1.19.3") add("HolderAccess")
     if (stonecutter.current.parsed >= "1.20") add("CreativeTabsAccess")
     // the next game can load next to this one, 26.3 has no way to hide its window
     if (stonecutter.current.parsed >= "1.20") add("QuickPlayAccess")

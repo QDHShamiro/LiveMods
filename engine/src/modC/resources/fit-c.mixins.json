@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.fit",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["BookShelfMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

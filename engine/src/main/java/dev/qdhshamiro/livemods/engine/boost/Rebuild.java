@@ -75,7 +75,8 @@ final class Rebuild {
 		this.added = added.stream().map(IMixinInfo::getClassName).collect(Collectors.toSet());
 	}
 
-	private ClassNode before() throws NotLiveException {
+	/** @return the class without any mixins */
+	ClassNode before() throws NotLiveException {
 		try {
 			byte[] code = FabricLauncherBase.getLauncher().getClassByteArray(shape.type.getName(), true);
 			if (code != null) return Reshaper.read(code, ClassReader.EXPAND_FRAMES);
@@ -144,7 +145,7 @@ final class Rebuild {
 		Map<String, List<String>> next = new HashMap<>();
 		Map<String, String> descs = new HashMap<>();
 		for (MethodNode method : node.methods) {
-			if (!Names.isInvented(method.name)) continue;
+			if (!Names.isInvented(method.name) && known.getOrDefault(key(method), List.of()).stream().noneMatch(Names::isFree)) continue;
 			next.computeIfAbsent(key(method), key -> new ArrayList<>()).add(method.name);
 			descs.put(key(method), method.desc);
 		}
@@ -172,7 +173,7 @@ final class Rebuild {
 					given.add(then.get(i) + desc);
 					if (!name.equals(then.get(i))) names.put(name + desc, then.get(i));
 				} else if (taken.contains(name + desc)) {
-					names.put(name + desc, free(name, desc, taken));
+					names.put(name + desc, Names.free(name, desc, taken));
 				}
 			}
 		});
@@ -180,20 +181,14 @@ final class Rebuild {
 		for (MethodNode method : node.methods) {
 			if (!added.contains(mixinOf(method.visibleAnnotations)) || names.containsKey(method.name + method.desc) || !given.contains(method.name + method.desc)) continue;
 			if ((method.access & Opcodes.ACC_PRIVATE) == 0) throw new NotLiveException("two mods add " + method.name);
-			names.put(method.name + method.desc, free(method.name, method.desc, taken));
+			names.put(method.name + method.desc, Names.free(method.name, method.desc, taken));
 		}
 		for (FieldNode field : node.fields) {
 			if (!added.contains(mixinOf(field.visibleAnnotations)) || names.containsKey(field.name + field.desc) || !given.contains(field.name + field.desc)) continue;
 			if ((field.access & Opcodes.ACC_PRIVATE) == 0) throw new NotLiveException("two mods add " + field.name);
-			names.put(field.name + field.desc, free(field.name, field.desc, taken));
+			names.put(field.name + field.desc, Names.free(field.name, field.desc, taken));
 		}
 		return names;
-	}
-
-	private static String free(String name, String desc, Set<String> taken) {
-		int number = 0;
-		while (!taken.add(name + '$' + number + desc)) number++;
-		return name + '$' + number;
 	}
 
 	/**

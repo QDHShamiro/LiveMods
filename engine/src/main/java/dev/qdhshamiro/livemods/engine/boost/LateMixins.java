@@ -320,6 +320,16 @@ final class LateMixins implements IExtension {
 		}
 	}
 
+	/** @return internal names of the classes that these retired files change */
+	Set<String> targetsOf(Set<String> names) {
+		Set<String> found = new HashSet<>();
+		for (Object each : retired) {
+			if (!names.contains(((IMixinConfig) each).getName())) continue;
+			for (String target : ((IMixinConfig) each).getTargets()) found.add(target.replace('.', '/'));
+		}
+		return found;
+	}
+
 	/** Whether this mixin belongs to a copy that has been replaced. */
 	boolean isRetired(String mixin) {
 		return retiredMixins.contains(mixin);

@@ -35,6 +35,7 @@ import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.mixin.FabricUtil;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.spongepowered.asm.mixin.injection.throwables.InjectionError;
+import org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException;
 import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.transformers.MixinClassWriter;
 import org.spongepowered.asm.util.asm.MarkerNode;
@@ -110,11 +111,15 @@ final class Reshaper {
 		return writer.toByteArray();
 	}
 
-	/** Step 1: finds out what the class would look like and what is new. */
-	void merge(LateMixins mixin) throws NotLiveException {
+	/**
+	 * Step 1: finds out what the class would look like and what is new.
+	 *
+	 * @param leaves whether a mod without a switch goes out of the class
+	 */
+	void merge(LateMixins mixin, boolean leaves) throws NotLiveException {
 		ClassNode file = members.raw(shape.loaded.name);
 		members.know(shape.loaded);
-		if (mixins.isEmpty()) { // only here because of what a child gets
+		if (mixins.isEmpty() && !leaves) { // only here because of what a child gets
 			accept(mixin, read(shape.complete, ClassReader.EXPAND_FRAMES));
 			return;
 		}
@@ -125,12 +130,24 @@ final class Reshaper {
 		// on top of the old copy, mixins would find places taken, so only the whole class new will do
 		boolean replaces = mixin.hasRetired(node);
 		if (replaces) mixin.removeRetired(node);
-		NotLiveException problem = layer(mixin, node);
 		SortedSet<IMixinInfo> all = mixin.mixinsFor(shape.type.getName());
-		if (replaces || all.size() > mixins.size()) {
+		Rebuild rebuild = replaces || all.size() > mixins.size() ? new Rebuild(shape, mixin, all, mixins) : null;
+		NotLiveException problem = null;
+		if (!mixins.isEmpty()) {
+			try {
+				problem = layer(mixin, node);
+			} catch (NotLiveException e) {
+				if (rebuild == null) throw e;
+				// what the others have made of the class is in the way, so it only shows on a clean one what to prepare
+				problem = e;
+				node = rebuild.before();
+				layer(mixin, node);
+			}
+		}
+		if (rebuild != null) {
 			Map<String, List<Hook>> layered = HookRegistry.all();
 			try {
-				node = rebuild(new Rebuild(shape, mixin, all, mixins), node, untouched);
+				node = rebuild(rebuild, node, untouched);
 			} catch (NotLiveException e) {
 				if (replaces) throw e;
 				if (problem != null) {
@@ -183,8 +200,8 @@ final class Reshaper {
 		try {
 			mixin.apply(node, mixins);
 		} catch (NotLiveException e) {
-			// this one comes at the very end, when everything to prepare is there already
-			if (!(e.getCause() instanceof InjectionError)) throw e;
+			// hooks have their turn at the very end, when everything to prepare is there already
+			if (!(e.getCause() instanceof InjectionError || e.getCause() instanceof InvalidInjectionException)) throw e;
 			problem = e;
 		}
 		node.methods.remove(probe);
