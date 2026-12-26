@@ -100,7 +100,7 @@ public final class LiveLoader {
 		return Start.isRunning();
 	}
 
-	/** Only while mods start: the step runs once when all of them have started, also if one of them failed. */
+	/** Only while mods start: the step runs once when all of them have started, also if one of them failed. The newest step is the first. */
 	public static void afterStart(Runnable step) {
 		Start.after(step);
 	}

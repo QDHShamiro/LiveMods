@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.qdhshamiro.livemods.part.MissedCreation;
+import dev.qdhshamiro.livemods.part.MissedStart;
 import dev.qdhshamiro.livemods.restart.GameRestart;
 import dev.qdhshamiro.livemods.restart.KeepGoing;
 
@@ -52,6 +53,11 @@ abstract class MinecraftMixin {
 	@Inject(method = "stop", at = @At("HEAD"))
 	private void livemods$closed(CallbackInfo info) {
 		GameRestart.rescue().closed();
+	}
+
+	@Inject(method = "runTick", at = @At("RETURN"))
+	private void livemods$drawn(boolean isTicking, CallbackInfo info) {
+		MissedStart.drawn();
 	}
 
 	@Inject(method = "destroy", at = @At("HEAD"))

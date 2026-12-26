@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.fill",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["PlantMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

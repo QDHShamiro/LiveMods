@@ -1,5 +1,6 @@
 package mod.d;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -10,6 +11,7 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 /** Many mods decide with such a class which of their mixins are used. Mixin loads it while it reads the file. */
 public final class Plugin implements IMixinConfigPlugin {
 	private static final Choice CHOICE = new Choice();
+	private static final Set<String> STARTED = new HashSet<>();
 
 	/** One more class to load. */
 	private static final class Choice {
@@ -18,8 +20,10 @@ public final class Plugin implements IMixinConfigPlugin {
 		}
 	}
 
+	/** Those of some mods only do that once in a game. */
 	@Override
 	public void onLoad(String mixinPackage) {
+		if (!STARTED.add(mixinPackage)) throw new IllegalStateException(mixinPackage + " starts twice");
 	}
 
 	@Override

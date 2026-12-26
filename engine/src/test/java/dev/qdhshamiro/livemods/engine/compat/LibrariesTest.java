@@ -2,17 +2,25 @@ package dev.qdhshamiro.livemods.engine.compat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
+import org.junit.jupiter.api.io.TempDir;
 
 import dev.architectury.event.Event;
 import dev.architectury.event.EventFactory;
@@ -21,6 +29,7 @@ import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import mini.game.Listener;
 import fuzs.puzzleslib.fabric.api.event.v1.FabricLifecycleEvents;
 import mod.a.ModA;
@@ -35,8 +44,8 @@ class LibrariesTest {
 
 	private static final String LIBRARY = Library.class.getName() + "#INSTANCE";
 	private static final Libraries TESTED = new Libraries(List.of(
-			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null),
-			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"))), () -> LOG);
+			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null),
+			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"), List.of(Names.class.getName() + "#INSTANCE.closed.close"))), () -> LOG);
 
 	/** Keeps its callbacks like MaLiLib. */
 	static final class Library {
@@ -54,6 +63,27 @@ class LibrariesTest {
 			List<String> log = new ArrayList<>();
 			listeners.forEach(listener -> listener.hear(log));
 			return log;
+		}
+	}
+
+	/** Mods only write into it at the start of the game, as with XaeroLib. */
+	public static final class Names {
+		static final Names INSTANCE = new Names();
+		private final List<String> all = new ArrayList<>();
+		private boolean closed;
+
+		/** How a mod starts. */
+		public static void start() {
+			INSTANCE.add("late");
+		}
+
+		private void add(String name) {
+			if (closed) throw new IllegalStateException("too late for " + name);
+			all.add(name);
+		}
+
+		public void close() {
+			closed = true;
 		}
 	}
 
@@ -150,6 +180,22 @@ class LibrariesTest {
 		FabricLifecycleEvents.LOAD_COMPLETE.register(ModA.worker(() -> LOG.add("a knows from Puzzles Lib")));
 		assertEquals(List.of(), SwitchBoard.joined(Set.of(A)));
 		assertEquals(List.of("a starts", "a started", "a knows from Puzzles Lib"), LOG);
+	}
+
+	@Test
+	void closedListsOpenForNewMods(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
+		Names names = Names.INSTANCE;
+		names.close();
+		Path jar = game.resolve("late.jar");
+		try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
+			out.putNextEntry(new ZipEntry("fabric.mod.json"));
+			String about = "{\"schemaVersion\": 1, \"id\": \"late\", \"version\": \"1.0.0\", \"entrypoints\": {\"main\": [\"" + Names.class.getName() + "::start\"]}}";
+			out.write(about.getBytes(StandardCharsets.UTF_8));
+		}
+		LiveLoader loader = new LiveLoader(game);
+		assertEquals(List.of(), loader.join(loader.look(List.of(jar))).problems());
+		assertEquals(List.of("late"), names.all);
+		assertThrows(IllegalStateException.class, () -> names.add("later"));
 	}
 
 	private static List<String> heard(Event<Listener> event) {

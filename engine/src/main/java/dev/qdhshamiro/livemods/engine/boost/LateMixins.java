@@ -86,6 +86,8 @@ final class LateMixins implements IExtension {
 	private final Set<String> retiredMixins = new HashSet<>();
 	/** What Mixin has not used at the start and never will. */
 	private final Set<Config> unused = Set.copyOf(Mixins.getConfigs());
+	/** Configs of mods that are still joining. No class gets their mixins for now. */
+	private final List<IMixinConfig> paused = new ArrayList<>();
 	private int round;
 	private boolean applying;
 	/** Classes that other code has loaded, or is just loading. */
@@ -199,10 +201,11 @@ final class LateMixins implements IExtension {
 		return names;
 	}
 
-	/** Reads the configs. From now on their mixins go into every class that gets loaded. */
+	/** Reads the configs, if they are not only paused. From now on their mixins go into every class that gets loaded. */
 	List<IMixinConfig> add(List<MixinFile> files) throws NotLiveException {
 		List<String> strays = strays();
 		if (!strays.isEmpty()) LOG.warn("Nobody uses {}, they came after the start of the game", strays);
+		if (isPaused()) return goOn();
 		Set<String> names = new HashSet<>();
 		for (MixinFile file : files) {
 			if (registered.contains(file.name()) || !names.add(file.name())) throw new NotLiveException("Its file " + file.name() + " was already used since the game started");
@@ -343,16 +346,43 @@ final class LateMixins implements IExtension {
 		return mixins;
 	}
 
+	/**
+	 * No class gets these mixins until they are added again. Nobody reads them again then: the class with which some mods
+	 * decide about their mixins does not start twice.
+	 */
+	void pause(List<MixinFile> files) {
+		Set<String> names = names(files);
+		for (Object each : List.copyOf(configs)) {
+			if (each instanceof IMixinConfig config && names.contains(config.getName()) && configs.remove(config)) paused.add(config);
+		}
+	}
+
+	boolean isPaused() {
+		return !paused.isEmpty();
+	}
+
+	@SuppressWarnings("unchecked") // Mixin does not show the class of its configs
+	private List<IMixinConfig> goOn() {
+		List<IMixinConfig> again = List.copyOf(paused);
+		((Collection<IMixinConfig>) configs).addAll(again);
+		paused.clear();
+		return again;
+	}
+
+	private static Set<String> names(List<MixinFile> files) {
+		return files.stream().map(MixinFile::name).collect(Collectors.toSet());
+	}
+
 	/** Mixin forgets the files, so that they can join later. */
 	void remove(List<MixinFile> files) {
-		forget(files.stream().map(MixinFile::name).toList());
+		forget(names(files));
 	}
 
 	private void forget(Collection<String> names) {
 		registered.removeAll(names);
 		known.keySet().removeAll(names);
 		Mixins.getConfigs().removeIf(config -> names.contains(config.getName()));
-		for (Collection<?> some : List.of(pending, configs)) {
+		for (Collection<?> some : List.of(pending, configs, paused)) {
 			for (Object config : List.copyOf(some)) {
 				if (!names.contains(((IMixinConfig) config).getName())) continue;
 				some.remove(config);
@@ -399,7 +429,7 @@ final class LateMixins implements IExtension {
 	void apply(ClassNode node, SortedSet<IMixinInfo> mixins) throws NotLiveException {
 		applying = true;
 		round++;
-		List<MethodNode> closed = closeAgain(node);
+		Map<MethodNode, Integer> closed = closeAgain(node);
 		try {
 			for (IMixinInfo mixin : mixins) forgetNames(mixin);
 			Object context = newContext.newInstance(environment, extensions, session, node.name.replace('/', '.'), node, mixins);
@@ -410,21 +440,27 @@ final class LateMixins implements IExtension {
 		} catch (ReflectiveOperationException e) {
 			throw new NotLiveException("Mixin does not apply mixins now", e);
 		} finally {
-			for (MethodNode method : closed) method.access = method.access & ~Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED;
+			closed.forEach((method, open) -> method.access = method.access & ~Opcodes.ACC_PRIVATE | open);
 			applying = false;
 		}
 	}
 
-	/** Mixin only finds the private methods of a class if they still say that they are, and {@link OpenGame} has changed that. */
-	private static List<MethodNode> closeAgain(ClassNode node) {
+	/**
+	 * Mixin only finds the private methods of a class if they still say that they are. {@link OpenGame} has changed that,
+	 * and so have mods that joined after Mixin has read the class.
+	 *
+	 * @return how open they were
+	 */
+	private static Map<MethodNode, Integer> closeAgain(ClassNode node) {
 		ClassInfo info = ClassInfo.forName(node.name);
-		List<MethodNode> closed = new ArrayList<>();
+		Map<MethodNode, Integer> closed = new HashMap<>();
 		for (MethodNode method : node.methods) {
-			if (info == null || (method.access & Opcodes.ACC_PROTECTED) == 0) continue;
-			ClassInfo.Method known = info.findMethod(method.name, method.desc, ClassInfo.INCLUDE_ALL);
+			int open = method.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED);
+			if (info == null || open == 0) continue;
+			ClassInfo.Method known = info.findMethod(method.name, method.desc, ClassInfo.INCLUDE_ALL | ClassInfo.INCLUDE_INITIALISERS);
 			if (known == null || !known.isPrivate()) continue;
-			method.access = method.access & ~Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE;
-			closed.add(method);
+			method.access = method.access & ~open | Opcodes.ACC_PRIVATE;
+			closed.put(method, open);
 		}
 		return closed;
 	}
