@@ -102,7 +102,6 @@ final class Rebuild {
 	ClassNode run(ClassNode layered, List<InsnList> prepares, InsnList fields) throws NotLiveException {
 		ClassNode node = before();
 		mixin.apply(node, all);
-		node.methods.removeIf(method -> method.name.equals("<clinit>"));
 		Map<String, String> old = oldNames(node);
 		Map<String, String> names = namesIn(node, old, layered);
 		Names.change(node, old);

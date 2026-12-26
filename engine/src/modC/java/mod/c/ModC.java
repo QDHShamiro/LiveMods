@@ -46,6 +46,9 @@ public final class ModC {
 		}
 	}
 
+	/** Set when the mod starts. */
+	public static String greeting;
+
 	private ModC() {
 	}
 

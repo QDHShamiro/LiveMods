@@ -21,6 +21,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
+import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.change.Change;
 import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
@@ -348,12 +349,17 @@ public final class Desk {
 				return;
 			}
 			done(result.outcome());
-			if (result.later() == null) say(result.mod() + " is running", Tone.GOOD);
+			if (result.later() == null) runs(result);
 			else if (result.retry() != null) {
 				risky.put(result.retry(), result.later());
 				say(result.mod() + " runs after a restart. " + result.later() + ".", Tone.WARNING, "Try live", () -> tryLive(result.retry()));
 			} else say(result.mod() + " runs after a restart. " + result.later() + ".", Tone.WARNING, "Restart now", game::restart);
 		});
+	}
+
+	private void runs(Report result) {
+		if (result.outcome().change().on().stream().allMatch(id -> LateMods.skipped(id).isEmpty())) say(result.mod() + " is running", Tone.GOOD);
+		else say(result.mod() + " is running. Parts of it wait for a restart.", Tone.GOOD, "Restart now", game::restart);
 	}
 
 	/** @return why this mod waits for a restart although the player can try it now, null if it does not */

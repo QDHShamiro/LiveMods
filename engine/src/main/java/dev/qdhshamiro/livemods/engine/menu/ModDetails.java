@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.library.JarInfo;
 import dev.qdhshamiro.livemods.engine.menu.Desk.Mod;
 import dev.qdhshamiro.livemods.engine.menu.Desk.State;
@@ -47,6 +48,8 @@ final class ModDetails implements Dialog {
 		List<Line> lines = new ArrayList<>();
 		add(ui, lines, width, mod.item().about().summary(), Look.TEXT, MOST_LINES);
 		add(ui, lines, width, what(), ModsTab.color(mod.state()) == Look.FAINT ? Look.MUTED : ModsTab.color(mod.state()), 3);
+		int waiting = mod.on() ? LateMods.skipped(mod.item().id()).size() : 0;
+		if (waiting > 0) add(ui, lines, width, (waiting == 1 ? "One of its changes to the game waits" : waiting + " of its changes to the game wait") + " for a restart.", Look.MUTED, 3);
 		List<String> with = desk.with(mod);
 		if (!with.isEmpty()) add(ui, lines, width, "Also goes off: " + String.join(", ", with), Look.MUTED, 3);
 		if (!mod.item().inside().isEmpty()) add(ui, lines, width, "Brings along: " + String.join(", ", mod.item().inside()), Look.FAINT, 3);

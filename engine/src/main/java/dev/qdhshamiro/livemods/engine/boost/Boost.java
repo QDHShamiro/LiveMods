@@ -111,6 +111,20 @@ public final class Boost {
 		return Stream.<Class<?>>of(instrumentation.getAllLoadedClasses()).filter(type -> type != parent && parent.isAssignableFrom(type)).toList();
 	}
 
+	static synchronized Class<?>[] all() {
+		return instrumentation.getAllLoadedClasses();
+	}
+
+	/** Lets LiveMods use what Java keeps to itself, in the package of this class. */
+	static synchronized void open(Class<?> type) {
+		instrumentation.redefineModule(type.getModule(), Set.of(), Map.of(), Map.of(type.getPackageName(), Set.of(Boost.class.getModule())), Set.of(), Map.of());
+	}
+
+	/** Java forgets what it has compiled of these classes. */
+	static synchronized void again(Collection<Class<?>> types) throws UnmodifiableClassException {
+		if (!types.isEmpty()) instrumentation.retransformClasses(types.toArray(Class<?>[]::new));
+	}
+
 	/** The code these classes run with right now, all mixins included. */
 	static synchronized Map<Class<?>, byte[]> codeOf(Collection<Class<?>> types) throws UnmodifiableClassException {
 		Map<Class<?>, byte[]> code = new ConcurrentHashMap<>();

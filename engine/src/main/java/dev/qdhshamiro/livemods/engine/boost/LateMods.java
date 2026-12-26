@@ -128,6 +128,7 @@ public final class LateMods {
 			switchTo();
 			return true;
 		} catch (Throwable e) {
+			Finals.undo();
 			throw undo(hooks, e);
 		}
 	}
@@ -188,6 +189,11 @@ public final class LateMods {
 		}
 	}
 
+	/** @return hooks of this mod that only work from the next start of the game on */
+	public static List<String> skipped(String mod) {
+		return MissedStart.skipped(mod);
+	}
+
 	/** What such a mod takes away is still in use by objects that are there already. */
 	private void checkStuck(List<IMixinConfig> configs) throws NotLiveException {
 		for (IMixinConfig config : configs) {
@@ -206,10 +212,13 @@ public final class LateMods {
 	private void switchTo() throws Throwable {
 		for (Reshaper each : all) each.define();
 		world.use();
+		Finals.hold();
 		for (Reshaper each : all) each.start();
 		List<LateObjects.Missed> missed = new ArrayList<>();
 		for (Reshaper each : all) missed.addAll(each.missed());
 		if (!all.isEmpty()) Boost.replace(Reshaper.results(all));
+		Finals.release();
+		for (Reshaper each : all) each.finish();
 		LateObjects.add(missed);
 	}
 }

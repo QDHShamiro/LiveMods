@@ -64,7 +64,7 @@ final class CodeChanger {
 		this.home = home;
 	}
 
-	private static Handle link(String name, Class<?>... arguments) {
+	static Handle link(String name, Class<?>... arguments) {
 		Class<?>[] all = Stream.concat(Stream.of(MethodHandles.Lookup.class, String.class, MethodType.class), Stream.of(arguments)).toArray(Class<?>[]::new);
 		return new Handle(Opcodes.H_INVOKESTATIC, Type.getInternalName(Links.class), name, MethodType.methodType(CallSite.class, all).toMethodDescriptorString(), false);
 	}
@@ -187,7 +187,7 @@ final class CodeChanger {
 			if (!allowed) found = target;
 		}
 		if (found == null) return false;
-		if (isWrite && found.has(Opcodes.ACC_FINAL) && (isStatic || "java/lang/Record".equals(found.owner().superName))) {
+		if (isWrite && found.has(Opcodes.ACC_FINAL) && (isStatic || "java/lang/Record".equals(found.owner().superName)) && !Finals.isReady()) {
 			throw new NotLiveException("It replaces " + field.name + " in " + shortName(found.owner().name) + ", which Java only allows at the start");
 		}
 		method.instructions.set(field, member(field.name, desc, field.owner, field.desc, opcode, from(found)));

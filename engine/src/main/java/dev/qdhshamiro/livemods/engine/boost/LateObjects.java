@@ -4,11 +4,9 @@ import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -17,23 +15,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
-import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.FieldInsnNode;
-import org.objectweb.asm.tree.InvokeDynamicInsnNode;
-import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
 import org.spongepowered.asm.logging.ILogger;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.service.MixinService;
@@ -41,33 +33,12 @@ import org.spongepowered.asm.util.Annotations;
 
 /**
  * What mods do when the game creates one of the objects it only creates once. Those are there already when a mod joins, so
- * its hook runs on them right after the mod went on. That is the same if the hook waits until the object is finished.
- * Everything else needs a look at the mod, so those hooks are here by name.
+ * its hook runs on them right after the mod went on. A hook that changes how such an object is created comes too late, and
+ * {@link MissedStart} remembers that for the player.
  */
 public final class LateObjects {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final String CALLBACK = Type.getDescriptor(CallbackInfo.class);
-
-	/** Hooks in the middle of a constructor that work just as well on the finished object. */
-	static final Set<String> ALSO_LATER = new HashSet<>(List.of(
-			// tells the mod itself that the game has a list of what loads files, before the loading screen comes
-			"mezz.jei.fabric.mixin.MinecraftMixin.beforeInitialResourceReload",
-			// remember a part of the game or add to what loads files
-			"ca.fxco.moreculling.mixin.Minecraft_managersMixin.moreculling$onBakedModelManagerInitialized",
-			"ca.fxco.moreculling.mixin.Minecraft_managersMixin.moreculling$onBlockRenderManagerInitialized",
-			"ca.fxco.moreculling.mixin.Minecraft_registerReloadListenersMixin.moreculling$onBlockRenderManagerInitialized",
-			// nobody can add to its lists from here on, and all mods have started
-			"io.wispforest.owo.mixin.MinecraftMixin.afterFabricHook",
-			"io.wispforest.owo.mixin.MinecraftMixin.afterQuiltHook",
-			// creates what the mod itself draws with, for a window that has to be there
-			"io.wispforest.owo.mixin.ui.MinecraftMixin.initBlurRenderer",
-			// adds a renderer next to those of the game
-			"fi.dy.masa.malilib.mixin.render.MixinGameRenderer.malilib_injectSpecialGuiRenderer",
-			// waits for the end of the loading screen, which is long over
-			"dev.isxander.zoomify.mixins.hooks.MinecraftClientMixin.onReloadResources",
-			// look up a folder in what the launcher has said
-			"com.minelittlepony.common.mixin.MixinMinecraftClient.onInit",
-			"com.illusivesoulworks.spectrelib.mixin.SpectreLibMixinMinecraft.spectrelib$init"));
 
 	/** Hooks that have nothing to do any more. */
 	static final Set<String> OVER = new HashSet<>(List.of(
@@ -80,11 +51,6 @@ public final class LateObjects {
 			"fi.dy.masa.malilib.mixin.client.MixinMinecraft.malilib_onPreGameInit",
 			"fi.dy.masa.malilib.mixin.client.MixinMinecraft.malilib_onInitComplete",
 			"fuzs.puzzleslib.fabric.mixin.client.MinecraftFabricMixin.init"));
-
-	/** Fields that nobody but their own object looks at, and each time anew. Internal names of old and new versions of the game. */
-	static final Set<String> OWN_PARTS = new HashSet<>(List.of(
-			// where packs come from
-			"net/minecraft/class_3283.field_14227", "net/minecraft/server/packs/repository/PackRepository.sources"));
 
 	/** Types in the order in which the game creates them. */
 	private static final Set<Class<?>> TYPES = new LinkedHashSet<>();
@@ -120,13 +86,11 @@ public final class LateObjects {
 	}
 
 	/**
-	 * @param type  internal name of the class with the constructor
-	 * @param isNew whether a class belongs to the new mods
-	 * @return whether this hook into the constructor of such an object is no reason for a restart
+	 * Whether the hook can run on the finished object instead. It only gets what is still there, and what it changes in the
+	 * object is what the game goes on with.
 	 */
-	static boolean canWait(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
-		if (isOver(mixin, hook)) return true;
-		return (ALSO_LATER.contains(name(mixin, hook)) || isAtTheEnd(hook) && !replacesParts(type, mixin, hook, isNew)) && hasAllValues(hook);
+	static boolean canWait(MethodNode hook) {
+		return isPlain(hook) && hasAllValues(hook);
 	}
 
 	static boolean isOver(ClassNode mixin, MethodNode hook) {
@@ -137,46 +101,13 @@ public final class LateObjects {
 		return mixin.name.replace('/', '.') + '.' + hook.name;
 	}
 
-	private static boolean isAtTheEnd(MethodNode hook) {
+	/** One that only runs code and changes nothing about how the constructor goes on. */
+	private static boolean isPlain(MethodNode hook) {
 		AnnotationNode inject = Annotations.getVisible(hook, Inject.class);
 		if (inject == null || !hook.desc.endsWith(CALLBACK + ")V")) return false;
-		if (Annotations.getValue(inject, "locals") != null || Annotations.getValue(inject, "slice") != null || Annotations.getValue(inject, "cancellable", Boolean.FALSE)) return false;
+		if (Annotations.getValue(inject, "locals") != null || Annotations.getValue(inject, "cancellable", Boolean.FALSE)) return false;
 		List<String> methods = Annotations.getValue(inject, "method", true);
-		if (methods.isEmpty() || !methods.stream().allMatch(method -> method.startsWith("<init>"))) return false;
-		for (AnnotationNode at : Annotations.<AnnotationNode>getValue(inject, "at", true)) {
-			String place = Annotations.getValue(at, "value");
-			if (!"RETURN".equals(place) && !"TAIL".equals(place) || Annotations.getValue(at, "shift") != null) return false;
-		}
-		return true;
-	}
-
-	/** Others have taken what was in a field of the game long ago, and would go on with that. */
-	private static boolean replacesParts(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
-		Set<MethodNode> seen = new HashSet<>(List.of(hook));
-		Deque<MethodNode> open = new ArrayDeque<>(seen);
-		while (!open.isEmpty()) {
-			for (AbstractInsnNode insn : open.pop().instructions) {
-				if (insn instanceof FieldInsnNode field && (field.getOpcode() == Opcodes.PUTFIELD || field.getOpcode() == Opcodes.PUTSTATIC)) {
-					if (field.owner.equals(mixin.name) ? isShadow(mixin, field) && !OWN_PARTS.contains(type + '.' + field.name) : !isNew.test(field.owner)) return true;
-				} else if (insn instanceof MethodInsnNode call && call.owner.equals(mixin.name)) {
-					follow(mixin, call.name, call.desc, seen, open);
-				} else if (insn instanceof InvokeDynamicInsnNode dynamic) {
-					for (Object value : dynamic.bsmArgs) {
-						if (value instanceof Handle handle && handle.getOwner().equals(mixin.name)) follow(mixin, handle.getName(), handle.getDesc(), seen, open);
-					}
-				}
-			}
-		}
-		return false;
-	}
-
-	private static boolean isShadow(ClassNode mixin, FieldInsnNode wanted) {
-		return mixin.fields.stream().noneMatch(field -> field.name.equals(wanted.name) && field.desc.equals(wanted.desc) && Annotations.getVisible(field, Shadow.class) == null);
-	}
-
-	private static void follow(ClassNode mixin, String name, String desc, Set<MethodNode> seen, Deque<MethodNode> open) {
-		MethodNode method = Members.method(mixin, name, desc);
-		if (method != null && seen.add(method)) open.add(method);
+		return !methods.isEmpty() && methods.stream().allMatch(method -> method.startsWith("<init>"));
 	}
 
 	/** What the game gave to the constructor is mostly gone. That is only fine if the hook does not look at it. */
@@ -212,6 +143,16 @@ public final class LateObjects {
 	 * @throws IllegalStateException if a hook failed. The others have run
 	 */
 	public static void run(BitSet gates) {
+		Finals.hold();
+		try {
+			MissedStart.runLater(gates);
+			runHooks(gates);
+		} finally {
+			Finals.release();
+		}
+	}
+
+	private static void runHooks(BitSet gates) {
 		List<Missed> hooks = MISSED.stream().filter(hook -> gates.get(hook.gate())).toList();
 		MISSED.removeAll(hooks);
 		IllegalStateException problem = null;

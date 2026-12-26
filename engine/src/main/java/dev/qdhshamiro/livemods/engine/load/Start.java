@@ -17,6 +17,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
+import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.fabricmc.loader.impl.ModContainerImpl;
 
 /** The first moments of mods that have just joined. A mod that fails stays off, and so does everything that needs it. */
@@ -52,6 +53,7 @@ final class Start {
 		for (String id : ids) wakeWhatItNeeds(id);
 		running = true;
 		try {
+			start("preLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
 			start("main", ModInitializer.class, ModInitializer::onInitialize);
 			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
 		} finally {

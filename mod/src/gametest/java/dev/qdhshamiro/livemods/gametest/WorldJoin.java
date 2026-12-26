@@ -18,6 +18,7 @@ import com.google.gson.GsonBuilder;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
 import dev.qdhshamiro.livemods.LiveMods;
+import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.Installer.Report;
 
@@ -31,7 +32,8 @@ final class WorldJoin {
 	 * @param crash   what ended the game, null if it goes on
 	 * @param notes   errors since it joined
 	 */
-	private record Result(String problem, String crash, List<String> notes) {
+	/** @param waits hooks that only work from the next start on */
+	private record Result(String problem, String crash, List<String> waits, List<String> notes) {
 	}
 
 	private static final int TICKS = 20;
@@ -71,7 +73,7 @@ final class WorldJoin {
 			for (Path jar : List.copyOf(waiting)) {
 				String name = jar.getFileName().toString();
 				// stays like this if the game does not survive it
-				write(name, new Result(null, "the game ended when it was added", List.of()));
+				write(name, new Result(null, "the game ended when it was added", List.of(), List.of()));
 				since = System.nanoTime();
 				current = name;
 				Result result = join(jar);
@@ -105,7 +107,7 @@ final class WorldJoin {
 					for (StackTraceElement line : thread.getValue()) System.out.println("\tat " + line);
 					if (thread.getKey().getName().equals("Render thread")) where = Stream.of(thread.getValue()).limit(DEEP).map(StackTraceElement::toString).collect(Collectors.joining(" < "));
 				}
-				write(jar, new Result(null, "the game stood still at " + where, List.of()));
+				write(jar, new Result(null, "the game stood still at " + where, List.of(), List.of()));
 				System.out.flush();
 				Runtime.getRuntime().halt(1);
 			}
@@ -119,23 +121,27 @@ final class WorldJoin {
 		Path jar = AddingChecks.MODS.resolve(late.getFileName());
 		Files.copy(late, jar, StandardCopyOption.REPLACE_EXISTING);
 		String problem;
+		List<String> waits = new ArrayList<>();
 		List<String> notes = new ArrayList<>();
 		try {
 			Report added = AddingChecks.join(context, jar);
 			problem = added.later();
-			if (added.outcome() != null) notes.addAll(added.outcome().problems());
+			if (added.outcome() != null) {
+				notes.addAll(added.outcome().problems());
+				for (String mod : added.outcome().change().on()) waits.addAll(LateMods.skipped(mod));
+			}
 		} catch (CompletionException e) {
 			problem = Installer.reason(e);
 		}
 		if (problem != null) {
 			Files.deleteIfExists(jar);
-			return new Result(problem, null, notes);
+			return new Result(problem, null, waits, notes);
 		}
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);
 		if (!ToggleTest.isDrawn(context)) notes.add("nothing is drawn any more");
 		notes.addAll(log.take());
-		return new Result(null, null, notes.stream().distinct().toList());
+		return new Result(null, null, waits, notes.stream().distinct().toList());
 	}
 
 	private synchronized void put(String jar, Result result) {

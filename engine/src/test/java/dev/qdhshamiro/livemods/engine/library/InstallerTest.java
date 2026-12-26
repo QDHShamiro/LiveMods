@@ -164,7 +164,7 @@ class InstallerTest {
 
 	@Test
 	void whatNeedsARestartStays() throws IOException {
-		Release wanted = shop.put("early", mod("i-early", "1", ", \"entrypoints\": {\"preLaunch\": [\"x.Y\"]}"));
+		Release wanted = shop.put("early", mod("i-early", "1", ", \"entrypoints\": {\"preLaunch\": [\"gg.essential.loader.stage0.EssentialSetupPreLaunch\"]}"));
 		Report report = installer.install(shop, wanted).join();
 		assertTrue(report.later().contains("before the game starts"), report.later());
 		assertEquals(List.of("early.jar"), files());

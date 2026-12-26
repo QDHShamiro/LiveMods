@@ -1,0 +1,8 @@
+1.21.11 join world axiom c2me-fabric friends-and-foes cubes-without-borders debugify controlify chat-heads
+1.21.11 join world distanthorizons cardinal-components-api lambdynamiclights default-options notenoughcrashes fusion-connected-textures vmp-fabric
+1.21.11 join world bobby polytone subtle-effects particle-core moreculling lithostitched
+1.21.11 join world better-combat libjf modernfix-mvus replaymod sodium supermartijn642s-core-lib
+26.4.1 join world axiom c2me-fabric subtle-effects packet-fixer malilib geckolib shoulder-surfing-reloaded bookshelf-lib
+26.4.1 join world collective presence-footsteps default-options fusion-connected-textures rrls immediatelyfast debugify particle-effects
+26.4.1 join world controlify almanac asyncparticles particle-core chat-heads kiwi viafabricplus badpackets
+26.4.1 join world wunderlib melody konkrete cubes-without-borders libjf modernfix-mvus sodium supermartijn642s-core-lib

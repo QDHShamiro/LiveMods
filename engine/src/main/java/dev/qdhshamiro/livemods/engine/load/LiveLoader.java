@@ -56,11 +56,13 @@ public final class LiveLoader {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final String KOTLIN = "fabric-language-kotlin";
 	/** What mods do before the game starts, but only for the start itself. */
-	private static final Set<String> ONLY_FOR_THE_START = Set.of(
+	static final Set<String> ONLY_FOR_THE_START = Set.of(
 			// a window for errors that come up before the game has one
 			"me.shedaniel.errornotifier.fabric.ErrorNotifierFabric",
 			// loads the settings on servers, a client does that later
 			"com.illusivesoulworks.spectrelib.SpectrePreLaunchFabricMod");
+	/** What brings mods of its own into the loader before the game starts. Nobody can check and switch those. */
+	private static final Set<String> LOADERS = Set.of("gg.essential.loader.stage0.EssentialSetupPreLaunch");
 	/** Nothing leaves the class path, not even after a mod that could not join. */
 	private static final Map<String, Path> ON_CLASS_PATH = new HashMap<>();
 
@@ -226,7 +228,7 @@ public final class LiveLoader {
 		for (ModContainerImpl mod : mods) {
 			LoaderModMetadata about = mod.getMetadata();
 			if (AlwaysOn.isByName(about.getId()) && !about.getId().equals(KOTLIN)) throw new NotLiveException(about.getName() + " only works from the start of the game");
-			if (!about.getEntrypoints("preLaunch").stream().allMatch(entry -> ONLY_FOR_THE_START.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
+			if (about.getEntrypoints("preLaunch").stream().anyMatch(entry -> LOADERS.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
 			if (!about.getOldInitializers().isEmpty()) throw new NotLiveException(about.getName() + " is made for a very old Fabric Loader");
 			for (String key : about.getEntrypointKeys()) {
 				for (var entry : about.getEntrypoints(key)) {

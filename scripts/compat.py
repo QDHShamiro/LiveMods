@@ -301,7 +301,9 @@ def adding(found, world):
     if world.get("crash"):
         return "problem: " + cell(world["crash"])
     if not found["problem"] and not world["problem"]:
-        return "live, with errors: " + cell(world["notes"][0]) if world["notes"] else "live"
+        waits = len(world.get("waits") or [])
+        live = f"live, {waits} hook{'s' * (waits > 1)} from the next start on" if waits else "live"
+        return f"{live}, with errors: {cell(world['notes'][0])}" if world["notes"] else live
     problem = found["problem"] or world["problem"]
     missing = sorted(set(re.findall(r" of (?:mod '[^']*' \()?([\w-]+)\)?, which is missing", problem)))
     return "restart: " + (f"it needs {' and '.join(missing)}, which is not in the game" if missing else cell(problem))
@@ -335,6 +337,7 @@ def show(options):
         words = [f"off and on: {turning(toggled)}"] if toggled else []
         fine = {"broken": [], "problem": None, "notes": []}
         words += [f"adding: {adding(joined or fine, world or fine)}"] if joined or world else []
+        words += [f"waits: {cell(hook)}" for hook in sorted({hook for result in (joined, world) for hook in (result or fine).get("waits", [])})]
         words += [f"{when}: {cell(note)}" for when, result in (("start", joined), ("world", world)) for note in (result or fine).get("notes", [])[:3]]
         print(f"{entry['slug']} {entry['version']}\n    " + "\n    ".join(words))
 
