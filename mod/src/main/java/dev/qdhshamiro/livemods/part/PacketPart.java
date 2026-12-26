@@ -13,9 +13,18 @@ import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 /** Takes the packet receivers of switched off mods away. Fabric API tells the other side, so it stops sending. */
 public final class PacketPart implements SwitchBoard.Part {
 	private static final List<ReceiverStore> GLOBAL = new CopyOnWriteArrayList<>();
+	private static final List<Named> PAYLOADS = new CopyOnWriteArrayList<>();
+
+	/** A kind of packet a mod has given a name. */
+	private record Named(Map<Identifier, ?> types, Identifier id, int gate) {
+	}
 
 	public static void track(ReceiverStore store) {
 		GLOBAL.add(store);
+	}
+
+	public static void named(Map<Identifier, ?> types, Identifier id) {
+		PAYLOADS.add(new Named(types, id, ModOwners.ofCaller()));
 	}
 
 	/** @return true if the mod is off and the receiver has to wait */
@@ -28,6 +37,27 @@ public final class PacketPart implements SwitchBoard.Part {
 	@Override
 	public String name() {
 		return "packets";
+	}
+
+	/** The new copy takes the same names, for the kinds of packets and for their receivers. */
+	@Override
+	public void retired(BitSet gates) {
+		for (ReceiverStore store : GLOBAL) {
+			forget(store, gates);
+			store.livemods$connections().forEach(connection -> forget(connection, gates));
+		}
+		PAYLOADS.removeIf(payload -> {
+			if (payload.gate() < 0 || !gates.get(payload.gate())) return false;
+			payload.types().remove(payload.id());
+			return true;
+		});
+	}
+
+	private static void forget(ReceiverStore store, BitSet gates) {
+		Map.copyOf(store.livemods$active()).forEach((channel, receiver) -> {
+			if (ModOwners.isFrom(receiver, gates)) store.livemods$remove(channel);
+		});
+		store.livemods$parked().values().removeIf(receiver -> ModOwners.isFrom(receiver, gates));
 	}
 
 	@Override

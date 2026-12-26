@@ -28,6 +28,16 @@ abstract class HudElementRegistryMixin {
 		return HudSwitch.replacing(replacer);
 	}
 
+	@Inject(method = {"addFirst", "addLast"}, at = @At("TAIL"))
+	private static void livemods$named(Identifier id, HudElement element, CallbackInfo info) {
+		HudSwitch.named(id);
+	}
+
+	@Inject(method = {"attachElementBefore", "attachElementAfter"}, at = @At("TAIL"))
+	private static void livemods$attached(Identifier other, Identifier id, HudElement element, CallbackInfo info) {
+		HudSwitch.named(id);
+	}
+
 	@Inject(method = "removeElement", at = @At("HEAD"))
 	private static void livemods$removed(Identifier id, CallbackInfo info) {
 		HudSwitch.removing(id);

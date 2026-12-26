@@ -124,6 +124,14 @@ final class Journal {
 		save();
 	}
 
+	/** A change that has happened in the running game. Only the files that are in its way still have to move. */
+	synchronized void addReplaced(Change change, List<Move> leaving) throws IOException {
+		leaving.forEach(this::queue);
+		state.history.add(change);
+		if (state.history.size() > STEPS) state.history.remove(0);
+		save();
+	}
+
 	/** More files that have to move because this mod is off. */
 	synchronized void extend(String mod, List<Move> moves) throws IOException {
 		for (int i = state.history.size() - 1; i >= 0; i--) {

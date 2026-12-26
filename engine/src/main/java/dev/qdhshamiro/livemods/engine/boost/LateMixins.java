@@ -10,6 +10,8 @@ import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -19,6 +21,7 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
@@ -74,6 +77,10 @@ final class LateMixins implements IExtension {
 	private final Field fieldsOfClass;
 	/** The copies of inner classes that Mixin has made or will make, by name. */
 	private final Map<?, ?> copies;
+	private final Field decorations;
+	/** Configs of copies that have been replaced, and what is in them. Their mixins go nowhere any more. */
+	private final List<Object> retired = new ArrayList<>();
+	private final Set<String> retiredMixins = new HashSet<>();
 	private int round;
 	private boolean applying;
 	/** Classes that other code has loaded, or is just loading. */
@@ -92,6 +99,7 @@ final class LateMixins implements IExtension {
 		mixinsFor = open(config.getDeclaredMethod("getMixinsFor", String.class));
 		preparedMixins = field(config, "mixins");
 		pendingMixins = field(config, "pendingMixins");
+		decorations = field(config, "decorations");
 		allMixins = (Set<?>) field(config, "globalMixinList").get(null);
 		registered = (Set<?>) field(Mixins.class, "registeredConfigs").get(null);
 		known = (Map<?, ?>) field(Config.class, "allConfigs").get(null);
@@ -244,6 +252,76 @@ final class LateMixins implements IExtension {
 		} catch (ReflectiveOperationException e) {
 			throw new NotLiveException("Mixin does not take new mixins", e);
 		}
+	}
+
+	/**
+	 * Their mixins stay out of every class from now on. What they have done to loaded classes is only known by
+	 * {@code gone}, the name their mod has now.
+	 *
+	 * @return takes it back
+	 */
+	@SuppressWarnings("unchecked")
+	Runnable retire(Set<String> names, String gone) {
+		synchronized (lock()) {
+			Collection<Object> all = (Collection<Object>) configs;
+			List<Object> found = all.stream().filter(config -> names.contains(((IMixinConfig) config).getName())).toList();
+			Set<String> mixins = new HashSet<>();
+			Map<Object, Object> before = new HashMap<>();
+			try {
+				for (Object config : found) {
+					before.put(config, ((Map<String, Object>) decorations.get(config)).put(FabricUtil.KEY_MOD_ID, gone));
+					for (Field list : List.of(preparedMixins, pendingMixins)) {
+						for (Object mixin : (List<?>) list.get(config)) mixins.add(((IMixinInfo) mixin).getClassName());
+					}
+				}
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			all.removeAll(found);
+			retired.addAll(found);
+			retiredMixins.addAll(mixins);
+			return () -> {
+				synchronized (lock()) {
+					for (Object config : found) {
+						try {
+							((Map<String, Object>) decorations.get(config)).put(FabricUtil.KEY_MOD_ID, before.get(config));
+						} catch (IllegalAccessException e) {
+							throw new IllegalStateException(e);
+						}
+					}
+					retired.removeAll(found);
+					retiredMixins.removeAll(mixins);
+					all.addAll(found);
+					if (all instanceof List<?> list) Collections.sort((List<IMixinConfig>) (List<?>) list, Comparator.comparingInt(IMixinConfig::getPriority));
+				}
+			};
+		}
+	}
+
+	/** Whether this mixin belongs to a copy that has been replaced. */
+	boolean isRetired(String mixin) {
+		return retiredMixins.contains(mixin);
+	}
+
+	/** @return whether something of a replaced copy is in the class */
+	boolean hasRetired(ClassNode node) {
+		return Stream.concat(node.methods.stream().map(method -> method.visibleAnnotations), node.fields.stream().map(field -> field.visibleAnnotations))
+				.anyMatch(annotations -> isRetired(Rebuild.mixinOf(annotations)));
+	}
+
+	/** Takes out what replaced copies have added, so that the same mixins of a new copy find the class free. */
+	void removeRetired(ClassNode node) {
+		node.methods.removeIf(method -> isRetired(Rebuild.mixinOf(method.visibleAnnotations)));
+		node.fields.removeIf(field -> isRetired(Rebuild.mixinOf(field.visibleAnnotations)));
+	}
+
+	/** @return the replaced mixins that were in this class when it was loaded, as {@code loaded} shows it */
+	SortedSet<IMixinInfo> retiredIn(String target, ClassNode loaded) throws NotLiveException {
+		Set<String> there = Stream.concat(loaded.methods.stream().map(method -> method.visibleAnnotations), loaded.fields.stream().map(field -> field.visibleAnnotations))
+				.map(Rebuild::mixinOf).filter(this::isRetired).collect(Collectors.toSet());
+		SortedSet<IMixinInfo> mixins = mixinsFor(retired, target);
+		mixins.removeIf(mixin -> !there.contains(mixin.getClassName()));
+		return mixins;
 	}
 
 	/** Mixin forgets the files, so that they can join later. */

@@ -2,6 +2,7 @@ package dev.qdhshamiro.livemods.engine.board;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,6 +33,18 @@ public final class SwitchBoard {
 
 		/** The mods are about to go off and still react, the last chance for them to clean up. */
 		default void beforeOff(BitSet gates) throws ReflectiveOperationException {
+		}
+
+		/**
+		 * These mods, which are off, will never go on again, new copies take their place. What they have registered under a
+		 * name has to go now, or the new copies cannot take the same names.
+		 */
+		default void retired(BitSet gates) throws ReflectiveOperationException {
+		}
+
+		/** @return why this mod cannot make room for a new copy of itself, null if it can */
+		default String keeps(String modId) {
+			return null;
 		}
 
 		/** All switches have moved. */
@@ -112,6 +125,32 @@ public final class SwitchBoard {
 		List<String> problems = new ArrayList<>();
 		BitSet gates = gatesOf(mods);
 		PARTS.forEach(part -> attempt(part.name(), problems, () -> part.joined(gates)));
+		return problems;
+	}
+
+	/** @return why one of these mods cannot be replaced while the game runs, or null */
+	public static String whyKept(Collection<String> mods) {
+		for (String mod : mods) {
+			for (Part part : PARTS) {
+				String reason = part.keeps(mod);
+				if (reason != null) return reason;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Old copies of mods make room for new ones.
+	 *
+	 * @param old their switches
+	 * @return what went wrong, empty if everything worked
+	 */
+	public static synchronized List<String> retired(Collection<Integer> old) {
+		BitSet gates = new BitSet();
+		old.forEach(gates::set);
+		List<String> problems = new ArrayList<>();
+		PARTS.forEach(part -> attempt(part.name(), problems, () -> part.retired(gates)));
+		forgetGraph();
 		return problems;
 	}
 

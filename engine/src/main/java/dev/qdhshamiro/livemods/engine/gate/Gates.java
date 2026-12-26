@@ -24,6 +24,8 @@ public final class Gates {
 
 	private static final Map<String, Integer> INDEX = new HashMap<>();
 	private static final List<String> NAMES = new ArrayList<>();
+	/** Switches of copies that have been replaced. */
+	private static final BitSet RETIRED = new BitSet();
 
 	private Gates() {
 	}
@@ -52,6 +54,36 @@ public final class Gates {
 		return gate;
 	}
 
+	/**
+	 * Another copy of the mod is coming. It gets a switch of its own, this one stays shut for good.
+	 *
+	 * @return the name the old switch has now
+	 */
+	public static synchronized String retire(String modId) {
+		int gate = gateOf(modId);
+		CELL.setVolatile(OFF, gate, (byte) 1);
+		String gone = modId + '#' + gate;
+		NAMES.set(gate, gone);
+		INDEX.remove(modId);
+		INDEX.put(gone, gate);
+		RETIRED.set(gate);
+		return gone;
+	}
+
+	/** The new copy did not come, the old one gets its name back. */
+	public static synchronized void revive(String gone) {
+		String modId = gone.substring(0, gone.lastIndexOf('#'));
+		if (INDEX.containsKey(modId)) retire(modId);
+		int gate = INDEX.remove(gone);
+		NAMES.set(gate, modId);
+		INDEX.put(modId, gate);
+		RETIRED.clear(gate);
+	}
+
+	public static synchronized boolean isRetired(int gate) {
+		return RETIRED.get(gate);
+	}
+
 	public static synchronized String nameOf(int gate) {
 		return NAMES.get(gate);
 	}
@@ -64,7 +96,7 @@ public final class Gates {
 	public static synchronized BitSet openAll() {
 		BitSet closed = new BitSet();
 		for (int gate = 0; gate < NAMES.size(); gate++) {
-			if (on(gate) || HookRegistry.isStuck(NAMES.get(gate))) continue;
+			if (on(gate) || RETIRED.get(gate) || HookRegistry.isStuck(NAMES.get(gate))) continue;
 			closed.set(gate);
 			CELL.setVolatile(OFF, gate, (byte) 0);
 		}
@@ -73,7 +105,7 @@ public final class Gates {
 
 	/** @return the mods that are off */
 	public static synchronized List<String> off() {
-		return NAMES.stream().filter(name -> !on(INDEX.get(name))).toList();
+		return NAMES.stream().filter(name -> !on(INDEX.get(name)) && !RETIRED.get(INDEX.get(name))).toList();
 	}
 
 	public static boolean isOn(String modId) {

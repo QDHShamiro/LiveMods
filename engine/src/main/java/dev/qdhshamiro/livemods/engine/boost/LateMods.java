@@ -72,6 +72,17 @@ public final class LateMods {
 		}
 	}
 
+	/**
+	 * Another copy of a mod is coming, the mixins of this one stay out of every class from now on.
+	 *
+	 * @param configs the mixin files of the old copy
+	 * @param gone    what the old copy is called now
+	 * @return takes it back
+	 */
+	public static Runnable retire(Set<String> configs, String gone) throws NotLiveException {
+		return LateMixins.get().retire(configs, gone);
+	}
+
 	/** Reads the classes that are loaded already. Java may load others for that, so Mixin must not be locked yet. */
 	private void look() throws NotLiveException {
 		mixins.passed().clear();

@@ -1,12 +1,15 @@
 package dev.qdhshamiro.livemods.part;
 
 //? if >=1.21.6 {
+import java.util.BitSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
+import net.fabricmc.fabric.impl.client.rendering.hud.HudElementRegistryImpl;
 
 import net.minecraft.resources.Identifier;
 
@@ -23,6 +26,7 @@ public final class HudSwitch {
 	};
 	*///?}
 	private static final Map<Identifier, Set<Integer>> REMOVED_BY = new ConcurrentHashMap<>();
+	private static final Map<Identifier, Integer> ADDED_BY = new ConcurrentHashMap<>();
 
 	private HudSwitch() {
 	}
@@ -33,7 +37,20 @@ public final class HudSwitch {
 
 	public static Function<HudElement, HudElement> replacing(Function<HudElement, HudElement> replacer) {
 		int gate = ModOwners.ofObject(ModOwners.remember(replacer));
-		return before -> choose(gate, replacer.apply(before), before);
+		// the replacer of a replaced copy must not even be asked
+		return before -> gate >= 0 && Gates.isRetired(gate) ? before : choose(gate, replacer.apply(before), before);
+	}
+
+	public static void named(Identifier id) {
+		ADDED_BY.put(id, ModOwners.ofCaller());
+	}
+
+	/** Takes the elements of these mods off the HUD, their names become free. */
+	static void forget(BitSet gates) {
+		Set<Identifier> gone = ADDED_BY.entrySet().stream().filter(added -> added.getValue() >= 0 && gates.get(added.getValue()))
+				.map(Map.Entry::getKey).collect(Collectors.toSet());
+		gone.forEach(ADDED_BY::remove);
+		HudElementRegistryImpl.ROOT_ELEMENTS.values().forEach(root -> root.layers().removeIf(layer -> gone.contains(layer.id())));
 	}
 
 	public static void removing(Identifier id) {
