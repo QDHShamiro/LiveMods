@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.engine.load;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -12,11 +13,13 @@ import org.spongepowered.asm.service.MixinService;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
+import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
+import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.fabricmc.loader.impl.ModContainerImpl;
 
 /** The first moments of mods that have just joined. A mod that fails stays off, and so does everything that needs it. */
@@ -27,11 +30,14 @@ final class Start {
 
 	private final List<ModContainerImpl> mods;
 	private final Set<String> ids;
+	private final List<Path> jars;
 	private final Set<String> failed = new LinkedHashSet<>();
 	private final Set<String> woken = new LinkedHashSet<>();
 	private final List<String> problems = new ArrayList<>();
 
-	Start(NewMods fresh) {
+	/** @param jars where their classes come from */
+	Start(NewMods fresh, List<Path> jars) {
+		this.jars = jars;
 		mods = fresh.mods();
 		ids = fresh.ids();
 	}
@@ -52,6 +58,7 @@ final class Start {
 		for (String id : ids) wakeWhatItNeeds(id);
 		running = true;
 		try {
+			start("preLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
 			start("main", ModInitializer.class, ModInitializer::onInitialize);
 			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
 		} finally {
@@ -95,7 +102,11 @@ final class Start {
 	private <T> void start(String key, Class<T> type, Consumer<T> initialize) {
 		for (EntrypointContainer<T> entry : FabricLoader.getInstance().getEntrypointContainers(key, type)) {
 			String id = entry.getProvider().getMetadata().getId();
-			if (ids.contains(id) && !isBroken(id)) attempt(id, () -> initialize.accept(entry.getEntrypoint()));
+			if (!ids.contains(id) || isBroken(id)) continue;
+			attempt(id, () -> {
+				initialize.accept(entry.getEntrypoint());
+				LateMods.joinStrays(id, LoaderAccess.mixinVersion((ModContainerImpl) entry.getProvider()), jars);
+			});
 		}
 	}
 

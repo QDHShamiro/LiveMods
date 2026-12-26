@@ -23,6 +23,7 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 
 import dev.qdhshamiro.livemods.LiveMods;
+import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.Library.Place;
@@ -115,7 +116,8 @@ public final class LiveModsCommand {
 		say(source, "On", outcome.change().on());
 		say(source, "Off", outcome.change().off());
 		source.sendFeedback(Component.literal(String.format(Locale.ROOT, "%.1f ms", outcome.nanos() / 1e6)));
-		if (!outcome.missing().isEmpty()) say(source, "Only after /livemods restart", outcome.missing());
+		say(source, "Only after /livemods restart", outcome.missing());
+		say(source, "Not completely before /livemods restart", outcome.change().on().stream().filter(mod -> !LateMods.skipped(mod).isEmpty()).toList());
 		outcome.problems().forEach(problem -> source.sendError(Component.literal(problem)));
 	}
 

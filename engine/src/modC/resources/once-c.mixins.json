@@ -2,6 +2,6 @@
   "required": true,
   "package": "mod.c.mixin.once",
   "compatibilityLevel": "JAVA_17",
-  "mixins": ["DeskMixin", "LobbyMixin"],
+  "mixins": ["ChairsMixin", "DeskMixin", "LobbyMixin", "SizeMixin"],
   "injectors": { "defaultRequire": 1 }
 }

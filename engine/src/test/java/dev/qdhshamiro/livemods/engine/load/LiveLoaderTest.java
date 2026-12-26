@@ -131,7 +131,7 @@ class LiveLoaderTest {
 						accessible method mini/game/Room <init> (Ljava/lang/String;)V
 						"""),
 				"fabric.mod.json", text(about("mod-e", """
-						"entrypoints": {"main": ["mod.e.ModE"], "client": [{"adapter": "loud", "value": "mod.e.ClientE"}]},
+						"entrypoints": {"preLaunch": ["mod.e.ModE::early"], "main": ["mod.e.ModE"], "client": [{"adapter": "loud", "value": "mod.e.ClientE"}]},
 						"mixins": ["mod-e.mixins.json"], "accessWidener": "mod-e.accesswidener",
 						"depends": {"mod-a": "*", "mod-f": ">=1.0.0", "minigame": "1.0.0"}, "jars": [{"file": "META-INF/jars/f.jar"}]"""))));
 	}
@@ -153,7 +153,7 @@ class LiveLoaderTest {
 		return List.of(
 				arguments("needs", "\"depends\": {\"mod-z\": \"*\"}", "mod-z"),
 				arguments("breaks", "\"breaks\": {\"mod-a\": \"*\"}", "mod-a"),
-				arguments("early", "\"entrypoints\": {\"preLaunch\": [\"some.Type\"]}", "before the game starts"),
+				arguments("early", "\"entrypoints\": {\"preLaunch\": [\"gg.essential.loader.stage0.EssentialSetupPreLaunch\"]}", "before the game starts"),
 				arguments("server", "\"environment\": \"server\"", "only for servers"),
 				arguments("mod-a", "", "running already"),
 				arguments("fabric-events-v9", "", "from the start"),
@@ -299,6 +299,20 @@ class LiveLoaderTest {
 		assertEquals(List.of("joined [mod-i, mod-j] off", "on [mod-i, mod-j]"), seen);
 	}
 
+	/** Nobody can know about them before the mod has started. */
+	@Test
+	@Order(4)
+	void takesMixinsThatTheModRegistersItself() throws Exception {
+		Path jar = jar("mod-p", "mod/p", Map.of("mod-p.mixins.json", text(mixins("mod.p.mixin", "CellarMixin")),
+				"fabric.mod.json", text(about("mod-p", "\"entrypoints\": {\"preLaunch\": [\"mod.p.Early\"]}"))));
+		Cellar cellar = new Cellar();
+		String plain = cellar.describe();
+		assertEquals(List.of(), bring(jar).problems());
+		assertEquals("painted " + plain, cellar.describe());
+		SwitchBoard.set("mod-p", false);
+		assertEquals(plain, cellar.describe());
+	}
+
 	private static List<String> names(BitSet gates) {
 		return gates.stream().mapToObj(Gates::nameOf).sorted().toList();
 	}
@@ -337,7 +351,7 @@ class LiveLoaderTest {
 		assertEquals(Set.of("mod-e", "mod-f"), joined.on());
 		assertEquals(Set.of("mod-a"), joined.woken());
 		assertTrue(Gates.isOn("mod-a"));
-		assertEquals(List.of("main of e", "shelf", "MOD-E", "client of e"), Shelf.THINGS);
+		assertEquals(List.of("early e", "main of e", "shelf", "MOD-E", "client of e"), Shelf.THINGS);
 		assertEquals(11, old.doors());
 		assertEquals("size5", ModE.peek(old));
 		assertEquals("cellar", ModE.peek(new Cellar()));

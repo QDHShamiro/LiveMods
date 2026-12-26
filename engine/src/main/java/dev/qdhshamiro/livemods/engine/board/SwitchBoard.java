@@ -107,6 +107,7 @@ public final class SwitchBoard {
 		List<String> problems = new ArrayList<>();
 		long start = System.nanoTime();
 		if (!mods.isEmpty()) {
+			SafetyNet.changed(mods);
 			BitSet gates = gatesOf(mods);
 			if (!on) PARTS.forEach(part -> attempt(part.name(), problems, () -> part.beforeOff(gates)));
 			mods.forEach(mod -> Gates.set(mod, on));

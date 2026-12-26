@@ -83,6 +83,18 @@ public final class LateMods {
 		return LateMixins.get().retire(configs, gone);
 	}
 
+	/**
+	 * Mixins that the mod has only given to Mixin just now, while it starts.
+	 *
+	 * @param compatibility the Mixin version it was made for
+	 * @param jars          like for {@link #join}
+	 * @throws NotLiveException if they need a restart. Then they are not used
+	 */
+	public static void joinStrays(String modId, int compatibility, Collection<Path> jars) throws NotLiveException {
+		List<MixinFile> files = LateMixins.get().strays().stream().map(name -> new MixinFile(name, modId, compatibility)).toList();
+		if (!files.isEmpty()) join(files, jars, new LateTweaks());
+	}
+
 	/** Reads the classes that are loaded already. Java may load others for that, so Mixin must not be locked yet. */
 	private void look() throws NotLiveException {
 		mixins.passed().clear();
@@ -142,6 +154,7 @@ public final class LateMods {
 			switchTo();
 			return true;
 		} catch (Throwable e) {
+			Finals.undo();
 			throw undo(hooks, e);
 		}
 	}
@@ -227,6 +240,11 @@ public final class LateMods {
 		}
 	}
 
+	/** @return hooks of this mod that only work from the next start of the game on */
+	public static List<String> skipped(String mod) {
+		return MissedStart.skipped(mod);
+	}
+
 	/** What such a mod takes away is still in use by objects that are there already. */
 	private void checkStuck(List<IMixinConfig> configs) throws NotLiveException {
 		for (IMixinConfig config : configs) {
@@ -245,10 +263,13 @@ public final class LateMods {
 	private void switchTo() throws Throwable {
 		for (Reshaper each : all) each.define();
 		world.use();
+		Finals.hold();
 		for (Reshaper each : all) each.start();
 		List<LateObjects.Missed> missed = new ArrayList<>();
 		for (Reshaper each : all) missed.addAll(each.missed());
 		if (!all.isEmpty()) Boost.replace(Reshaper.results(all));
+		Finals.release();
+		for (Reshaper each : all) each.finish();
 		LateObjects.add(missed);
 	}
 }

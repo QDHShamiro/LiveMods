@@ -114,7 +114,7 @@ jobs:
           ALSOFT_DRIVERS: "null"
           SDL_VIDEO_FORCE_EGL: "1"
         run: |
-          for how in throw hang; do
+          for how in halt hang; do
             xvfb-run -a -s "-screen 0 1280x720x24" python scripts/gametest.py --rescue $how --dir run/rescue --timeout 600 \
               --version ${{ matrix.minecraft }}-${{ matrix.loader }} --java $JAVA_HOME_${{ matrix.java }}_X64/bin/java
           done

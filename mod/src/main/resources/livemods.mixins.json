@@ -9,6 +9,7 @@
     "KeyMappingMixin",
     "MappedRegistryMixin",
     "MinecraftMixin",
+    "MinecraftServerMixin",
     "OptionsAccess",
     "ResourceLoaderMixin",
     "ResourceManagerAccess",

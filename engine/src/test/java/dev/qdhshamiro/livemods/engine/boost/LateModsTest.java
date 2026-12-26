@@ -4,14 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.BitSet;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -35,6 +39,7 @@ import mini.game.Cellar;
 import mini.game.Desk;
 import mini.game.Game;
 import mini.game.Hut;
+import mini.game.Kitchen;
 import mini.game.Item;
 import mini.game.Lobby;
 import mini.game.Farmer;
@@ -49,6 +54,7 @@ import mini.game.Tool;
 import mini.game.Wheat;
 import mod.a.Guests;
 import mod.c.ModC;
+import mod.c.Resizable;
 import mod.d.ModD;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
@@ -89,7 +95,6 @@ class LateModsTest {
 		assertEquals("a porch", oldPorch.title());
 		assertEquals(1, new Hut().empty());
 		assertEquals(List.of("soup"), Menu.dishes());
-		LateStart.TABLES.add("mini/game/Menu");
 		LateStart.OVER.add("mod.c.mixin.menu.OverMixin");
 		untouched(old);
 		for (List<Path> paths : List.of(C, D)) paths.forEach(path -> FabricLauncherBase.getLauncher().addToClassPath(path));
@@ -99,9 +104,7 @@ class LateModsTest {
 		oldLobby = new Lobby(" main ", new Desk("oak"), 3);
 		LateObjects.know(() -> Stream.of(oldLobby, null), Desk.class, Lobby.class);
 		LateObjects.value(String.class, () -> "later");
-		LateObjects.ALSO_LATER.add("mod.c.mixin.once.LobbyMixin.named");
 		LateObjects.OVER.add("mod.c.mixin.once.LobbyMixin.over");
-		LateObjects.OWN_PARTS.add("mini/game/Desk.drawers");
 		assertTrue(Boost.isOn());
 	}
 
@@ -116,7 +119,7 @@ class LateModsTest {
 
 	@Order(1)
 	@ParameterizedTest
-	@ValueSource(strings = {"Start", "StartFirst", "StartFinal", "Once", "OnceValue", "OnceReplace", "Inherited", "Between", "JavaInterface", "Missing"})
+	@ValueSource(strings = {"Inherited", "Between", "JavaInterface", "Missing"})
 	void saysNoAndChangesNothing(String name) {
 		Map<String, List<Hook>> hooks = HookRegistry.all();
 		NotLiveException problem = assertThrows(NotLiveException.class, () -> join("no-" + name + ".mixins.json", "mod-c", C));
@@ -445,10 +448,12 @@ class LateModsTest {
 		assertTrue(problem.getMessage().contains("broken <init>"), problem.getMessage());
 		assertEquals(List.of("oak", "desk"), oldLobby.desk.log);
 		assertEquals(6, oldLobby.desk.drawers);
-		assertEquals(List.of("main3", "named later", "ready 8 [oak, desk]"), oldLobby.log);
+		assertEquals(List.of("main3", "ready 8 [oak, desk]"), oldLobby.log);
+		assertEquals(8, oldLobby.chairs);
+		assertEquals(List.of("Lobby.named", "Lobby.sized"), LateMods.skipped("once-c"), "those had to be there at the start");
 		assertFalse(LateObjects.isWaiting(Desk.class, gates));
 		LateObjects.run(gates);
-		assertEquals(3, oldLobby.log.size(), "only once");
+		assertEquals(2, oldLobby.log.size(), "only once");
 		assertEquals(List.of("elm", "desk"), new Desk("elm").log);
 	}
 
@@ -493,5 +498,49 @@ class LateModsTest {
 		assertEquals("plant false brown brown 7 true", farmer.look(moss));
 		assertEquals("plant true", farmer.look(new Wheat()));
 		assertEquals("stone", farmer.look("rock"));
+	}
+
+	/** The class has started long ago. Only what the mod changes there runs once more, and all code sees the new values. */
+	@Order(14)
+	@Test
+	void changesHowAClassHasStarted() throws Exception {
+		Kitchen.Heat low = Kitchen.Heat.valueOf("LOW");
+		Kitchen.Pan pan = Kitchen.pan();
+		int cold = 0;
+		for (int i = 0; i < 30_000; i++) cold += Kitchen.heat();
+		assertEquals(30_000 * 4300, cold);
+		assertEquals("hot", Kitchen.warm(Kitchen.Heat.HIGH));
+		Kitchen.enter();
+		Kitchen.shelf().put("sugar", 2);
+		assertEquals(List.of("knife"), Kitchen.log());
+
+		Gates.set("start-c", false);
+		join("start-c.mixins.json", "start-c", C);
+		assertEquals("sharp big knife", Kitchen.knife());
+		assertEquals("anna and ben and cleo", Kitchen.cook());
+		assertEquals("smells like fresh bread", Kitchen.smell());
+		assertEquals(6300, Kitchen.heat(), "compiled code still has the old value");
+		assertEquals(2, Kitchen.guests(), "the game had counted on");
+		assertEquals("LinkedHashMap{flour=12, sugar=2}", Kitchen.shelf().getClass().getSimpleName() + new TreeMap<>(Kitchen.shelf()));
+		assertEquals(List.of("knife", "first", "big knife", "between", "note sharp big knife"), Kitchen.log());
+
+		assertSame(low, Kitchen.Heat.LOW);
+		assertEquals("[LOW, HIGH, FULL]", Arrays.toString(Kitchen.Heat.values()));
+		Kitchen.Heat full = Kitchen.Heat.valueOf("FULL");
+		assertEquals(3, EnumSet.allOf(Kitchen.Heat.class).size());
+		assertEquals("something else", Kitchen.warm(full));
+
+		BitSet gates = new BitSet();
+		gates.set(Gates.gateOf("start-c"));
+		ModC.greeting = " hello ";
+		Gates.set("start-c", true);
+		LateObjects.run(gates);
+		assertEquals("hello", Kitchen.log().get(5));
+		assertEquals(6, Kitchen.log().size(), "each hook only once");
+		assertEquals(List.of("Kitchen.neverWorks", "Kitchen.Heat.renamed", "Kitchen.guests").stream().sorted().toList(), LateMods.skipped("start-c").stream().sorted().toList());
+
+		for (int i = 0; i < 30_000; i++) Kitchen.heat();
+		Resizable.resize(pan, 7);
+		assertEquals(6700, Kitchen.heat(), "compiled code still has the old size");
 	}
 }

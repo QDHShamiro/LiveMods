@@ -1,15 +1,15 @@
-package mod.c.mixin.no;
+package mod.c.mixin.start;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import mini.game.Menu;
+import mini.game.Room;
 
-@Mixin(Menu.class)
-abstract class StartFirstMixin {
-	@Inject(method = "<clinit>", at = @At("HEAD"))
+@Mixin(Room.class)
+abstract class RoomMixin {
+	@Inject(method = "<clinit>", at = @At("RETURN"))
 	private static void start(CallbackInfo info) {
 	}
 }
