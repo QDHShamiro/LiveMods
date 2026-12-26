@@ -38,12 +38,15 @@ import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import mini.game.Attic;
+import mini.game.Chest;
+import mini.game.Crate;
 import mini.game.Cellar;
 import mini.game.Room;
 import mini.game.Safe;
 import mod.e.ModE;
 import mod.f.Shelf;
 import mod.g.ModG;
+import mod.m.ModM;
 import mod.open.Robber;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -58,6 +61,7 @@ class LiveLoaderTest {
 	static Path game;
 	private static LiveLoader loader;
 	private static Room old;
+	private static Chest chest;
 
 	@BeforeAll
 	static void gameRuns() {
@@ -66,6 +70,8 @@ class LiveLoaderTest {
 		old = new Room(4);
 		new Safe().vault();
 		new Cellar();
+		chest = new Chest();
+		assertEquals("crate", Crate.kind());
 	}
 
 	private static String about(String id, String more) {
@@ -179,7 +185,7 @@ class LiveLoaderTest {
 
 	static List<Arguments> tooClosed() {
 		return List.of(
-				arguments("clean", "extendable method mini/game/Room clean (Ljava/lang/String;)Ljava/lang/String;", "clean"),
+				arguments("mark", "extendable method mini/game/Crate mark ()Ljava/lang/String;", "mark"),
 				arguments(null, "inject-interface mini/game/Room mini/game/Named", "Named"),
 				arguments(null, "extend-enum mini/game/Room NEW", "Room"));
 	}
@@ -371,6 +377,27 @@ class LiveLoaderTest {
 		assertEquals(Set.of("mod-x"), loader.join(first).on());
 		assertThrows(NotLiveException.class, () -> loader.join(second));
 		assertThrows(NotLiveException.class, () -> loader.join(first), "twice");
+	}
+
+	/** The class is loaded, so Java never calls what the mod writes in its place. The parent looks for it itself. */
+	@Test
+	@Order(7)
+	void replacesWhatOnlyTheGameCouldChange() throws Exception {
+		assertEquals("lid, latch2", chest.look());
+		assertEquals(Set.of("mod-m"), bring(withTweaks("mod-m", "mod/m", """
+				accessWidener v2 official
+				extendable method mini/game/Chest lid ()Ljava/lang/String;
+				extendable method mini/game/Chest latch (I)Ljava/lang/String;
+				extendable method mini/game/Room clean (Ljava/lang/String;)Ljava/lang/String;
+				""")).on());
+		assertEquals("gold lid, tight latch3", ModM.look());
+		assertEquals("my gold lid, tight latch3", ModM.own());
+		assertEquals("lid, latch2", chest.look());
+		assertEquals("lid, latch2", new Chest().look());
+		assertEquals("lid, latch5", ModM.peek(chest));
+		Room dirty = ModM.dirty();
+		dirty.put(" b ");
+		assertEquals(List.of(" b ?"), dirty.sorted());
 	}
 
 	@Test

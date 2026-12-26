@@ -20,7 +20,7 @@ import net.fabricmc.loader.impl.launch.FabricLauncherBase;
  * Code that worked before still does.
  */
 public final class OpenGame {
-	private static final List<String> MORE_GAME = List.of("com.mojang.blaze3d.", "com.mojang.math.", "com.mojang.realmsclient.");
+	private static final List<String> MORE_GAME = List.of("com.mojang.blaze3d.", "com.mojang.renderpearl.", "com.mojang.math.", "com.mojang.realmsclient.");
 	private static final int VISIBLE = Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE;
 	/**
 	 * What the methods of the game are called before 26.1. Every name is there only once, so nothing can replace such a

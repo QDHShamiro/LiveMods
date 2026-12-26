@@ -54,6 +54,8 @@ final class CodeChanger {
 	private final Place place;
 	/** The class the code will be in. */
 	private final String home;
+	/** A copy that Mixin has made uses private parts of its class. Java does not let it, unless the two started together. */
+	private final boolean byMixin;
 	private final List<MethodNode> bridges = new ArrayList<>();
 
 	CodeChanger(World world, Members members, ClassNode user, Place place, String home) {
@@ -62,6 +64,7 @@ final class CodeChanger {
 		this.user = user;
 		this.place = place;
 		this.home = home;
+		byMixin = place == Place.NEW && LateClasses.copiedFor(user.name) != null;
 	}
 
 	private static Handle link(String name, Class<?>... arguments) {
@@ -96,6 +99,10 @@ final class CodeChanger {
 
 	private boolean changeCall(MethodNode method, MethodInsnNode call) throws NotLiveException {
 		if (call.owner.startsWith("[")) return false;
+		if (place != Place.NEW && isCopy(call)) {
+			method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, Type.getInternalName(Copies.class), "of", "(L" + OBJECT + ";)L" + OBJECT + ';', false));
+			return true;
+		}
 		boolean isStatic = call.getOpcode() == Opcodes.INVOKESTATIC;
 		String owner = call.owner;
 		String name = call.name;
@@ -136,6 +143,13 @@ final class CodeChanger {
 		if (place == Place.NEW && call.getOpcode() == Opcodes.INVOKESPECIAL && members.isParent(owner, user.superName) && (!isInit || isStartOfParent(method, call))) {
 			// a child may do this if the parent is not completely closed
 			if (found.has(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) return false;
+			Shape parent = isInit ? null : world.findForwarding(members, owner, name, call.desc);
+			if (parent != null) {
+				// past the part of the method that would find this class again
+				Shape.Added own = parent.forwards.get(name + call.desc);
+				method.instructions.set(call, new InvokeDynamicInsnNode(own.name(), own.movedDesc(), METHOD, parent.loaded.name, call.desc, call.getOpcode()));
+				return true;
+			}
 			throw new NotLiveException("It builds on " + shortName(owner) + ", which is closed after the start");
 		}
 		if (isInit) {
@@ -149,9 +163,16 @@ final class CodeChanger {
 		return true;
 	}
 
+	/** Java only copies objects that were Cloneable from the start, and says no to all others. */
+	private boolean isCopy(MethodInsnNode call) {
+		if (call.getOpcode() != Opcodes.INVOKESPECIAL || !call.owner.equals(OBJECT) || !call.name.equals("clone")) return false;
+		Shape shape = world.shape(user.name);
+		return shape != null && shape.interfaces.contains(Copies.CLONEABLE);
+	}
+
 	private boolean changeDuckCall(MethodNode method, MethodInsnNode call, String duck) {
 		Members.Found found = members.find(duck, call.name, call.desc);
-		boolean isCopy = place == Place.NEW && method.name.startsWith(Links.DEFAULT);
+		boolean isCopy = place != Place.LOADED && method.name.startsWith(Links.DEFAULT);
 		boolean direct = call.getOpcode() == Opcodes.INVOKESPECIAL || isCopy && found != null && found.has(Opcodes.ACC_PRIVATE);
 		if (!direct) {
 			method.instructions.set(call, new InvokeDynamicInsnNode(call.name, withReceiver(OBJECT, call.desc), DUCK, duck, call.desc));
@@ -159,7 +180,10 @@ final class CodeChanger {
 		}
 		// a class that really has the interface can do this by itself
 		if (place == Place.NEW && !isCopy && call.owner.equals(duck)) return false;
-		if (found != null && world.isDuck(found.owner().name)) {
+		if (found != null && world.shape(found.owner().name) != null && world.isDuck(found.owner().name)) {
+			String desc = withReceiver(OBJECT, call.desc);
+			method.instructions.set(call, new InvokeDynamicInsnNode(Links.DEFAULT + call.name, desc, METHOD, found.owner().name, desc, Opcodes.INVOKESTATIC));
+		} else if (found != null && world.isDuck(found.owner().name)) {
 			method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, found.owner().name, Links.DEFAULT + call.name, withReceiver(OBJECT, call.desc), true));
 		} else {
 			method.instructions.set(call, member(call.name, withReceiver(OBJECT, call.desc), duck, call.desc, Opcodes.INVOKESPECIAL, duck));
@@ -333,8 +357,9 @@ final class CodeChanger {
 	/** @return the member if this code may not use it without help, otherwise null */
 	private Members.Found foundUnreachable(String owner, String name, String desc) {
 		if (owner.startsWith("[")) return null;
-		if (place == Place.NEW) return world.findWidened(members, owner, name, desc);
+		if (place == Place.NEW && !byMixin) return world.findWidened(members, owner, name, desc);
 		Members.Found found = members.find(owner, name, desc);
+		if (place == Place.NEW) return found != null && found.has(Opcodes.ACC_PRIVATE) && !found.owner().name.equals(user.name) ? found : world.findWidened(members, owner, name, desc);
 		return found == null || members.reachable(user, place == Place.MOVED, owner, found) ? null : found;
 	}
 

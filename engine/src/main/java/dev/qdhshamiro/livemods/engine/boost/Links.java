@@ -366,8 +366,11 @@ public final class Links {
 				for (String each : shape.interfaces) {
 					Class<?> duck = Class.forName(each.replace('/', '.'), false, parent.getClassLoader());
 					if (best != null && !best.isAssignableFrom(duck)) continue;
+					// a loaded interface has them next to it
+					Shape own = Shape.of(duck);
+					Shape.Added added = own == null ? null : own.added(DEFAULT + name, wanted.toMethodDescriptorString());
 					try {
-						found = MethodHandles.privateLookupIn(duck, SELF).findStatic(duck, DEFAULT + name, wanted);
+						found = added != null ? own.find(added) : MethodHandles.privateLookupIn(duck, SELF).findStatic(duck, DEFAULT + name, wanted);
 						best = duck;
 					} catch (NoSuchMethodException | IllegalAccessException notHere) {
 						// one of the others
@@ -387,8 +390,12 @@ public final class Links {
 		@Override
 		MethodHandle implementation(Class<?> type) throws ReflectiveOperationException {
 			MethodType plain = methodType(desc, owner);
+			Shape own = Shape.of(owner);
+			Set<String> replacing = own.replaced.getOrDefault(name + desc, Set.of());
 			Shape closest = null;
 			for (Class<?> parent = type; parent != null && parent != owner; parent = parent.getSuperclass()) {
+				// Java would not call it, but it was written in place of this method
+				if (replacing.contains(parent.getName().replace('.', '/'))) return MethodHandles.privateLookupIn(parent, SELF).findVirtual(parent, name, plain);
 				Shape shape = Shape.of(parent);
 				if (shape != null && shape.overrides.containsKey(name + desc)) {
 					if (closest == null) closest = shape;
@@ -397,7 +404,6 @@ public final class Links {
 				}
 			}
 			if (closest != null && owner.getName().replace('.', '/').equals(closest.overrides.get(name + desc))) return closest.find(closest.added(name, desc));
-			Shape own = Shape.of(owner);
 			return own.find(own.forwards.get(name + desc));
 		}
 	}
