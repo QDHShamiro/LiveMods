@@ -6,7 +6,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,25 +42,8 @@ public final class QuickRestart {
 	}
 
 	Process prepare(long gameProcess, Map<Path, Path> moves, List<String> command, List<String> options) throws IOException {
-		Path classes = folder.resolve("helper");
-		String name = RestartHelper.class.getName();
-		Path file = classes.resolve(name.replace('.', '/') + ".class");
-		Files.createDirectories(file.getParent());
-		try (InputStream in = RestartHelper.class.getResourceAsStream(RestartHelper.class.getSimpleName() + ".class")) {
-			if (in == null) throw new IOException("The helper is missing in the jar of LiveMods");
-			Files.copy(in, file, StandardCopyOption.REPLACE_EXISTING);
-		}
 		Files.deleteIfExists(result);
-
-		String java = ProcessHandle.current().info().command().orElseGet(() -> System.getProperty("java.home") + "/bin/java");
-		List<String> start = new java.util.ArrayList<>(List.of(java, "-Xmx32m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xshare:auto"));
-		start.addAll(options);
-		start.addAll(List.of("-cp", classes.toString(), name));
-		ProcessBuilder builder = new ProcessBuilder(start).directory(folder.toFile()).redirectErrorStream(true)
-				.redirectOutput(folder.resolve("restart.log").toFile());
-		// would print a line for every option into the log, or slow down the start
-		builder.environment().keySet().removeAll(List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"));
-		Process helper = builder.start();
+		Process helper = launch(folder, RestartHelper.class, "restart.log", options);
 		try (DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(helper.getOutputStream()))) {
 			out.writeLong(gameProcess);
 			write(out, game.toString());
@@ -76,6 +58,39 @@ public final class QuickRestart {
 			for (String part : command) write(out, part);
 		}
 		return helper;
+	}
+
+	/**
+	 * Copies the helpers out of the mod and starts one as a program of its own, with its output in {@code log}.
+	 *
+	 * @param folder the folder of LiveMods in the game
+	 */
+	static Process launch(Path folder, Class<?> main, String log, List<String> options) throws IOException {
+		Path classes = folder.resolve("helper");
+		// every helper may need what the first one does
+		for (Class<?> helper : List.of(RestartHelper.class, RescueHelper.class)) copy(helper, classes);
+
+		String java = ProcessHandle.current().info().command().orElseGet(() -> System.getProperty("java.home") + "/bin/java");
+		List<String> start = new java.util.ArrayList<>(List.of(java, "-Xmx32m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xshare:auto"));
+		start.addAll(options);
+		start.addAll(List.of("-cp", classes.toString(), main.getName()));
+		ProcessBuilder builder = new ProcessBuilder(start).directory(folder.toFile()).redirectErrorStream(true)
+				.redirectOutput(folder.resolve(log).toFile());
+		// would print a line for every option into the log, or slow down the start
+		builder.environment().keySet().removeAll(List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"));
+		return builder.start();
+	}
+
+	private static void copy(Class<?> helper, Path classes) throws IOException {
+		Path file = classes.resolve(helper.getName().replace('.', '/') + ".class");
+		try (InputStream in = helper.getResourceAsStream(helper.getSimpleName() + ".class")) {
+			if (in == null) throw new IOException("The helper is missing in the jar of LiveMods");
+			byte[] content = in.readAllBytes();
+			// another helper may run from this file right now
+			if (Files.exists(file) && java.util.Arrays.equals(content, Files.readAllBytes(file))) return;
+			Files.createDirectories(file.getParent());
+			Files.write(file, content);
+		}
 	}
 
 	/** Tells a waiting helper that the game did not crash. */
@@ -94,7 +109,7 @@ public final class QuickRestart {
 		return Optional.of(new Result(state.equals(RestartHelper.RESCUED), state.equals(RestartHelper.CRASHED), List.copyOf(lines.subList(1, lines.size()))));
 	}
 
-	private static void write(DataOutputStream out, String text) throws IOException {
+	static void write(DataOutputStream out, String text) throws IOException {
 		byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
 		out.writeInt(bytes.length);
 		out.write(bytes);

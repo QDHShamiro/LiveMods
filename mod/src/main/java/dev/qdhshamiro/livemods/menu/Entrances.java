@@ -25,14 +25,16 @@ import net.minecraft.resources.Identifier;
 
 import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.menu.Menu;
+import dev.qdhshamiro.livemods.restart.GameRestart;
 
 /** The ways into the menu: a key, a button on two screens of the game and files dropped onto them. */
 public final class Entrances {
-	private static final KeyMapping KEY = new KeyMapping("key.livemods.open", InputConstants.KEY_F12,
-			//? if >=1.21.9
-			KeyMapping.Category.register(Identifier.fromNamespaceAndPath("livemods", "livemods")));
-			//? else
-			//"key.category.livemods.livemods");
+	//? if >=1.21.9
+	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("livemods", "livemods"));
+	//? else
+	//private static final String CATEGORY = "key.category.livemods.livemods";
+	private static final KeyMapping KEY = new KeyMapping("key.livemods.open", InputConstants.KEY_F12, CATEGORY);
+	private static final KeyMapping SWITCH = new KeyMapping("key.livemods.switch", InputConstants.KEY_F9, CATEGORY);
 	/** Narrower ones share their row with others. */
 	private static final int WIDE = 90;
 	private static final int GAP = 4;
@@ -42,10 +44,14 @@ public final class Entrances {
 
 	public static void register() {
 		KeyBindingHelper.registerKeyBinding(KEY);
+		KeyBindingHelper.registerKeyBinding(SWITCH);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			boolean pressed = false;
 			while (KEY.consumeClick()) pressed = true;
 			if (pressed && client.screen == null) open();
+			boolean isSwitching = false;
+			while (SWITCH.consumeClick()) isSwitching = true;
+			if (isSwitching && client.screen == null && GameRestart.hasNext()) GameRestart.now();
 		});
 		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
 			if (!isEntrance(screen)) return;
@@ -60,6 +66,11 @@ public final class Entrances {
 			*///?}
 			addButton(Screens.getButtons(screen));
 		});
+	}
+
+	/** @return how the player calls the key for the next game, empty if there is none */
+	public static String switchKey() {
+		return SWITCH.isUnbound() ? "" : SWITCH.getTranslatedKeyMessage().getString();
 	}
 
 	public static void open() {

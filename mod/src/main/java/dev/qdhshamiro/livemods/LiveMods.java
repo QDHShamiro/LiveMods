@@ -78,6 +78,7 @@ public final class LiveMods implements ClientModInitializer {
 		library = new Library(game.folder());
 		changes = new Changes(game.folder());
 		installer = new Installer(game.folder(), game.version(), library, changes, new Downloads()::get, game.background(), game.main(), settings::boost);
+		installer.rescueWith(GameRestart.rescue());
 		desk = new Desk(game, settings, library, changes, installer, new Profiles(game.folder()));
 		menu = new Menu(desk);
 		// the session comes late, a mod that joins again wants its keys, packets and commands back

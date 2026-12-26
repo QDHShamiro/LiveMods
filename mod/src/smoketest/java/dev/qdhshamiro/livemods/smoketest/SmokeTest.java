@@ -83,7 +83,7 @@ public final class SmokeTest implements ClientModInitializer {
 		steps.add(new Step("world", this::isPlaying, 60, () -> {
 			equal("joins", 1, Probe.joins);
 			expect("the command", hasCommand(Probe.COMMAND));
-			expect("the key", press(Probe.KEY, InputConstants.KEY_F9));
+			expect("the key", press(Probe.KEY, InputConstants.KEY_F10));
 			expect("the HUD and ticks", Probe.frames > 0 && Probe.ticks > 0);
 			command("livemods off " + Probe.ID);
 		}));
@@ -96,13 +96,13 @@ public final class SmokeTest implements ClientModInitializer {
 			equal("ticks while off", seenTicks, Probe.ticks);
 			equal("frames while off", seenFrames, Probe.frames);
 			expect("no command", !hasCommand(Probe.COMMAND));
-			expect("no key", !press(Probe.KEY, InputConstants.KEY_F9));
+			expect("no key", !press(Probe.KEY, InputConstants.KEY_F10));
 			command("livemods on " + Probe.ID);
 		}));
 		steps.add(new Step("on", this::isPlaying, 10, () -> {
 			equal("joins again", 2, Probe.joins);
 			expect("the command again", hasCommand(Probe.COMMAND));
-			expect("the key again", press(Probe.KEY, InputConstants.KEY_F9));
+			expect("the key again", press(Probe.KEY, InputConstants.KEY_F10));
 			expect("the HUD and ticks again", Probe.frames > seenFrames && Probe.ticks > seenTicks);
 			for (int i = 0; i < TIMES * 2; i++) {
 				SwitchResult result = SwitchBoard.set(Probe.ID, i % 2 == 1);

@@ -107,6 +107,17 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24" python scripts/gametest.py --beside --dir run/beside --timeout 600 \
             --version ${{ matrix.minecraft }}-${{ matrix.loader }} --java $JAVA_HOME_${{ matrix.java }}_X64/bin/java
+      - name: Bring the game back after a mod has crashed or frozen it
+        if: ${{ contains(fromJSON('["1.21.4", "1.21.8", "1.21.11", "26.1.2", "26.2", "26.4.1"]'), matrix.minecraft) }}
+        env:
+          MODRINTH_META: ${{ github.workspace }}/run/launcher
+          ALSOFT_DRIVERS: "null"
+          SDL_VIDEO_FORCE_EGL: "1"
+        run: |
+          for how in throw hang; do
+            xvfb-run -a -s "-screen 0 1280x720x24" python scripts/gametest.py --rescue $how --dir run/rescue --timeout 600 \
+              --version ${{ matrix.minecraft }}-${{ matrix.loader }} --java $JAVA_HOME_${{ matrix.java }}_X64/bin/java
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -121,3 +132,9 @@ jobs:
             run/beside/*.json
             run/beside/logs
             run/beside/crash-reports
+            run/rescue/*.log
+            run/rescue/*.json
+            run/rescue/logs
+            run/rescue/crash-reports
+            run/rescue/livemods/*.log
+            run/rescue/livemods/*.json

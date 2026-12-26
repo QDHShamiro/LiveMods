@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -29,6 +30,7 @@ import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.engine.change.Move;
 import dev.qdhshamiro.livemods.engine.load.NewMods;
+import dev.qdhshamiro.livemods.engine.restart.Rescue;
 import dev.qdhshamiro.livemods.engine.source.Basket;
 import dev.qdhshamiro.livemods.engine.source.Modrinth;
 import dev.qdhshamiro.livemods.engine.source.Release;
@@ -44,8 +46,12 @@ public final class Installer {
 	/**
 	 * @param mod   its name
 	 * @param later why it only runs after a restart, null if it runs now
+	 * @param retry the jar to give to {@link #tryLive}, null unless it was only kept out because it has crashed the game
 	 */
-	public record Report(String mod, Outcome outcome, String later) {
+	public record Report(String mod, Outcome outcome, String later, Path retry) {
+		Report(String mod, Outcome outcome, String later) {
+			this(mod, outcome, later, null);
+		}
 	}
 
 	/** Gets a file from the internet, see {@code Downloads}. */
@@ -66,6 +72,8 @@ public final class Installer {
 		private final List<Move> moved = new ArrayList<>();
 		/** Came from a download or as a copy, so nobody misses them. */
 		private final List<Path> ours = new ArrayList<>();
+		/** Joins even if it has crashed the game before. */
+		private boolean isDared;
 
 		private Cargo(JarInfo mod) {
 			this.mod = mod;
@@ -83,6 +91,8 @@ public final class Installer {
 	private final BooleanSupplier boost;
 	private CompletableFuture<?> last = CompletableFuture.completedFuture(null);
 	private volatile String step = "";
+	private Rescue rescue;
+	private final CrashList crashes;
 
 	/**
 	 * @param version of Minecraft
@@ -98,6 +108,28 @@ public final class Installer {
 		this.background = background;
 		this.main = main;
 		this.boost = boost;
+		crashes = new CrashList(this.game);
+	}
+
+	/** From now on a mod that crashes the game while it joins is taken back by a restart. */
+	public void rescueWith(Rescue rescue) {
+		this.rescue = rescue;
+	}
+
+	/**
+	 * For the start of the game.
+	 *
+	 * @return what the player should read if a rescue has brought the game back
+	 */
+	public Optional<String> afterRescue() {
+		try {
+			Optional<Rescue.Note> note = Rescue.take(game);
+			note.ifPresent(found -> crashes.add(found.mods()));
+			return note.map(Rescue.Note::message);
+		} catch (IOException e) {
+			LOG.warn("The rescue did not say what happened", e);
+			return Optional.empty();
+		}
 	}
 
 	/** What it does right now, empty if it has nothing to do. */
@@ -142,8 +174,18 @@ public final class Installer {
 
 	/** A jar that is in the folder for mods already, but does not run. */
 	public CompletableFuture<Report> join(Path jar) {
+		return join(jar, false);
+	}
+
+	/** Like {@link #join}, also for a mod that has crashed the game before. */
+	public CompletableFuture<Report> tryLive(Path jar) {
+		return join(jar, true);
+	}
+
+	private CompletableFuture<Report> join(Path jar, boolean isDared) {
 		return start(() -> {
 			Cargo cargo = new Cargo(JarInfo.read(jar));
+			cargo.isDared = isDared;
 			cargo.jars.add(jar);
 			return check(cargo, List.of(cargo.mod));
 		});
@@ -206,6 +248,13 @@ public final class Installer {
 		boolean isFine = false;
 		try {
 			wakeNeeds(cargo, mods);
+			Optional<String> crashed = cargo.isDared ? Optional.empty() : crashes.why(cargo.jars);
+			if (crashed.isPresent()) {
+				isFine = true;
+				return () -> new Report(cargo.mod.name(), changes.addLater(cargo.mod.id(), cargo.jars, cargo.moved), crashed.get(), cargo.jars.get(0));
+			}
+			// starts beside this check, so nobody waits for it
+			if (rescue != null) rescue.prepare(cargo.jars);
 			if (boost.getAsBoolean()) Boost.start(game.resolve("livemods"));
 			NewMods found = changes.look(cargo.jars);
 			isFine = true;
@@ -237,10 +286,12 @@ public final class Installer {
 	}
 
 	private Report add(Cargo cargo, NewMods found) throws NotLiveException {
+		if (rescue != null) rescue.watch();
 		try {
 			Outcome outcome = changes.add(found, cargo.moved);
 			return new Report(cargo.mod.name(), outcome, outcome.missing().isEmpty() ? null : failed(outcome.problems()));
 		} catch (NotLiveException e) {
+			if (rescue != null) rescue.release();
 			return later(cargo, e);
 		}
 	}

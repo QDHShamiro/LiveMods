@@ -53,6 +53,10 @@ public final class ToggleTest implements FabricClientGameTest {
 				BesideCheck.run(context, REPORT);
 				return;
 			}
+			if (RescueCheck.isAsked()) {
+				RescueCheck.run(context, REPORT);
+				return;
+			}
 			if (!ONLY_TOGGLE) MenuChecks.onTitle(context);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);

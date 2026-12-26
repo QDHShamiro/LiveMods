@@ -81,6 +81,28 @@ class SecondGameTest {
 		assertTrue(Files.exists(update));
 	}
 
+	/** Free memory, heap taken and heap limit in GB, as they are on such computers. */
+	@Test
+	void onlyAComputerWithEnoughFreeMemoryLoadsASecondGame() {
+		// 8 GB: the system, a browser and the game leave little
+		assertFalse(room(2, 1.2, 2));
+		assertTrue(room(4, 1.2, 2), "8 GB with nothing else open");
+		assertFalse(room(4, 4, 4), "the launcher takes the whole heap at once");
+		// 16 GB
+		assertTrue(room(8, 2, 4));
+		assertFalse(room(6, 6, 10), "a big modpack");
+		assertTrue(room(5, 1, 12), "a high limit alone takes nothing");
+		// 32 GB
+		assertTrue(room(20, 5, 16));
+		assertTrue(room(20, 8, Long.MAX_VALUE / (1L << 30)));
+		assertFalse(room(10, 8, 16), "the same computer, mostly in use");
+	}
+
+	private static boolean room(double free, double heapNow, double heapMost) {
+		double gb = 1L << 30;
+		return SecondGame.hasRoom((long) (free * gb), (long) (heapNow * gb), (long) (heapMost * gb));
+	}
+
 	@Test
 	void theNextRestartIsAnOrdinaryOne() throws Exception {
 		List<String> beside = GameCommand.beside(List.of("java", "-Xmx2g"), 7, List.of("a", "b"));

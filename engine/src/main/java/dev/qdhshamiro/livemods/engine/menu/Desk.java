@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -124,6 +125,7 @@ public final class Desk {
 	private long nextScan;
 	private long nextCheck;
 	private String joining;
+	private final Map<Path, String> risky = new HashMap<>();
 
 	public Desk(Game game, Settings settings, Library library, Changes changes, Installer installer, Profiles profiles) {
 		this(game, settings, library, changes, installer, profiles, null);
@@ -347,8 +349,21 @@ public final class Desk {
 			}
 			done(result.outcome());
 			if (result.later() == null) say(result.mod() + " is running", Tone.GOOD);
-			else say(result.mod() + " runs after a restart. " + result.later() + ".", Tone.WARNING, "Restart now", game::restart);
+			else if (result.retry() != null) {
+				risky.put(result.retry(), result.later());
+				say(result.mod() + " runs after a restart. " + result.later() + ".", Tone.WARNING, "Try live", () -> tryLive(result.retry()));
+			} else say(result.mod() + " runs after a restart. " + result.later() + ".", Tone.WARNING, "Restart now", game::restart);
 		});
+	}
+
+	/** @return why this mod waits for a restart although the player can try it now, null if it does not */
+	String risk(Mod mod) {
+		return mod.state() == State.LATER ? risky.get(mod.item().jar()) : null;
+	}
+
+	/** Lets a mod join that has crashed the game before. */
+	void tryLive(Path jar) {
+		if (risky.remove(jar) != null) bring(jar.toString(), installer.tryLive(jar));
 	}
 
 	boolean isBusy(String key) {

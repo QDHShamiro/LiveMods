@@ -226,6 +226,24 @@ class InstallerTest {
 	}
 
 	@Test
+	void aModThatCrashedBeforeTakesTheSafeWay() throws IOException {
+		Path game = temp.toAbsolutePath().normalize();
+		Path jar = Files.write(mods.resolve("boom.jar"), mod("i-boom", "1", ", \"name\": \"Boom\""));
+		Files.createDirectories(game.resolve("livemods"));
+		Files.writeString(game.resolve("livemods/rescue.txt"), "crashed\ni-boom\t1\tBoom\t" + dev.qdhshamiro.livemods.engine.restart.Rescue.hash(jar) + "\n");
+		assertEquals(Optional.of("Boom crashed the game, so it is off again."), installer.afterRescue());
+		assertEquals(Optional.empty(), installer.afterRescue(), "told twice");
+
+		Report report = installer.join(jar).join();
+		assertEquals("It crashed the game before", report.later());
+		assertEquals(jar, report.retry());
+		assertEquals(Place.WAITING, item("i-boom").place());
+
+		assertNull(installer.tryLive(report.retry()).join().later());
+		assertTrue(Gates.isOn("i-boom"));
+	}
+
+	@Test
 	void listsWhatIsThere() throws IOException {
 		Files.write(mods.resolve("w.jar"), mod("i-waiting", "3", """
 				, "name": "Waiting Mod", "description": "two

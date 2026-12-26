@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit;
  * A tiny program of its own. It waits until the game has ended, moves the jars the game had locked, and starts the game
  * again. If the game then crashes before it is ready, the jars go back and it starts once more.
  *
- * <p>Only this one class file is copied out of the mod, so it must not use any other class of LiveMods and must not have
- * nested ones. The command contains the login of the player: it comes in through a pipe and is never written anywhere.
+ * <p>Only the class files of the helpers are copied out of the mod, so it must not use any other class of LiveMods and must
+ * not have nested ones. The command contains the login of the player: it comes in through a pipe and is never written anywhere.
  */
 public final class RestartHelper {
 	/** First line of the result file. */
@@ -103,7 +103,7 @@ public final class RestartHelper {
 		return process.exitValue() == 0 || Files.exists(ready);
 	}
 
-	private static void move(List<Path> from, List<Path> to, List<String> problems) throws InterruptedException {
+	static void move(List<Path> from, List<Path> to, List<String> problems) throws InterruptedException {
 		for (int i = 0; i < from.size(); i++) {
 			Path source = from.get(i);
 			Path target = to.get(i);
@@ -141,13 +141,13 @@ public final class RestartHelper {
 		log(state);
 	}
 
-	private static String read(DataInputStream in) throws IOException {
+	static String read(DataInputStream in) throws IOException {
 		byte[] text = new byte[in.readInt()];
 		in.readFully(text);
 		return new String(text, StandardCharsets.UTF_8);
 	}
 
-	private static void log(String line) {
+	static void log(String line) {
 		System.out.println(LocalTime.now().withNano(0) + " " + line.replace(System.getProperty("user.home") + File.separator, "~" + File.separator));
 	}
 }
