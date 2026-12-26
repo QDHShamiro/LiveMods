@@ -77,6 +77,8 @@ def main():
     parser.add_argument("--join", action="store_true", help="no window, load the whole game and then let the mods of --with join it")
     parser.add_argument("--join-world", action="store_true", help="open a world and then add the mods of --with, like a player")
     parser.add_argument("--beside", action="store_true", help="only check that the next game loads next to this one and takes over")
+    parser.add_argument("--rescue", choices=("throw", "halt", "hang"),
+                        help="only check that the game comes back without a mod that breaks it like this")
     parser.add_argument("--print", action="store_true", help="only show the command")
     args = parser.parse_args()
 
@@ -157,6 +159,9 @@ def main():
     if args.beside:
         (game / "beside-check.txt").unlink(missing_ok=True)
         command[1:1] = ["-Dlivemods.test.beside=true"]
+    if args.rescue:
+        (game / "rescue-check.txt").unlink(missing_ok=True)
+        command[1:1] = [f"-Dlivemods.test.break={args.rescue}"]
     if args.audit:
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.audit={report}"]
     if args.restart:
@@ -179,14 +184,16 @@ def main():
             code = f"no end after {args.timeout} s"
     print(f"exit {code} after {time.monotonic() - start:.0f} s, log in {game / 'output.log'}")
     results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
-    if args.restart or args.beside:
-        while not report.exists() and time.monotonic() - start < args.timeout:
+    if args.restart or args.beside or args.rescue:
+        # without this file the test has failed before anything could break
+        expected = not args.rescue or (game / "rescue-check.txt").exists()
+        while expected and not report.exists() and time.monotonic() - start < args.timeout:
             time.sleep(0.2)  # the second game is no child of this script
         time.sleep(0.2)
         results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {"started": False}
         print(f"second game after {time.monotonic() - start:.0f} s:", results)
-        # with --beside the test cannot end properly, because the game ends in the middle of it
-        sys.exit(0 if (code == 0 or args.beside) and all(results.values()) else 1)
+        # with --beside and --rescue the test cannot end properly, because the game ends in the middle of it
+        sys.exit(0 if (code == 0 or args.beside or args.rescue) and all(results.values()) else 1)
     if args.join:
         for jar, found in dict(results).items():
             state = "FAIL" if found["broken"] else "wait" if found["problem"] else "ok"

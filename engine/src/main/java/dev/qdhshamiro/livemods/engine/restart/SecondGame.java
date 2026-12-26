@@ -30,7 +30,9 @@ public final class SecondGame {
 
 	private static final String READY = "beside-ready";
 	private static final String PLACE = "beside-place.txt";
-	private static final long SPARE = 3L << 29;
+	private static final long GB = 1L << 30;
+	/** What a game takes beside its heap: code, textures and the graphics driver. */
+	private static final long OUTSIDE_HEAP = 3 * GB / 2;
 	private static final int MOVE_SECONDS = 30;
 
 	private final Path game;
@@ -53,7 +55,8 @@ public final class SecondGame {
 	 * @throws IOException if there can be no second game right now. Then nothing has changed
 	 */
 	public static SecondGame start(Path game, Map<Path, Path> moves, List<String> command) throws IOException {
-		if (!hasRoom()) throw new IOException("There is not enough free memory for two games");
+		Runtime runtime = Runtime.getRuntime();
+		if (!hasRoom(freeMemory(), runtime.totalMemory(), runtime.maxMemory())) throw new IOException("There is not enough free memory for two games");
 		return start(ProcessHandle.current().pid(), game, moves, command);
 	}
 
@@ -78,8 +81,18 @@ public final class SecondGame {
 		return second;
 	}
 
-	private static boolean hasRoom() {
-		return freeMemory() > Runtime.getRuntime().totalMemory() + SPARE;
+	/**
+	 * The next game is started with the same limit and fills its heap about as far as this one has, at least as far as a
+	 * game needs while it loads. This one may still grow into what it has not taken yet.
+	 *
+	 * @param free     memory of the computer that nobody uses
+	 * @param heapNow  what this game has taken for its heap
+	 * @param heapMost what it may take, {@code -Xmx}
+	 */
+	static boolean hasRoom(long free, long heapNow, long heapMost) {
+		long next = Math.max(heapNow, Math.min(heapMost, OUTSIDE_HEAP));
+		long growth = Math.min(heapMost - heapNow, GB);
+		return free >= next + growth + OUTSIDE_HEAP;
 	}
 
 	private static long freeMemory() {
@@ -108,6 +121,10 @@ public final class SecondGame {
 
 	private boolean isMod(Path file) {
 		return file.toAbsolutePath().normalize().startsWith(game.resolve("mods")) && file.getFileName().toString().endsWith(".jar");
+	}
+
+	public long process() {
+		return process.pid();
 	}
 
 	public State state() {

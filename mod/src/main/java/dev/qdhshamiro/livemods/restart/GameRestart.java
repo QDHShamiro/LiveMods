@@ -22,7 +22,10 @@ import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.restart.GameCommand;
 import dev.qdhshamiro.livemods.engine.restart.GameCommand.Place;
 import dev.qdhshamiro.livemods.engine.restart.QuickRestart;
+import dev.qdhshamiro.livemods.engine.restart.Rescue;
 import dev.qdhshamiro.livemods.engine.restart.SecondGame;
+import dev.qdhshamiro.livemods.engine.restart.SwitchReminder;
+import dev.qdhshamiro.livemods.menu.Entrances;
 //? if >=1.20
 import dev.qdhshamiro.livemods.mixin.QuickPlayAccess;
 
@@ -30,11 +33,14 @@ import dev.qdhshamiro.livemods.mixin.QuickPlayAccess;
 public final class GameRestart {
 	private static final Logger LOG = LogUtils.getLogger();
 	private static final QuickRestart HELPER = new QuickRestart(FabricLoader.getInstance().getGameDir());
+	private static final Rescue RESCUE = new Rescue(FabricLoader.getInstance().getGameDir(),
+			() -> GameCommand.ofThisGame(FabricLoader.getInstance().getLaunchArguments(false), Place.MENU), () -> placeOf(Minecraft.getInstance()), GameRestart::isLoading);
 	private static Place place;
 	private static SecondGame second;
 	private static boolean isReady;
 	private static boolean cannotLoadBeside;
 	private static int ticks;
+	private static final SwitchReminder REMINDER = new SwitchReminder();
 
 	private GameRestart() {
 	}
@@ -50,6 +56,11 @@ public final class GameRestart {
 		} else {
 			LiveMods.desk().tell("The new game is still loading. You can go on playing.");
 		}
+	}
+
+	/** Whether a second game loads or waits. */
+	public static boolean hasNext() {
+		return second != null;
 	}
 
 	/** What the next click on the button does. */
@@ -74,6 +85,8 @@ public final class GameRestart {
 			LOG.info("No second game next to this one: {}", e.toString());
 			return false;
 		}
+		RESCUE.second(second.process());
+		REMINDER.reset();
 		isReady = false;
 		LiveMods.desk().tell("The new game loads in the background. You can go on playing.");
 		return true;
@@ -103,9 +116,9 @@ public final class GameRestart {
 			if (!loadBeside()) LiveMods.desk().tell("Restart once more for your last change.");
 		} else if (state == SecondGame.State.READY && client.level == null && client.screen instanceof TitleScreen) {
 			end(client);
-		} else if (state == SecondGame.State.READY && !isReady) {
+		} else if (state == SecondGame.State.READY) {
 			isReady = true;
-			LiveMods.desk().tell("The new game is ready. Switch now in LiveMods whenever you like.");
+			REMINDER.say(client.screen != null, Entrances.switchKey(), System.nanoTime()).ifPresent(LiveMods.desk()::tell);
 		}
 	}
 
@@ -130,6 +143,16 @@ public final class GameRestart {
 		if (place.equals(Place.world(place.value()))) QuickPlayAccess.livemods$joinWorld(client, place.value());
 		else QuickPlayAccess.livemods$joinServer(client, place.value());
 		//?}
+	}
+
+	/** Brings the game back if a mod that joins crashes or freezes it. */
+	public static Rescue rescue() {
+		return RESCUE;
+	}
+
+	private static boolean isLoading() {
+		Minecraft client = Minecraft.getInstance();
+		return client.getOverlay() != null;
 	}
 
 	private static Place placeOf(Minecraft client) {

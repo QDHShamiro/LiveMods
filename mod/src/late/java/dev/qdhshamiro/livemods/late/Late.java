@@ -36,6 +36,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 //? if >=1.21.9
@@ -63,6 +64,10 @@ public final class Late implements ClientModInitializer {
 	public static volatile int frames;
 	/** Counted by the mixin in a class that has been in use for long. */
 	public static volatile int mixinTicks;
+	/** For the test of the rescue: what it does wrong some ticks into a world, {@code throw}, {@code halt} or {@code hang}. */
+	private static final String BREAK = System.getProperty("livemods.test.break");
+	private static final int BREAK_AFTER = 40;
+	private static int calmTicks;
 
 	private static Identifier id(String path) {
 		//? if >=1.21
@@ -78,6 +83,24 @@ public final class Late implements ClientModInitializer {
 		//return new Item(new Item.Properties());
 	}
 
+	private static void breakTheGame(Minecraft client) {
+		// behind a loading screen the game may stand still much longer
+		if (client.level == null || client.getOverlay() != null || ++calmTicks != BREAK_AFTER) return;
+		if (BREAK.equals("halt")) Runtime.getRuntime().halt(1);
+		if (BREAK.equals("hang")) hang();
+		throw new IllegalStateException("livemods-late breaks the game on purpose");
+	}
+
+	private static void hang() {
+		while (true) {
+			try {
+				Thread.sleep(1000);
+			} catch (InterruptedException e) {
+				// standing still is what it is here for
+			}
+		}
+	}
+
 	@Override
 	public void onInitializeClient() {
 		//? if >=1.19.3
@@ -91,6 +114,7 @@ public final class Late implements ClientModInitializer {
 		ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> chunks++);
 		ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> entities++);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> ticks++);
+		if (BREAK != null) ClientTickEvents.END_CLIENT_TICK.register(Late::breakTheGame);
 		//? if <1.21.4
 		//HudRenderCallback.EVENT.register((graphics, tick) -> frames++);
 		//? else if <1.21.6

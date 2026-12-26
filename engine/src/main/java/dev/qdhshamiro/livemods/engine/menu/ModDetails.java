@@ -77,7 +77,7 @@ final class ModDetails implements Dialog {
 			case UPDATING -> "The new version starts with the next restart.";
 			case REMOVED -> (mod.on() ? "Runs until you restart." : "Off.") + " Its file leaves the mods folder when the game closes.";
 			case NEW -> "In your mods folder, but not running yet. Turn it on to add it now.";
-			case LATER -> "Cannot join a running game. It starts with the next restart.";
+			case LATER -> (desk.risk(mod) == null ? "Cannot join a running game" : desk.risk(mod)) + ". It starts with the next restart.";
 			case STORED -> "Its file is turned off. Turn it on to add it now.";
 			case BROKEN -> mod.item().problem() + ".";
 		};
@@ -122,6 +122,14 @@ final class ModDetails implements Dialog {
 			x += ui.buttonWidth(null, link.getKey()) + 2;
 		}
 		x = area.right();
+		if (desk.risk(mod) != null) {
+			x -= ui.buttonWidth(null, "Try live");
+			if (ui.button("details/try", x, y, null, "Try live", Style.QUIET)) {
+				desk.tryLive(mod.item().jar());
+				menu.close();
+			}
+			x -= 4;
+		}
 		if (mod.update() != null) {
 			String label = "Update to " + mod.update().version();
 			float width = Math.min(ui.buttonWidth(Icon.DOWNLOAD, label), 130);

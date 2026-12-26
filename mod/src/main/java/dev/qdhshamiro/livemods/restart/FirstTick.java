@@ -49,6 +49,7 @@ public final class FirstTick implements ClientTickEvents.EndTick {
 		} else if (!problems.isEmpty()) {
 			LiveMods.desk().tell("Not everything worked, see the log: " + problems.get(0));
 		}
+		LiveMods.installer().afterRescue().ifPresent(LiveMods.desk()::tell);
 		LiveMods.installer().clean();
 		LiveMods.desk().started();
 		GameRestart.goTo(client, place);
