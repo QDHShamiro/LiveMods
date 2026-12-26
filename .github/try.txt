@@ -1,0 +1,6 @@
+1.21.11 world sodium iris sodium-extra reeses-sodium-options
+26.4.1 world sodium iris sodium-extra reeses-sodium-options
+1.21.11 world lambdynamiclights friends-and-foes cardinal-components-api comforts controlify architectury-api puzzles-lib
+26.4.1 world lambdynamiclights cardinal-components-api comforts controlify architectury-api puzzles-lib collective
+1.21.11 world distanthorizons physicsmod modernfix replaymod viafabricplus better-combat subtle-effects
+26.4.1 world distanthorizons physicsmod modernfix c2me-fabric viafabricplus better-combat subtle-effects

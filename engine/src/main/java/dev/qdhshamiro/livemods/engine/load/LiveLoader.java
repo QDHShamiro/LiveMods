@@ -80,6 +80,8 @@ public final class LiveLoader {
 			"com.illusivesoulworks.spectrelib.SpectrePreLaunchFabricMod");
 	/** What brings mods of its own into the loader before the game starts. Nobody can check and switch those. */
 	private static final Set<String> LOADERS = Set.of("gg.essential.loader.stage0.EssentialSetupPreLaunch");
+	/** Under this name mods list their components. The library builds one class for all of them, the first time somebody needs it. */
+	private static final String COMPONENTS = "cardinal-components";
 	/** Nothing leaves the class path, not even after a mod that could not join. */
 	private static final Map<String, Path> ON_CLASS_PATH = new HashMap<>();
 	/** The folder of a copy with other class names ends like this, with a number behind it. */
@@ -143,6 +145,7 @@ public final class LiveLoader {
 			}
 			check(mods);
 			checkReplaced(gone, mods, loaded);
+			StandIn.check(mods, gone, loaded);
 			List<MixinFile> mixins = new ArrayList<>();
 			for (ModContainerImpl mod : mods) {
 				for (String file : mod.getMetadata().getMixinConfigs(FabricLoader.getInstance().getEnvironmentType())) {
@@ -360,6 +363,7 @@ public final class LiveLoader {
 			LoaderModMetadata about = mod.getMetadata();
 			if (AlwaysOn.isByName(about.getId()) && !about.getId().equals(KOTLIN)) throw new NotLiveException(about.getName() + " only works from the start of the game");
 			if (about.getEntrypoints("preLaunch").stream().anyMatch(entry -> LOADERS.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
+			if (about.containsCustomValue(COMPONENTS) && FabricLoader.getInstance().isModLoaded(COMPONENTS + "-base")) throw new NotLiveException(about.getName() + " adds components, which only works from the start");
 			if (!about.getOldInitializers().isEmpty()) throw new NotLiveException(about.getName() + " is made for a very old Fabric Loader");
 			for (String key : about.getEntrypointKeys()) {
 				for (var entry : about.getEntrypoints(key)) {
@@ -388,16 +392,17 @@ public final class LiveLoader {
 		}
 		List<Path> jars = addToClassPath(fresh.mods());
 		Replacement replacement = new Replacement(fresh.gone());
+		StandIn standIn = new StandIn(fresh);
 		Start first = new Start(fresh, jars);
 		boolean isIn = false;
 		try {
 			replacement.start();
-			first.open();
-			enter(fresh, jars, tweaks);
+			standIn.leave();
+			enter(fresh, jars, tweaks, first, standIn);
 			isIn = true;
 		} finally {
 			if (!isIn) {
-				first.close();
+				standIn.undo();
 				replacement.undo();
 			}
 		}
@@ -444,7 +449,7 @@ public final class LiveLoader {
 	}
 
 	/** They stay off until they have started, because other threads already run into their mixins. */
-	private static void enter(NewMods fresh, List<Path> jars, LateTweaks tweaks) throws NotLiveException {
+	private static void enter(NewMods fresh, List<Path> jars, LateTweaks tweaks, Start start, StandIn standIn) throws NotLiveException {
 		for (ModContainerImpl mod : fresh.mods()) {
 			String id = mod.getMetadata().getId();
 			AlwaysOn.MODS.joins(id);
@@ -455,12 +460,15 @@ public final class LiveLoader {
 		boolean isIn = false;
 		try {
 			forget = LoaderAccess.register(fresh.mods(), fresh.gone());
-			LateMods.join(fresh.mixins(), jars, tweaks);
+			start.open();
+			LateMods.join(fresh.mixins(), jars, tweaks, standIn.mixins());
 			isIn = true;
+			standIn.free();
 		} catch (ReflectiveOperationException e) {
 			throw unknownLoader(e);
 		} finally {
 			if (!isIn) {
+				start.close();
 				forget.run();
 				fresh.ids().forEach(AlwaysOn.MODS::leaves);
 			}

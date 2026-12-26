@@ -34,6 +34,7 @@ import mini.game.Listener;
 import fuzs.puzzleslib.fabric.api.event.v1.FabricLifecycleEvents;
 import mod.a.ModA;
 import mod.b.ModB;
+import mod.p.ModP;
 
 class LibrariesTest {
 	private static final String A = "mod-a";
@@ -44,8 +45,9 @@ class LibrariesTest {
 
 	private static final String LIBRARY = Library.class.getName() + "#INSTANCE";
 	private static final Libraries TESTED = new Libraries(List.of(
-			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null),
-			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"), List.of(Names.class.getName() + "#INSTANCE.closed.close"))), () -> LOG);
+			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null),
+			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"), List.of(Names.class.getName() + "#INSTANCE.closed.close", "mod.p.ModP$Names#INSTANCE.closed.close"),
+					List.of(Settings.class.getName() + "#INSTANCE.all.read"))), () -> LOG);
 
 	/** Keeps its callbacks like MaLiLib. */
 	static final class Library {
@@ -84,6 +86,26 @@ class LibrariesTest {
 
 		public void close() {
 			closed = true;
+		}
+	}
+
+	/** Reads the settings of all mods once at the start of the game, as with Iceberg. */
+	public static final class Settings {
+		static final Settings INSTANCE = new Settings();
+		private final Map<String, Object> all = new LinkedHashMap<>(Map.of("early", new StringBuilder("early")));
+		private final List<String> read = new ArrayList<>();
+
+		/** How a mod starts. */
+		public static void start() {
+			INSTANCE.all.put("late", new StringBuilder("late"));
+		}
+
+		/** How a mod without settings starts. */
+		public static void startWithout() {
+		}
+
+		public void read(StringBuilder one, Path folder) {
+			read.add(one + " in " + folder.getFileName());
 		}
 	}
 
@@ -186,16 +208,38 @@ class LibrariesTest {
 	void closedListsOpenForNewMods(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
 		Names names = Names.INSTANCE;
 		names.close();
-		Path jar = game.resolve("late.jar");
+		join(game, "late-name", Names.class.getName() + "::start");
+		assertEquals(List.of("late"), names.all);
+		assertThrows(IllegalStateException.class, () -> names.add("later"));
+	}
+
+	@Test
+	void settingsOfNewModsAreRead(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
+		join(game, "late-setting", Settings.class.getName() + "::start");
+		assertEquals(List.of("late in config"), Settings.INSTANCE.read);
+		join(game, "without-settings", Settings.class.getName() + "::startWithout");
+		assertEquals(List.of("late in config"), Settings.INSTANCE.read);
+	}
+
+	@Test
+	void aNewLibraryStartsByItself(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
+		join(game, "mod-p", "mod.p.ModP", "mod/p/ModP.class", "mod/p/ModP$Names.class");
+		assertEquals(List.of("library", "names"), ModP.STEPS);
+	}
+
+	private static void join(Path game, String id, String start, String... classes) throws Exception {
+		Path jar = game.resolve(id + ".jar");
 		try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
 			out.putNextEntry(new ZipEntry("fabric.mod.json"));
-			String about = "{\"schemaVersion\": 1, \"id\": \"late\", \"version\": \"1.0.0\", \"entrypoints\": {\"main\": [\"" + Names.class.getName() + "::start\"]}}";
+			String about = "{\"schemaVersion\": 1, \"id\": \"" + id + "\", \"version\": \"1.0.0\", \"entrypoints\": {\"main\": [\"" + start + "\"]}}";
 			out.write(about.getBytes(StandardCharsets.UTF_8));
+			for (String name : classes) {
+				out.putNextEntry(new ZipEntry(name));
+				out.write(Files.readAllBytes(Path.of(System.getProperty("mini.live")).resolve(name)));
+			}
 		}
 		LiveLoader loader = new LiveLoader(game);
 		assertEquals(List.of(), loader.join(loader.look(List.of(jar))).problems());
-		assertEquals(List.of("late"), names.all);
-		assertThrows(IllegalStateException.class, () -> names.add("later"));
 	}
 
 	private static List<String> heard(Event<Listener> event) {

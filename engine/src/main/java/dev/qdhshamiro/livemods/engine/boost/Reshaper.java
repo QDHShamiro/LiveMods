@@ -110,11 +110,15 @@ final class Reshaper {
 		return writer.toByteArray();
 	}
 
-	/** Step 1: finds out what the class would look like and what is new. */
-	void merge(LateMixins mixin) throws NotLiveException {
+	/**
+	 * Step 1: finds out what the class would look like and what is new.
+	 *
+	 * @param leaves whether a mod without a switch goes out of the class
+	 */
+	void merge(LateMixins mixin, boolean leaves) throws NotLiveException {
 		ClassNode file = members.raw(shape.loaded.name);
 		members.know(shape.loaded);
-		if (mixins.isEmpty()) { // only here because of what a child gets
+		if (mixins.isEmpty() && !leaves) { // only here because of what a child gets
 			accept(mixin, read(shape.complete, ClassReader.EXPAND_FRAMES));
 			return;
 		}
@@ -125,7 +129,7 @@ final class Reshaper {
 		// on top of the old copy, mixins would find places taken, so only the whole class new will do
 		boolean replaces = mixin.hasRetired(node);
 		if (replaces) mixin.removeRetired(node);
-		NotLiveException problem = layer(mixin, node);
+		NotLiveException problem = mixins.isEmpty() ? null : layer(mixin, node);
 		SortedSet<IMixinInfo> all = mixin.mixinsFor(shape.type.getName());
 		if (replaces || all.size() > mixins.size()) {
 			Map<String, List<Hook>> layered = HookRegistry.all();

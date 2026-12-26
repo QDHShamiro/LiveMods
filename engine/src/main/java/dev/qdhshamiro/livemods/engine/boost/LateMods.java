@@ -36,6 +36,8 @@ public final class LateMods {
 	private final LateTweaks tweaks;
 	/** Internal names of the classes that the mods change. */
 	private final Set<String> targets;
+	/** Those that lose the mixins of a mod for good. */
+	private final Set<String> left;
 	private final List<LateTweaks.Replacement> replacements;
 	private final Map<String, Class<?>> loaded = new HashMap<>();
 	private final Map<Class<?>, byte[]> code = new HashMap<>();
@@ -44,11 +46,13 @@ public final class LateMods {
 	private final World world = before.copy();
 	private final List<Reshaper> all = new ArrayList<>();
 
-	private LateMods(List<MixinFile> mixinFiles, NewFiles files, LateTweaks tweaks) throws NotLiveException, IOException {
+	private LateMods(List<MixinFile> mixinFiles, NewFiles files, LateTweaks tweaks, Set<String> leaving) throws NotLiveException, IOException {
 		this.mixinFiles = mixinFiles;
 		this.files = files;
 		this.tweaks = tweaks;
 		targets = files.targets(mixinFiles);
+		left = mixins.targetsOf(leaving);
+		targets.addAll(left);
 		replacements = tweaks.replacements(new Members(), files.classes());
 		for (LateTweaks.Replacement each : replacements) targets.add(each.parent());
 	}
@@ -62,9 +66,14 @@ public final class LateMods {
 	 * @throws NotLiveException if they need a restart. Then nothing has changed
 	 */
 	public static void join(List<MixinFile> mixinFiles, Collection<Path> jars, LateTweaks tweaks) throws NotLiveException {
+		join(mixinFiles, jars, tweaks, Set.of());
+	}
+
+	/** @param leaving retired mixin files of mods without a switch, which go out of the classes in the same moment */
+	public static void join(List<MixinFile> mixinFiles, Collection<Path> jars, LateTweaks tweaks, Set<String> leaving) throws NotLiveException {
 		try (NewFiles files = new NewFiles(jars)) {
 			tweaks.use(new Members());
-			new LateMods(mixinFiles, files, tweaks).run();
+			new LateMods(mixinFiles, files, tweaks, leaving).run();
 		} catch (IOException e) {
 			throw new NotLiveException("Its files cannot be read", e);
 		} catch (NotLiveException e) {
@@ -252,7 +261,7 @@ public final class LateMods {
 			}
 			Reshaper reshaper = new Reshaper(shape, members, mixins.mixinsFor(configs, name.replace('/', '.')), files::has);
 			all.add(reshaper);
-			reshaper.merge(mixins);
+			reshaper.merge(mixins, left.contains(name));
 		}
 	}
 
