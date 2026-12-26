@@ -301,7 +301,7 @@ class LiveLoaderTest {
 
 	/** Nobody can know about them before the mod has started. */
 	@Test
-	@Order(4)
+	@Order(7)
 	void takesMixinsThatTheModRegistersItself() throws Exception {
 		Path jar = jar("mod-p", "mod/p", Map.of("mod-p.mixins.json", text(mixins("mod.p.mixin", "CellarMixin")),
 				"fabric.mod.json", text(about("mod-p", "\"entrypoints\": {\"preLaunch\": [\"mod.p.Early\"]}"))));
