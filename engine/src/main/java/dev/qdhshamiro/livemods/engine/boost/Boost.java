@@ -11,7 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,6 +23,8 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 import java.util.stream.Stream;
+
+import org.objectweb.asm.ClassReader;
 
 import com.sun.jna.NativeLibrary;
 import com.sun.jna.Platform;
@@ -104,6 +108,21 @@ public final class Boost {
 			if (type.getClassLoader() == Boost.class.getClassLoader() && names.contains(type.getName().replace('.', '/'))) loaded.put(type.getName().replace('.', '/'), type);
 		}
 		return loaded;
+	}
+
+	/** @return internal names of the loaded classes of the game whose code names one of these types */
+	static synchronized Set<String> mentioning(Set<String> types) {
+		Set<String> found = new HashSet<>();
+		for (Class<?> type : instrumentation.getAllLoadedClasses()) {
+			if (type.getClassLoader() != Boost.class.getClassLoader() || type.isArray() || type.isHidden()) continue;
+			String name = type.getName().replace('.', '/');
+			try {
+				if (!Collections.disjoint(Mentions.in(new ClassReader(Members.code(name))).types(), types)) found.add(name);
+			} catch (NotLiveException madeWhileRunning) {
+				// it has no file, and nothing that was in the game from the start names it
+			}
+		}
+		return found;
 	}
 
 	/** @return all loaded classes that build on this one */

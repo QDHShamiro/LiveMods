@@ -37,11 +37,16 @@ import mini.game.Game;
 import mini.game.Hut;
 import mini.game.Item;
 import mini.game.Lobby;
+import mini.game.Farmer;
+import mini.game.Hammer;
 import mini.game.Menu;
+import mini.game.Moss;
 import mini.game.Named;
 import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Shed;
+import mini.game.Tool;
+import mini.game.Wheat;
 import mod.a.Guests;
 import mod.c.ModC;
 import mod.d.ModD;
@@ -111,7 +116,7 @@ class LateModsTest {
 
 	@Order(1)
 	@ParameterizedTest
-	@ValueSource(strings = {"Start", "StartFirst", "StartFinal", "Once", "OnceValue", "OnceReplace", "Inherited", "Between", "KnownInterface", "JavaInterface", "Missing", "Inner"})
+	@ValueSource(strings = {"Start", "StartFirst", "StartFinal", "Once", "OnceValue", "OnceReplace", "Inherited", "Between", "JavaInterface", "Missing"})
 	void saysNoAndChangesNothing(String name) {
 		Map<String, List<Hook>> hooks = HookRegistry.all();
 		NotLiveException problem = assertThrows(NotLiveException.class, () -> join("no-" + name + ".mixins.json", "mod-c", C));
@@ -445,5 +450,48 @@ class LateModsTest {
 		LateObjects.run(gates);
 		assertEquals(3, oldLobby.log.size(), "only once");
 		assertEquals(List.of("elm", "desk"), new Desk("elm").log);
+	}
+
+	@Order(11)
+	@Test
+	void innerClassesReachTheirClass() throws Exception {
+		Room room = new Room(4);
+		join("inner-c.mixins.json", "mod-c", C);
+		// the other mod puts its own words around what this one makes
+		assertEquals("deep red!:added57x4red!:added57x4", room.paint("red"));
+		assertEquals("deep red!:added67x4red!:added67x4", room.paint("red"));
+		assertEquals("deep red!:added57x4red!:added57x4", new Room(4).paint("red"));
+	}
+
+	@Order(12)
+	@Test
+	void addsMethodsOfKindsThatOnlyJavaTreatsSpecially() throws Exception {
+		Hammer hammer = new Hammer();
+		Tool tool = hammer;
+		assertEquals("grip", tool.grip());
+		assertEquals(1, tool.count());
+		assertEquals("use", tool.use());
+		assertEquals("swing", hammer.swing());
+		join("kinds-c.mixins.json", "mod-c", C);
+		assertEquals("soft grip", tool.grip());
+		assertEquals(102, tool.count());
+		assertEquals("use of iron", tool.use());
+		assertEquals("hammer", tool.label());
+		assertEquals("T", tool.shape());
+		assertEquals("swing true true true false", hammer.swing());
+	}
+
+	@Order(13)
+	@Test
+	void givesObjectsAnInterfaceThatLoadedCodeLooksFor() throws Exception {
+		Farmer farmer = new Farmer();
+		Moss moss = new Moss();
+		moss.height = 7;
+		assertEquals("stone", farmer.look(moss));
+		assertEquals("plant true", farmer.look(new Wheat()));
+		join("ducks-c.mixins.json", "mod-c", C);
+		assertEquals("plant false brown brown 7 true", farmer.look(moss));
+		assertEquals("plant true", farmer.look(new Wheat()));
+		assertEquals("stone", farmer.look("rock"));
 	}
 }

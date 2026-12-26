@@ -10,6 +10,7 @@ import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import org.spongepowered.asm.mixin.transformer.Config;
 import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 import org.spongepowered.asm.mixin.transformer.ext.Extensions;
+import org.spongepowered.asm.mixin.transformer.ext.IClassGenerator;
 import org.spongepowered.asm.mixin.transformer.ext.IExtension;
 import org.spongepowered.asm.mixin.transformer.ext.ITargetClassContext;
 import org.spongepowered.asm.util.ReEntranceLock;
@@ -70,6 +72,8 @@ final class LateMixins implements IExtension {
 	private final Method targets;
 	private final Field mixinsOfClass;
 	private final Field fieldsOfClass;
+	/** The copies of inner classes that Mixin has made or will make, by name. */
+	private final Map<?, ?> copies;
 	private int round;
 	private boolean applying;
 	/** Classes that other code has loaded, or is just loading. */
@@ -103,6 +107,8 @@ final class LateMixins implements IExtension {
 		nextMethod = field(mapper.getReturnType(), "nextUniqueMethodIndex");
 		nextField = field(mapper.getReturnType(), "nextUniqueFieldIndex");
 		launcher = field(FabricLauncherBase.class, "launcher");
+		Object generator = extensions.getGenerator(Class.forName(PACKAGE + "InnerClassGenerator").asSubclass(IClassGenerator.class));
+		copies = (Map<?, ?>) field(generator.getClass(), "innerClasses").get(generator);
 		extensions.add(this);
 		watch();
 	}
@@ -186,6 +192,7 @@ final class LateMixins implements IExtension {
 			}
 			prepare();
 			if (!configs.containsAll(added)) throw new NotLiveException("Its mixins do not fit this version of the game");
+			for (IMixinConfig config : added) adoptCopies(config);
 			return added;
 		} catch (RuntimeException | Error e) { // Mixin has errors of its own
 			remove(files);
@@ -213,6 +220,28 @@ final class LateMixins implements IExtension {
 		} catch (InvocationTargetException e) {
 			throw new NotLiveException("Its mixins do not fit this version of the game", e.getCause());
 		} catch (IllegalAccessException e) {
+			throw new NotLiveException("Mixin does not take new mixins", e);
+		}
+	}
+
+	/**
+	 * Mixin makes its copy of an inner class only once and remembers the mixin that asked first. If that one was forgotten
+	 * and the file came again, the new mixin would not find the copy and its code would keep the old name.
+	 */
+	private void adoptCopies(IMixinConfig config) throws NotLiveException {
+		try {
+			Map<String, Object> mixins = new HashMap<>();
+			for (Field list : List.of(preparedMixins, pendingMixins)) {
+				for (Object mixin : (List<?>) list.get(config)) mixins.put(((IMixinInfo) mixin).getClassRef(), mixin);
+			}
+			for (Object copy : copies.values()) {
+				Field mixin = field(copy.getClass(), "mixin");
+				Object now = mixins.get(((IMixinInfo) mixin.get(copy)).getClassRef());
+				if (now == null) continue;
+				mixin.set(copy, now);
+				field(copy.getClass(), "owner").set(copy, now);
+			}
+		} catch (ReflectiveOperationException e) {
 			throw new NotLiveException("Mixin does not take new mixins", e);
 		}
 	}
