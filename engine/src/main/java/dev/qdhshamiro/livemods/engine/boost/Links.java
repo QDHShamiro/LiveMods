@@ -15,7 +15,9 @@ import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import org.objectweb.asm.Opcodes;
@@ -38,6 +40,7 @@ public final class Links {
 	private static final MethodHandle FIND_DIRECT;
 	private static final MethodHandle IS_CLASS;
 	private static final MethodHandle IMPLEMENTS;
+	private static final MethodHandle CHOOSE;
 	private static SwitchPoint current = new SwitchPoint();
 
 	static {
@@ -46,6 +49,7 @@ public final class Links {
 			FIND_DIRECT = SELF.findVirtual(Direct.class, "find", MethodType.methodType(MethodHandle.class));
 			IS_CLASS = SELF.findStatic(Links.class, "isClass", MethodType.methodType(boolean.class, Class.class, Object.class));
 			IMPLEMENTS = SELF.findVirtual(Implements.class, "test", MethodType.methodType(boolean.class, Object.class));
+			CHOOSE = SELF.findStatic(Links.class, "choose", MethodType.methodType(int.class, MethodHandle.class, Map.class, Object.class, int.class));
 		} catch (ReflectiveOperationException e) {
 			throw new ExceptionInInitializerError(e);
 		}
@@ -198,6 +202,31 @@ public final class Links {
 	/** Whether an object would be an instance of this interface if the mod had been there from the start. */
 	public static CallSite isDuck(Lookup caller, String name, MethodType type, String owner) throws ReflectiveOperationException {
 		return new ConstantCallSite(IMPLEMENTS.bindTo(new Implements(load(caller, owner))).asType(type));
+	}
+
+	/** A switch over the class of an object, where some of the interfaces it asks for are added ones. */
+	public static CallSite typeSwitch(Lookup caller, String name, MethodType type, MethodHandle bootstrap, String ducks, Object... labels) throws Throwable {
+		Object[] all = Stream.concat(Stream.of(caller, name, type), Arrays.stream(labels)).toArray();
+		MethodHandle plain = ((CallSite) bootstrap.invokeWithArguments(all)).dynamicInvoker();
+		Map<Integer, Implements> cases = new TreeMap<>();
+		for (String duck : ducks.split(",")) {
+			String[] parts = duck.split(" ");
+			cases.put(Integer.parseInt(parts[0]), new Implements(load(caller, parts[1])));
+		}
+		MethodHandle chosen = MethodHandles.insertArguments(CHOOSE, 0, plain.asType(MethodType.methodType(int.class, Object.class, int.class)), cases);
+		return new ConstantCallSite(chosen.asType(type));
+	}
+
+	/**
+	 * @param cases the added interfaces by their place in the switch, first ones first
+	 * @return the place of the first case from {@code from} on that fits
+	 */
+	private static int choose(MethodHandle plain, Map<Integer, Implements> cases, Object thing, int from) throws Throwable {
+		int found = (int) plain.invokeExact(thing, from);
+		for (Map.Entry<Integer, Implements> each : cases.entrySet()) {
+			if (each.getKey() >= from && each.getKey() < found && each.getValue().test(thing)) return each.getKey();
+		}
+		return found;
 	}
 
 	private static boolean isClass(Class<?> expected, Object thing) {
@@ -366,8 +395,11 @@ public final class Links {
 				for (String each : shape.interfaces) {
 					Class<?> duck = Class.forName(each.replace('/', '.'), false, parent.getClassLoader());
 					if (best != null && !best.isAssignableFrom(duck)) continue;
+					// a loaded interface has them next to it
+					Shape own = Shape.of(duck);
+					Shape.Added added = own == null ? null : own.added(DEFAULT + name, wanted.toMethodDescriptorString());
 					try {
-						found = MethodHandles.privateLookupIn(duck, SELF).findStatic(duck, DEFAULT + name, wanted);
+						found = added != null ? own.find(added) : MethodHandles.privateLookupIn(duck, SELF).findStatic(duck, DEFAULT + name, wanted);
 						best = duck;
 					} catch (NoSuchMethodException | IllegalAccessException notHere) {
 						// one of the others
@@ -387,8 +419,12 @@ public final class Links {
 		@Override
 		MethodHandle implementation(Class<?> type) throws ReflectiveOperationException {
 			MethodType plain = methodType(desc, owner);
+			Shape own = Shape.of(owner);
+			Set<String> replacing = own.replaced.getOrDefault(name + desc, Set.of());
 			Shape closest = null;
 			for (Class<?> parent = type; parent != null && parent != owner; parent = parent.getSuperclass()) {
+				// Java would not call it, but it was written in place of this method
+				if (replacing.contains(parent.getName().replace('.', '/'))) return MethodHandles.privateLookupIn(parent, SELF).findVirtual(parent, name, plain);
 				Shape shape = Shape.of(parent);
 				if (shape != null && shape.overrides.containsKey(name + desc)) {
 					if (closest == null) closest = shape;
@@ -397,7 +433,6 @@ public final class Links {
 				}
 			}
 			if (closest != null && owner.getName().replace('.', '/').equals(closest.overrides.get(name + desc))) return closest.find(closest.added(name, desc));
-			Shape own = Shape.of(owner);
 			return own.find(own.forwards.get(name + desc));
 		}
 	}

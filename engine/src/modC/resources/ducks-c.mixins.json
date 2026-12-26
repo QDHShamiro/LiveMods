@@ -1,7 +1,7 @@
 {
   "required": true,
-  "package": "mod.c.mixin.no",
+  "package": "mod.c.mixin.ducks",
   "compatibilityLevel": "JAVA_17",
-  "mixins": ["InnerMixin"],
+  "mixins": ["FarmerMixin", "MossMixin"],
   "injectors": { "defaultRequire": 1 }
 }

@@ -59,7 +59,7 @@ final class Reshaper {
 	private static final String FIELDS = "livemods$fields";
 	private static final Handle FORWARD = new Handle(Opcodes.H_INVOKESTATIC, Type.getInternalName(Links.class), "forward",
 			MethodType.methodType(CallSite.class, Lookup.class, String.class, MethodType.class, String.class, String.class).toMethodDescriptorString(), false);
-	private static final int NOT_FORWARDED = Opcodes.ACC_FINAL | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE | Opcodes.ACC_SYNCHRONIZED;
+	private static final int NOT_FORWARDED = Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE;
 	private static final int ADDED = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC;
 
 	final Shape shape;
@@ -285,10 +285,6 @@ final class Reshaper {
 				throw tooLate();
 			}
 		}
-		for (var inner : node.innerClasses) {
-			if (!inner.name.startsWith(node.name + '$') || !uses(inner.name, node.name)) continue;
-			throw new NotLiveException("Its code for " + name() + " has classes inside that need a restart");
-		}
 	}
 
 	/** The constructors call the hooks in the right order, and none that did not find its place. */
@@ -330,18 +326,10 @@ final class Reshaper {
 		return value instanceof List<?> list && list.stream().anyMatch(each -> mentions(each, method));
 	}
 
-	private static boolean uses(String type, String owner) throws NotLiveException {
-		for (MethodNode method : read(Members.code(type), ClassReader.SKIP_DEBUG).methods) {
-			for (AbstractInsnNode insn : method.instructions) {
-				if (insn instanceof MethodInsnNode call && call.owner.equals(owner) || insn instanceof FieldInsnNode field && field.owner.equals(owner)) return true;
-			}
-		}
-		return false;
-	}
-
 	private void addInterface(String type) throws NotLiveException {
 		if (shape.interfaces.contains(type) || members.isImplemented(shape.loaded.name, type)) return;
-		if (!World.current().isDuck(type) && !isNew.test(type)) {
+		// code of Java itself cannot learn to look for it, with this one it only has to copy
+		if ((type.startsWith("java/") || type.startsWith("javax/")) && !type.equals(Copies.CLONEABLE)) {
 			throw new NotLiveException("It makes " + name() + " a " + CodeChanger.shortName(type) + ", which Java only allows at the start");
 		}
 		shape.interfaces.add(type);
@@ -352,12 +340,16 @@ final class Reshaper {
 
 	/** The game never calls an added method by itself. If it should replace one of a parent, that one has to help. */
 	private void checkAdded(MethodNode method) throws NotLiveException {
-		if ((method.access & (Opcodes.ACC_SYNCHRONIZED | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
+		if ((method.access & Opcodes.ACC_NATIVE) != 0) {
 			throw new NotLiveException("It adds " + method.name + " to " + name() + " in a way that needs a restart");
 		}
 		if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) != 0) return;
 		Members.Found inherited = members.find(shape.loaded.name, method.name, method.desc);
 		if (inherited == null || inherited.has(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) return;
+		// Java promises nothing about when or whether it calls this one, and nobody else may call a clone
+		if (method.name.equals("finalize") && method.desc.equals("()V") || method.name.equals("clone") && method.desc.startsWith("()")) return;
+		// every child that Java makes objects of has to have its own anyway
+		if (inherited.has(Opcodes.ACC_ABSTRACT) && (shape.loaded.access & Opcodes.ACC_ABSTRACT) != 0) return;
 		ClassNode parent = inherited.owner();
 		boolean isInterface = (parent.access & Opcodes.ACC_INTERFACE) != 0;
 		if (parent.name.startsWith("java/") || inherited.has(NOT_FORWARDED) || !inherited.has(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)
@@ -417,6 +409,13 @@ final class Reshaper {
 		hidden.visit(Math.max(result.version, Opcodes.V17), Opcodes.ACC_FINAL | Opcodes.ACC_SUPER | Opcodes.ACC_SYNTHETIC, home, null, "java/lang/Object", null);
 		hidden.sourceFile = result.sourceFile;
 
+		// the interface cannot get them any more, so they are next to it
+		if (world.isDuck(shape.loaded.name) && (result.access & Opcodes.ACC_INTERFACE) != 0) {
+			for (MethodNode copy : LateClasses.defaults(complete)) {
+				shape.add(copy.name, copy.desc, copy.access);
+				hidden.methods.add(copy);
+			}
+		}
 		for (MethodNode method : complete.methods) {
 			Shape.Added added = shape.added(method.name, method.desc);
 			if (added == null) {
@@ -425,6 +424,8 @@ final class Reshaper {
 				inPlace.change(method);
 				replace(Members.method(result, method.name, method.desc), method);
 			} else {
+				if ((method.access & Opcodes.ACC_ABSTRACT) != 0) addNoCode(method);
+				if ((method.access & Opcodes.ACC_SYNCHRONIZED) != 0) MethodLock.add(method, (method.access & Opcodes.ACC_STATIC) != 0, shape.loaded.name);
 				method.access = ADDED;
 				method.desc = added.movedDesc();
 				method.signature = null;
@@ -459,10 +460,23 @@ final class Reshaper {
 		return false;
 	}
 
+	/** For an added method that only a child has code for. */
+	private static void addNoCode(MethodNode method) {
+		String error = Type.getInternalName(AbstractMethodError.class);
+		method.instructions.add(new TypeInsnNode(Opcodes.NEW, error));
+		method.instructions.add(new InsnNode(Opcodes.DUP));
+		method.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, error, "<init>", "()V", false));
+		method.instructions.add(new InsnNode(Opcodes.ATHROW));
+		method.maxLocals = (Type.getArgumentsAndReturnSizes(method.desc) >> 2);
+		method.maxStack = 2;
+	}
+
 	/** The code goes next to the class. What stays only decides which code to run. */
 	private void forward(MethodNode method, Shape.Added own, ClassNode hidden) {
 		MethodNode moved = asStatic(own.name(), own.movedDesc(), method.instructions, method);
 		moved.localVariables = method.localVariables;
+		// super.name() comes here directly, past the lock of the method itself
+		if ((method.access & Opcodes.ACC_SYNCHRONIZED) != 0) MethodLock.add(moved, (method.access & Opcodes.ACC_STATIC) != 0, shape.loaded.name);
 		hidden.methods.add(moved);
 		InsnList code = new InsnList();
 		int slot = 0;
