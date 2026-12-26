@@ -4,20 +4,27 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.FieldNode;
+import org.spongepowered.asm.logging.ILogger;
+import org.spongepowered.asm.service.MixinService;
 
 import dev.qdhshamiro.livemods.engine.util.WeakIdentityMap;
 
 /** The fields one mod adds to a class. A loaded class cannot get new fields, so they are kept next to its objects. */
 final class Slots {
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final MethodHandle VALUES;
+	private static final MethodHandle CREATED;
 
 	static {
 		try {
 			VALUES = MethodHandles.lookup().findVirtual(Slots.class, "values", MethodType.methodType(Object[].class, Object.class));
+			CREATED = MethodHandles.lookup().findVirtual(Slots.class, "created", MethodType.methodType(void.class, Object.class));
 		} catch (ReflectiveOperationException e) {
 			throw new ExceptionInInitializerError(e);
 		}
@@ -25,7 +32,6 @@ final class Slots {
 
 	private static final class Entry {
 		final Object[] values;
-		final Thread maker = Thread.currentThread();
 		volatile boolean ready;
 
 		Entry(Object[] values) {
@@ -33,14 +39,19 @@ final class Slots {
 		}
 	}
 
-	private final List<FieldNode> fields;
+	final List<FieldNode> fields;
 	private final Object[] fresh;
 	private final Object[] statics;
 	private final WeakIdentityMap<Entry> objects = new WeakIdentityMap<>();
+	private final Set<LateObjects.Missed> failed = ConcurrentHashMap.newKeySet();
+	/** Whether the constructors have to tell which objects are new. */
+	final boolean knowsNew;
 	private MethodHandle setup;
+	private List<LateObjects.Missed> missed = List.of();
 
-	Slots(List<FieldNode> fields) {
+	Slots(List<FieldNode> fields, boolean knowsNew) {
 		this.fields = fields;
+		this.knowsNew = knowsNew;
 		fresh = fields.stream().map(Slots::initial).toArray();
 		statics = fresh.clone();
 	}
@@ -48,6 +59,16 @@ final class Slots {
 	/** @param setup what the constructor of the mod's class does with these fields, takes the object */
 	void setup(MethodHandle setup) {
 		this.setup = setup;
+	}
+
+	/** @param hooks what fills these fields at the end of every constructor. Objects that are not new have missed it */
+	void missed(List<LateObjects.Missed> hooks) {
+		missed = hooks;
+	}
+
+	/** What a constructor calls at its start, with the object. */
+	MethodHandle created() {
+		return CREATED.bindTo(this);
 	}
 
 	/** Name and desc of each field. */
@@ -83,14 +104,26 @@ final class Slots {
 	/** Objects that were there before the mod get their fields filled when somebody looks for the first time. */
 	private Object[] values(Object owner) {
 		Entry entry = objects.get(owner);
-		if (entry != null && (entry.ready || entry.maker == Thread.currentThread())) return entry.values;
-		synchronized (this) {
-			entry = objects.get(owner);
-			if (entry != null) return entry.values;
-			entry = new Entry(fresh.clone());
-			objects.put(owner, entry);
+		if (entry == null) entry = fill(owner, missed);
+		if (entry.ready) return entry.values;
+		synchronized (entry) { // another thread is still at it, or this one asks while it fills them
+			return entry.values;
+		}
+	}
+
+	private void created(Object owner) {
+		fill(owner, List.of());
+	}
+
+	/** Every object has its own lock, because nobody knows what the code of a mod waits for. */
+	private Entry fill(Object owner, List<LateObjects.Missed> hooks) {
+		Entry entry = new Entry(fresh.clone());
+		synchronized (entry) {
+			Entry other = objects.putIfAbsent(owner, entry);
+			if (other != null) return other;
 			try {
 				if (setup != null) setup.invoke(owner);
+				for (LateObjects.Missed hook : hooks) run(hook, owner);
 			} catch (RuntimeException | Error e) {
 				throw e;
 			} catch (Throwable e) {
@@ -98,7 +131,15 @@ final class Slots {
 			} finally {
 				entry.ready = true;
 			}
-			return entry.values;
+			return entry;
+		}
+	}
+
+	private void run(LateObjects.Missed hook, Object owner) {
+		try {
+			hook.run(owner);
+		} catch (Throwable e) {
+			if (failed.add(hook)) LOG.error("{} failed for an object that is older than its mod", hook.hook(), e);
 		}
 	}
 

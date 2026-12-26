@@ -13,6 +13,7 @@ abstract class LatePart implements SwitchBoard.Part {
 	@Override
 	public final void joined(BitSet gates) {
 		waiting.or(gates);
+		expect(Minecraft.getInstance());
 	}
 
 	@Override
@@ -22,6 +23,10 @@ abstract class LatePart implements SwitchBoard.Part {
 		mods.and(waiting);
 		waiting.andNot(mods);
 		tell(Minecraft.getInstance(), mods);
+	}
+
+	/** New mods go on in a moment. */
+	void expect(Minecraft client) {
 	}
 
 	abstract void tell(Minecraft client, BitSet mods);

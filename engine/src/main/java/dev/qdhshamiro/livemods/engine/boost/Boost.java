@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -117,13 +118,21 @@ public final class Boost {
 		ClassFileTransformer reader = new ClassFileTransformer() {
 			@Override
 			public byte[] transform(ClassLoader loader, String name, Class<?> type, ProtectionDomain domain, byte[] bytes) {
-				if (type != null && types.contains(type)) code.put(type, bytes);
+				if (type != null && types.contains(type)) code.put(type, type.isRecord() ? Records.countAgain(bytes) : bytes);
 				return null;
 			}
 		};
+		Set<Class<?>> missing = new HashSet<>(types);
 		instrumentation.addTransformer(reader, true);
 		try {
-			instrumentation.retransformClasses(types.toArray(Class<?>[]::new));
+			while (!missing.isEmpty()) {
+				try {
+					instrumentation.retransformClasses(missing.toArray(Class<?>[]::new));
+					break;
+				} catch (ClassFormatError e) { // a record that Java has miscounted, but its code is here by now
+					if (!missing.removeAll(code.keySet())) throw e;
+				}
+			}
 		} finally {
 			instrumentation.removeTransformer(reader);
 		}
@@ -132,7 +141,29 @@ public final class Boost {
 
 	/** All of them or none. */
 	static synchronized void replace(Map<Class<?>, byte[]> code) throws UnmodifiableClassException, ClassNotFoundException {
-		instrumentation.redefineClasses(code.entrySet().stream()
-				.map(entry -> new ClassDefinition(entry.getKey(), entry.getValue())).toArray(ClassDefinition[]::new));
+		try {
+			instrumentation.redefineClasses(code.entrySet().stream()
+					.map(entry -> new ClassDefinition(entry.getKey(), entry.getValue())).toArray(ClassDefinition[]::new));
+		} catch (ClassFormatError e) {
+			throw explain(code.values(), e);
+		}
+	}
+
+	/** Java only says what is wrong with a class when it loads one, so it gets each of them again where nobody uses them. */
+	private static ClassFormatError explain(Collection<byte[]> code, ClassFormatError unclear) {
+		for (byte[] each : code) {
+			try {
+				new ClassLoader(Boost.class.getClassLoader()) {
+					void load() {
+						defineClass(null, each, 0, each.length);
+					}
+				}.load();
+			} catch (ClassFormatError e) {
+				return e;
+			} catch (LinkageError e) {
+				// so it can be read
+			}
+		}
+		return unclear;
 	}
 }

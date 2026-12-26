@@ -133,7 +133,9 @@ final class WorldJoin {
 		}
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);
-		if (!ToggleTest.isDrawn(context)) notes.add("nothing is drawn any more");
+		// it would not count for the mods after this one either
+		if (context.computeOnClient(client -> client.level == null)) notes.add("the player is not in the world any more");
+		else if (!ToggleTest.isDrawn(context)) notes.add("nothing is drawn any more");
 		notes.addAll(log.take());
 		return new Result(null, null, notes.stream().distinct().toList());
 	}

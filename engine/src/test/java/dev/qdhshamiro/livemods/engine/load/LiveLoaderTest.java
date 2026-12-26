@@ -31,6 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.spongepowered.asm.mixin.transformer.ClassInfo;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.boost.Boost;
@@ -44,6 +45,7 @@ import mini.game.Safe;
 import mod.e.ModE;
 import mod.f.Shelf;
 import mod.g.ModG;
+import mod.m.ModM;
 import mod.open.Robber;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -66,6 +68,7 @@ class LiveLoaderTest {
 		old = new Room(4);
 		new Safe().vault();
 		new Cellar();
+		ClassInfo.forName("mini/game/Attic"); // Mixin reads many classes long before the game needs them
 	}
 
 	private static String about(String id, String more) {
@@ -291,6 +294,18 @@ class LiveLoaderTest {
 		assertEquals(List.of("joined [mod-i, mod-j] off", "on [mod-i, mod-j]"), seen);
 	}
 
+	/** The library has started long ago, and only then it starts the mods that use it. */
+	@Test
+	@Order(3)
+	void aLibraryStartsWhoComesLater() throws Exception {
+		String uses = "\"depends\": {\"mod-l\": \"*\"}, \"entrypoints\": {\"main\": [\"mod.m.ModM\"], \"mod-l\": [\"mod.m.ModM\"]}";
+		assertEquals(List.of(), bring(jar("mod-l", "mod/l", "\"entrypoints\": {\"main\": [\"mod.l.ModL\"]}")).problems());
+		assertEquals(List.of(), bring(jar("mod-m", "mod/m", uses)).problems());
+		assertEquals(List.of("arrived", "started"), ModM.STEPS);
+		assertEquals(List.of(), bring(jar("mod-o", null, uses.replace("\"main\": [\"mod.m.ModM\"], ", ""))).problems());
+		assertEquals(List.of("arrived", "started", "arrived"), ModM.STEPS, "the first one is not started again");
+	}
+
 	private static List<String> names(BitSet gates) {
 		return gates.stream().mapToObj(Gates::nameOf).sorted().toList();
 	}
@@ -355,12 +370,15 @@ class LiveLoaderTest {
 	@Order(7)
 	void mixinsStillFitIntoWhatWasOpened() throws Exception {
 		assertEquals("a gray door", new Safe().look());
+		assertEquals("dust7", ModG.peek(new Attic()));
 		assertEquals(Set.of("mod-rust"), bring(jar("mod-rust", "mod/rust", Map.of(
-				"mod-rust.mixins.json", text(mixins("mod.rust.mixin", "SafeMixin")),
+				"mod-rust.mixins.json", text(mixins("mod.rust.mixin", "SafeMixin\", \"AtticMixin")),
 				"fabric.mod.json", text(about("mod-rust", "\"mixins\": [\"mod-rust.mixins.json\"]"))))).on());
 		assertEquals("a rusty gray door", new Safe().look());
+		assertEquals("dust8", ModG.peek(new Attic()));
 		SwitchBoard.set("mod-rust", false);
 		assertEquals("a gray door", new Safe().look());
+		assertEquals("dust7", ModG.peek(new Attic()));
 	}
 
 	@Test

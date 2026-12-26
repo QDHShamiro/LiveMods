@@ -13,8 +13,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.mixin.FabricUtil;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
+import org.spongepowered.asm.service.MixinService;
 
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
@@ -23,6 +25,7 @@ import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 
 /** Adds the mixins of new mods while the game runs, all of them or none. */
 public final class LateMods {
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	/** Classes that were loaded while a mod tried to join and could not. Its mixins are still in there, switched off. */
 	private static final Set<String> LEFT_OVER = new HashSet<>();
 	private static final int TRIES = 10;
@@ -58,14 +61,27 @@ public final class LateMods {
 	public static void join(List<MixinFile> mixinFiles, Collection<Path> jars, LateTweaks tweaks) throws NotLiveException {
 		try (NewFiles files = new NewFiles(jars)) {
 			tweaks.use(new Members());
-			LateMods mods = new LateMods(mixinFiles, files, tweaks);
-			for (int tries = 0; tries < TRIES; tries++) {
-				mods.look();
-				if (mods.join()) return;
-			}
-			throw new NotLiveException("The game is still loading what it changes, please try again");
+			new LateMods(mixinFiles, files, tweaks).run();
 		} catch (IOException e) {
 			throw new NotLiveException("Its files cannot be read", e);
+		} catch (NotLiveException e) {
+			// the player only gets to read the reason
+			if (e.getCause() != null) LOG.info("New mods need a restart. {}", e.getMessage(), e.getCause());
+			throw e;
+		}
+	}
+
+	private void run() throws NotLiveException {
+		try {
+			for (int tries = 0; tries < TRIES; tries++) {
+				look();
+				if (join()) return;
+			}
+			throw new NotLiveException("The game is still loading what it changes, please try again");
+		} finally {
+			synchronized (mixins.lock()) {
+				if (mixins.isPaused()) mixins.remove(mixinFiles);
+			}
 		}
 	}
 
@@ -106,7 +122,7 @@ public final class LateMods {
 				for (String target : config.getTargets()) isNew |= targets.add(target.replace('.', '/'));
 			}
 			if (isNew || !Collections.disjoint(mixins.passed(), targets)) {
-				mixins.remove(mixinFiles);
+				mixins.pause(mixinFiles);
 				return false;
 			}
 			mixins.passed().clear();
@@ -141,7 +157,7 @@ public final class LateMods {
 		before.use();
 		synchronized (mixins.lock()) {
 			HookRegistry.reset(hooks, all.stream().map(each -> each.shape.type.getName()).collect(Collectors.toSet()));
-			mixins.remove(mixinFiles);
+			mixins.pause(mixinFiles);
 			mixins.passed().stream().filter(targets::contains).forEach(LEFT_OVER::add);
 		}
 	}
