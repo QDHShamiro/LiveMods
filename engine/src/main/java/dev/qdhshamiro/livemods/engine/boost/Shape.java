@@ -57,6 +57,8 @@ final class Shape {
 	final List<Rebuild.Prepared> prepared = new ArrayList<>();
 	/** A method that something else than Mixin has changed, empty if there is none, null if nobody has checked yet. */
 	String difference;
+	/** By name and desc of a method what it needs of its mod and old objects may not have. */
+	final Map<String, Lacking.Needs> lacking = new HashMap<>();
 	/** For added methods that replace one of a parent: by name and desc, the internal name of the class that has it. */
 	final Map<String, String> overrides = new HashMap<>();
 	/** Methods of this class that a child got its own version of, by name and desc. The value is where their code is now. */
@@ -89,6 +91,7 @@ final class Shape {
 		next.late.addAll(late);
 		next.prepared.addAll(prepared);
 		next.difference = difference;
+		next.lacking.putAll(lacking);
 		next.forwards.putAll(forwards);
 		forwards.values().forEach(own -> next.methods.put(own.name + own.desc, own));
 		replaced.forEach((method, by) -> next.replaced.put(method, new HashSet<>(by)));

@@ -48,6 +48,9 @@ final class MissedStart {
 
 	/** One hook of a new mod, with the name it has there. */
 	record Hook(String mod, String name) {
+		int gate() {
+			return Gates.gateOf(mod);
+		}
 	}
 
 	private static final class Step {
@@ -73,7 +76,7 @@ final class MissedStart {
 		}
 
 		boolean areOn(BitSet gates) {
-			return hooks.stream().allMatch(hook -> gates.get(Gates.gateOf(hook.mod)));
+			return hooks.stream().allMatch(hook -> gates.get(hook.gate()));
 		}
 
 		void skip() {

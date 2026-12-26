@@ -145,6 +145,7 @@ public final class LiveLoader {
 			}
 			check(mods);
 			checkReplaced(gone, mods, loaded);
+			StandIn.check(mods, gone, loaded);
 			List<MixinFile> mixins = new ArrayList<>();
 			for (ModContainerImpl mod : mods) {
 				for (String file : mod.getMetadata().getMixinConfigs(FabricLoader.getInstance().getEnvironmentType())) {
@@ -391,14 +392,19 @@ public final class LiveLoader {
 		}
 		List<Path> jars = addToClassPath(fresh.mods());
 		Replacement replacement = new Replacement(fresh.gone());
+		StandIn standIn = new StandIn(fresh);
 		Start first = new Start(fresh, jars);
 		boolean isIn = false;
 		try {
 			replacement.start();
-			enter(fresh, jars, tweaks, first);
+			standIn.leave();
+			enter(fresh, jars, tweaks, first, standIn);
 			isIn = true;
 		} finally {
-			if (!isIn) replacement.undo();
+			if (!isIn) {
+				standIn.undo();
+				replacement.undo();
+			}
 		}
 		REPLACED.addAll(classes);
 		List<String> problems = replacement.clear();
@@ -443,7 +449,7 @@ public final class LiveLoader {
 	}
 
 	/** They stay off until they have started, because other threads already run into their mixins. */
-	private static void enter(NewMods fresh, List<Path> jars, LateTweaks tweaks, Start start) throws NotLiveException {
+	private static void enter(NewMods fresh, List<Path> jars, LateTweaks tweaks, Start start, StandIn standIn) throws NotLiveException {
 		for (ModContainerImpl mod : fresh.mods()) {
 			String id = mod.getMetadata().getId();
 			AlwaysOn.MODS.joins(id);
@@ -455,8 +461,10 @@ public final class LiveLoader {
 		try {
 			forget = LoaderAccess.register(fresh.mods(), fresh.gone());
 			start.open();
-			LateMods.join(fresh.mixins(), jars, tweaks);
+			SwitchBoard.joining();
+			LateMods.join(fresh.mixins(), jars, tweaks, standIn.mixins());
 			isIn = true;
+			standIn.free();
 		} catch (ReflectiveOperationException e) {
 			throw unknownLoader(e);
 		} finally {

@@ -139,7 +139,7 @@ public final class GatedRedirectInfo extends RedirectInjectionInfo {
 		int hook = HookRegistry.nextId();
 		GateWriter.guard(dispatcher, Gates.gateOf(modId), hook, original.replay(dispatcher, classNode.name));
 		HookRegistry.add(new Hook(hook, modId, mixin.getMixin().getClassName(), classNode.name.replace('/', '.'), name + method.desc,
-				Kind.REDIRECT, Hook.Outcome.GATED, ""));
+				List.of(), Kind.REDIRECT, Hook.Outcome.GATED, ""));
 		for (MethodInsnNode call : calls.get(original)) call.name = name;
 	}
 

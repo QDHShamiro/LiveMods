@@ -85,7 +85,8 @@ public final class ResourcePart implements SwitchBoard.Part {
 		List<String> files = mods.stream().flatMap(mod -> FabricLoader.getInstance().getModContainer(mod).stream()).flatMap(mod -> assets(mod).stream()).toList();
 		Minecraft client = Minecraft.getInstance();
 		ReloadableResourceManager manager = (ReloadableResourceManager) client.getResourceManager();
-		addPacks(manager, mods); // some draw with their own shaders before the loading screen is there
+		addPacks(manager, mods);
+		NewShaders.read(client, manager, files);
 		boolean needsAll = LateObjects.isWaiting(PackRepository.class, gates) || files.stream().anyMatch(file -> needsLoading(file, mods));
 		Runnable then = () -> MissedStart.tellTags(client, gates);
 		if (needsAll || !read(client, manager, listeners, then)) {

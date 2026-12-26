@@ -113,6 +113,20 @@ public final class Links {
 	}
 
 	/**
+	 * Asks whether an object is older than the mod and has nothing in one of the fields that the mod fills in a constructor.
+	 *
+	 * @param name   one from {@link Lacking}
+	 * @param fields name and desc of each
+	 */
+	public static CallSite lacks(Lookup caller, String name, MethodType type, String owner, String... fields) throws ReflectiveOperationException {
+		Shape shape = shape(caller, owner);
+		for (Slots slots : shape == null ? List.<Slots>of() : shape.slots) {
+			if (slots.names().contains(fields[0])) return new ConstantCallSite(slots.lacks(List.of(fields), name.equals(Lacking.BROKEN)).asType(type));
+		}
+		throw new NoSuchFieldError(owner + '.' + fields[0]);
+	}
+
+	/**
 	 * A member of a loaded class that is not public. With the mod there from the start it would be, or the code would sit
 	 * in the class itself.
 	 *

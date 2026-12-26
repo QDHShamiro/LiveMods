@@ -4,6 +4,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -20,11 +21,13 @@ final class Slots {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final MethodHandle VALUES;
 	private static final MethodHandle CREATED;
+	private static final MethodHandle LACKS;
 
 	static {
 		try {
 			VALUES = MethodHandles.lookup().findVirtual(Slots.class, "values", MethodType.methodType(Object[].class, Object.class));
 			CREATED = MethodHandles.lookup().findVirtual(Slots.class, "created", MethodType.methodType(void.class, Object.class));
+			LACKS = MethodHandles.lookup().findVirtual(Slots.class, "lacks", MethodType.methodType(boolean.class, int[].class, boolean.class, Object.class));
 		} catch (ReflectiveOperationException e) {
 			throw new ExceptionInInitializerError(e);
 		}
@@ -33,6 +36,10 @@ final class Slots {
 	private static final class Entry {
 		final Object[] values;
 		volatile boolean ready;
+		/** Whether the object is from before the mod. */
+		volatile boolean isOld;
+		/** Whether a hook that should fill the fields of an old object has failed. */
+		volatile boolean isBroken;
 
 		Entry(Object[] values) {
 			this.values = values;
@@ -71,6 +78,25 @@ final class Slots {
 		return CREATED.bindTo(this);
 	}
 
+	/**
+	 * @param wanted name and desc of some of these fields
+	 * @param broken whether to ask only about objects for which a hook has failed
+	 * @return takes an object and tells whether it is from before the mod and one of the fields still has nothing in it
+	 */
+	MethodHandle lacks(List<String> wanted, boolean broken) {
+		List<String> names = names();
+		return MethodHandles.insertArguments(LACKS, 0, this, wanted.stream().mapToInt(names::indexOf).toArray(), broken);
+	}
+
+	private boolean lacks(int[] wanted, boolean broken, Object owner) {
+		Entry entry = entry(owner);
+		if (!(broken ? entry.isBroken : entry.isOld)) return false;
+		for (int index : wanted) {
+			if (Objects.equals(entry.values[index], fresh[index])) return true;
+		}
+		return false;
+	}
+
 	/** Name and desc of each field. */
 	List<String> names() {
 		return fields.stream().map(field -> field.name + field.desc).toList();
@@ -103,27 +129,32 @@ final class Slots {
 
 	/** Objects that were there before the mod get their fields filled when somebody looks for the first time. */
 	private Object[] values(Object owner) {
+		return entry(owner).values;
+	}
+
+	private Entry entry(Object owner) {
 		Entry entry = objects.get(owner);
-		if (entry == null) entry = fill(owner, missed);
-		if (entry.ready) return entry.values;
+		if (entry == null) entry = fill(owner, missed, true);
+		if (entry.ready) return entry;
 		synchronized (entry) { // another thread is still at it, or this one asks while it fills them
-			return entry.values;
+			return entry;
 		}
 	}
 
 	private void created(Object owner) {
-		fill(owner, List.of());
+		fill(owner, List.of(), false).isOld = false; // the constructor of a parent may have asked for a field already
 	}
 
 	/** Every object has its own lock, because nobody knows what the code of a mod waits for. */
-	private Entry fill(Object owner, List<LateObjects.Missed> hooks) {
+	private Entry fill(Object owner, List<LateObjects.Missed> hooks, boolean isOld) {
 		Entry entry = new Entry(fresh.clone());
+		entry.isOld = isOld;
 		synchronized (entry) {
 			Entry other = objects.putIfAbsent(owner, entry);
 			if (other != null) return other;
 			try {
 				if (setup != null) setup.invoke(owner);
-				for (LateObjects.Missed hook : hooks) run(hook, owner);
+				for (LateObjects.Missed hook : hooks) entry.isBroken |= !run(hook, owner);
 			} catch (RuntimeException | Error e) {
 				throw e;
 			} catch (Throwable e) {
@@ -135,11 +166,13 @@ final class Slots {
 		}
 	}
 
-	private void run(LateObjects.Missed hook, Object owner) {
+	private boolean run(LateObjects.Missed hook, Object owner) {
 		try {
 			hook.run(owner);
+			return true;
 		} catch (Throwable e) {
 			if (failed.add(hook)) LOG.error("{} failed for an object that is older than its mod", hook.hook(), e);
+			return false;
 		}
 	}
 
@@ -149,6 +182,8 @@ final class Slots {
 		if (entry == null) return;
 		Entry copy = new Entry(entry.values.clone());
 		copy.ready = true;
+		copy.isOld = entry.isOld;
+		copy.isBroken = entry.isBroken;
 		synchronized (this) {
 			objects.put(to, copy);
 		}

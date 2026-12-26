@@ -73,9 +73,14 @@ public final class LateObjects {
 	private static Supplier<Stream<?>> owners = Stream::empty;
 
 	/** A hook that has not run on objects from before its mod. */
-	record Missed(int gate, Class<?> type, String hook, MethodHandle code) {
+	record Missed(int gate, Class<?> type, String hook, MethodHandle code, List<Field> kept) {
 		void run(Object object) throws Throwable {
-			code.invokeWithArguments(arguments(code, object));
+			List<Object> values = arguments(code, object, null);
+			int first = values.size() - kept.size();
+			for (int i = 0; i < kept.size(); i++) {
+				if (kept.get(i) != null) values.set(first + i, kept.get(i).get(object));
+			}
+			code.invokeWithArguments(values);
 		}
 	}
 
@@ -118,9 +123,11 @@ public final class LateObjects {
 	/**
 	 * Whether the hook can run on the finished object instead. It only gets what is still there, and what it changes in the
 	 * object is what the game goes on with.
+	 *
+	 * @param kept where the object itself still has what the hook gets, see {@link KeptField}
 	 */
-	static boolean canWait(MethodNode hook) {
-		return isPlain(hook) && hasAllValues(hook);
+	static boolean canWait(MethodNode hook, List<KeptField> kept) {
+		return isInConstructor(hook) && hasAllValues(hook, kept);
 	}
 
 	static boolean isOver(ClassNode mixin, MethodNode hook) {
@@ -131,12 +138,16 @@ public final class LateObjects {
 		return mixin.name.replace('/', '.') + '.' + hook.name;
 	}
 
-	/** One that only runs code and changes nothing about how the constructor goes on. */
-	private static boolean isPlain(MethodNode hook) {
+	/** One that only runs code and changes nothing about how the game goes on. */
+	static boolean isPlain(MethodNode hook) {
 		AnnotationNode inject = Annotations.getVisible(hook, Inject.class);
 		if (inject == null || !hook.desc.endsWith(CALLBACK + ")V")) return false;
-		if (Annotations.getValue(inject, "locals") != null || Annotations.getValue(inject, "cancellable", Boolean.FALSE)) return false;
-		List<String> methods = Annotations.getValue(inject, "method", true);
+		return Annotations.getValue(inject, "locals") == null && !Annotations.getValue(inject, "cancellable", Boolean.FALSE);
+	}
+
+	private static boolean isInConstructor(MethodNode hook) {
+		if (!isPlain(hook)) return false;
+		List<String> methods = Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true);
 		return !methods.isEmpty() && methods.stream().allMatch(method -> method.startsWith("<init>"));
 	}
 
@@ -153,16 +164,16 @@ public final class LateObjects {
 	 * @param isNew whether a class belongs to the new mods
 	 * @return whether the hook works just as well when others have used the object for long
 	 */
-	static boolean canComeLate(ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
-		return canWait(hook) && isAtTheEnd(hook) && writes(mixin, hook).stream().noneMatch(field -> field.owner.equals(mixin.name) ? isShadow(mixin, field) : !isNew.test(field.owner));
+	static boolean canComeLate(ClassNode mixin, MethodNode hook, List<KeptField> kept, Predicate<String> isNew) {
+		return canWait(hook, kept) && isAtTheEnd(hook) && writes(mixin, hook).stream().noneMatch(field -> field.owner.equals(mixin.name) ? isShadow(mixin, field) : !isNew.test(field.owner));
 	}
 
 	/**
 	 * @param isNew whether a class belongs to the new mods
 	 * @return whether the hook fills a field that the mod has for every object. Objects from before the mod can still get it, see {@link Slots}
 	 */
-	static boolean fills(ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
-		return canComeLate(mixin, hook, isNew) && writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && !isShadow(mixin, field));
+	static boolean fills(ClassNode mixin, MethodNode hook, List<KeptField> kept, Predicate<String> isNew) {
+		return canComeLate(mixin, hook, kept, isNew) && writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && !isShadow(mixin, field));
 	}
 
 	/** @return every place where the hook or something else in the mixin that it calls writes a field */
@@ -196,17 +207,30 @@ public final class LateObjects {
 	}
 
 	/** What the game gave to the constructor is mostly gone. That is only fine if the hook does not look at it. */
-	private static boolean hasAllValues(MethodNode hook) {
+	private static boolean hasAllValues(MethodNode hook, List<KeptField> kept) {
+		return unknown(hook, LateObjects::isKnown).stream().allMatch(index -> kept.get(index) != null);
+	}
+
+	/** @param isKnown whether something of this type is there for the hook */
+	static boolean readsOnly(MethodNode hook, Predicate<String> isKnown) {
+		return unknown(hook, isKnown).isEmpty();
+	}
+
+	/** @return which arguments the hook looks at without anybody knowing them */
+	private static List<Integer> unknown(MethodNode hook, Predicate<String> isKnown) {
 		Set<Integer> read = new HashSet<>();
 		for (AbstractInsnNode insn : hook.instructions) {
 			if (insn instanceof VarInsnNode local) read.add(local.var);
 		}
+		List<Integer> unknown = new ArrayList<>();
 		int slot = (hook.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1;
+		int index = 0;
 		for (Type argument : Type.getArgumentTypes(hook.desc)) {
-			if (read.contains(slot) && !argument.getDescriptor().equals(CALLBACK) && !isKnown(argument.getDescriptor())) return false;
+			if (read.contains(slot) && !argument.getDescriptor().equals(CALLBACK) && !isKnown.test(argument.getDescriptor())) unknown.add(index);
 			slot += argument.getSize();
+			index++;
 		}
-		return true;
+		return unknown;
 	}
 
 	private static boolean isKnown(String desc) {
@@ -269,11 +293,13 @@ public final class LateObjects {
 		if (problem != null) throw problem;
 	}
 
-	private static List<Object> arguments(MethodHandle code, Object object) {
+	/** @param known something that the hook gets if it asks for it, or null */
+	static List<Object> arguments(MethodHandle code, Object object, Object known) {
 		List<Object> values = new ArrayList<>();
 		for (Class<?> type : code.type().parameterList()) {
 			if (values.isEmpty() && type.isInstance(object)) values.add(object);
 			else if (type == CallbackInfo.class) values.add(new CallbackInfo("<init>", false));
+			else if (type.isInstance(known)) values.add(known);
 			else if (VALUES.containsKey(Type.getDescriptor(type))) values.add(VALUES.get(Type.getDescriptor(type)).get());
 			else if (type.isPrimitive()) values.add(Array.get(Array.newInstance(type, 1), 0));
 			else values.add(isThereForGood(type) ? objects(type).stream().findFirst().orElse(null) : null);

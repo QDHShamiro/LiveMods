@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.open",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["StageMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

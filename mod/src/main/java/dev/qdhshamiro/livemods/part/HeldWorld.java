@@ -13,7 +13,7 @@ import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 /** The world runs in its own thread. It stands still between two ticks while the game changes something that both work with. */
 public final class HeldWorld implements SwitchBoard.Part {
 	/** After so many seconds the world goes on by itself. */
-	private static final int LONGEST = 10;
+	static final int LONGEST = 10;
 	private static CountDownLatch end = new CountDownLatch(0);
 	/** There the world would only stand still after the turn of the game. */
 	private static boolean takesTurns;
@@ -21,6 +21,13 @@ public final class HeldWorld implements SwitchBoard.Part {
 	@Override
 	public String name() {
 		return "world";
+	}
+
+	@Override
+	public void joining() {
+		Minecraft client = Minecraft.getInstance();
+		MinecraftServer world = client == null ? null : client.getSingleplayerServer();
+		if (world != null) WorldCopy.make(world);
 	}
 
 	/** What mods write into at their start nobody guards, usually there is no world yet. */

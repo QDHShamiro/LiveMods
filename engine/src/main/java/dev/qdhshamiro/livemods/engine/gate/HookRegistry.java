@@ -30,7 +30,7 @@ public final class HookRegistry {
 		List<Hook> hooks = byMod.remove(modId);
 		if (hooks == null) return;
 		synchronized (hooks) {
-			hooks.forEach(hook -> add(new Hook(hook.id(), to, hook.mixin(), hook.target(), hook.method(), hook.kind(), hook.outcome(), hook.note())));
+			hooks.forEach(hook -> add(new Hook(hook.id(), to, hook.mixin(), hook.target(), hook.method(), hook.into(), hook.kind(), hook.outcome(), hook.note())));
 		}
 	}
 

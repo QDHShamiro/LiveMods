@@ -56,7 +56,7 @@ public final class ChunkPart implements SwitchBoard.Part {
 	@Override
 	public void after(BitSet gates, boolean on) throws ReflectiveOperationException {
 		if (drawer.isAmong(gates)) {
-			drawer.change(on);
+			drawer.change(gates, on);
 			return;
 		}
 		Minecraft client = Minecraft.getInstance();

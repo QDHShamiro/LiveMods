@@ -21,13 +21,22 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed < "1.21.10" || stonecutter.current.parsed >= "26.4") add("CommandsMixin")
     // Fabric takes keys at any time before that, nothing has to be changed then
     if (stonecutter.current.parsed >= "1.19.4") add("KeyBindingRegistryMixin")
-    if (stonecutter.current.parsed >= "1.19.3") add("HolderAccess")
     if (stonecutter.current.parsed >= "1.20") add("CreativeTabsAccess")
     // the next game can load next to this one, 26.3 has no way to hide its window
     if (stonecutter.current.parsed >= "1.20") add("QuickPlayAccess")
     if (stonecutter.current.parsed >= "1.20" && !(stonecutter.current.parsed >= "26.3" && stonecutter.current.parsed < "26.4")) add("WindowMixin")
     if (stonecutter.current.parsed >= "1.20" && stonecutter.current.parsed < "26.3") add("WindowAccess")
     if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
+    // a new mod draws with its own shaders before the next loading screen
+    if (stonecutter.current.parsed >= "1.21.2") {
+        add("ShaderManagerAccess")
+        add("ShadersAccess")
+    }
+    if (stonecutter.current.parsed >= "26.3") {
+        add("PipelineCacheAccess")
+        add("RenderSystemAccess")
+    }
+    if (stonecutter.current.parsed >= "1.21.6") add("RenderPassMixin")
     // a replaced mod gives back the names it has taken
     if (stonecutter.current.parsed >= "1.20.5") add("PayloadTypeRegistryMixin")
     if (stonecutter.current.parsed >= "1.21.9") add("KeyCategoryAccess")
@@ -161,6 +170,7 @@ stonecutter {
             replace("widget.visible", "widget.isVisible()")
             replace("client.renderer.RenderPipelines", "client.gui.GuiPipeline")
             replace("RenderPipelines.GUI_TEXTURED", "GuiPipeline.TEXTURED")
+            replace("renderpearl.api.pipeline.ShaderSource", "blaze3d.pipeline.ShaderSource")
         }
         regex(current.parsed >= "26.2") {
             replace("\\b(client|minecraft)\\.screen\\b(?!\\.)", "$1.gui.screen()", "\\b(client|minecraft)\\.gui\\.screen\\(\\)", "$1.screen")
