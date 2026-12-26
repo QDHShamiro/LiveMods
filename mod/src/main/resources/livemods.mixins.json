@@ -4,8 +4,10 @@
   "compatibilityLevel": "JAVA_${java}",
   "client": [
     "AbstractNetworkAddonMixin",
+    "AttributeSupplierAccess",
     "ConnectScreenMixin",
     "GlobalReceiverRegistryMixin",
+    "IntegratedServerMixin",
     "KeyMappingMixin",
     "MappedRegistryMixin",
     "MinecraftMixin",

@@ -61,6 +61,8 @@ public final class LiveLoader {
 			"me.shedaniel.errornotifier.fabric.ErrorNotifierFabric",
 			// loads the settings on servers, a client does that later
 			"com.illusivesoulworks.spectrelib.SpectrePreLaunchFabricMod");
+	/** Under this name mods list their components. The library builds one class for all of them, the first time somebody needs it. */
+	private static final String COMPONENTS = "cardinal-components";
 	/** Nothing leaves the class path, not even after a mod that could not join. */
 	private static final Map<String, Path> ON_CLASS_PATH = new HashMap<>();
 
@@ -76,7 +78,7 @@ public final class LiveLoader {
 		return Start.isRunning();
 	}
 
-	/** Only while mods start: the step runs once when all of them have started, also if one of them failed. */
+	/** Only while mods start: the step runs once when all of them have started, also if one of them failed. The newest step is the first. */
 	public static void afterStart(Runnable step) {
 		Start.after(step);
 	}
@@ -227,6 +229,7 @@ public final class LiveLoader {
 			LoaderModMetadata about = mod.getMetadata();
 			if (AlwaysOn.isByName(about.getId()) && !about.getId().equals(KOTLIN)) throw new NotLiveException(about.getName() + " only works from the start of the game");
 			if (!about.getEntrypoints("preLaunch").stream().allMatch(entry -> ONLY_FOR_THE_START.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
+			if (about.containsCustomValue(COMPONENTS) && FabricLoader.getInstance().isModLoaded(COMPONENTS + "-base")) throw new NotLiveException(about.getName() + " adds components, which only works from the start of the game");
 			if (!about.getOldInitializers().isEmpty()) throw new NotLiveException(about.getName() + " is made for a very old Fabric Loader");
 			for (String key : about.getEntrypointKeys()) {
 				for (var entry : about.getEntrypoints(key)) {

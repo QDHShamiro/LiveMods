@@ -54,6 +54,10 @@ abstract class RoomMixin extends Body implements Counting {
 	@Unique private final List<String> notes = new ArrayList<>(List.of("fresh"));
 	@Unique
 	private double untouched;
+	@Unique
+	private Counting twin;
+	@Unique
+	private Counting[] twins;
 
 	@Shadow
 	private String clean(String thing) {
@@ -86,7 +90,9 @@ abstract class RoomMixin extends Body implements Counting {
 
 	@Override
 	public Counting modC$self() {
-		return this;
+		twin = this;
+		twins = new Counting[] {twin};
+		return twins[0];
 	}
 
 	@Inject(method = "put", at = @At("HEAD"), cancellable = true)

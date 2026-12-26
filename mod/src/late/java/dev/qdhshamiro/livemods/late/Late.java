@@ -11,6 +11,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+//? if >=1.21.6
+import net.fabricmc.fabric.api.client.rendering.v1.SpecialGuiElementRegistry;
 //? if <1.21.4 {
 /*import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 *///?} else if <1.21.6 {
@@ -36,6 +38,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.client.KeyMapping;
+//? if >=1.21.6
+import net.minecraft.client.gui.render.pip.GuiSkinRenderer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 //? if >=1.21.9
@@ -53,6 +57,7 @@ public final class Late implements ClientModInitializer {
 	/** The game only takes these while it starts. */
 	public static Item thing;
 	public static volatile int clientStarts;
+	/** Only counts after its first tick, no world is there before that. */
 	public static volatile int serverStarts;
 	public static volatile int joins;
 	public static volatile int chunks;
@@ -61,6 +66,8 @@ public final class Late implements ClientModInitializer {
 	public static volatile int reads;
 	public static volatile int ticks;
 	public static volatile int frames;
+	/** Those who draw things into menus. */
+	public static volatile int renderers;
 	/** Counted by the mixin in a class that has been in use for long. */
 	public static volatile int mixinTicks;
 
@@ -78,6 +85,13 @@ public final class Late implements ClientModInitializer {
 		//return new Item(new Item.Properties());
 	}
 
+	//? if >=1.21.6 {
+	private static GuiSkinRenderer counted(GuiSkinRenderer renderer) {
+		renderers++;
+		return renderer;
+	}
+	//?}
+
 	@Override
 	public void onInitializeClient() {
 		//? if >=1.19.3
@@ -85,8 +99,12 @@ public final class Late implements ClientModInitializer {
 		//? else
 		//thing = Registry.register(Registry.ITEM, id("thing"), thing(id("thing")));
 		KeyBindingHelper.registerKeyBinding(KEY);
-		ClientLifecycleEvents.CLIENT_STARTED.register(client -> clientStarts++);
-		ServerLifecycleEvents.SERVER_STARTED.register(server -> serverStarts++);
+		ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+			if (client.level == null && client.player == null) clientStarts++;
+		});
+		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+			if (ticks > 0) serverStarts++;
+		});
 		ClientPlayConnectionEvents.JOIN.register((connection, sender, client) -> joins++);
 		ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> chunks++);
 		ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> entities++);
@@ -99,6 +117,12 @@ public final class Late implements ClientModInitializer {
 		HudElementRegistry.addLast(id("hud"), (graphics, tick) -> frames++);
 		//? else
 		//HudElementRegistry.addLast(id("hud"), graphics -> frames++);
+		//? if >=1.21.6 <26.1
+		SpecialGuiElementRegistry.register(context -> counted(new GuiSkinRenderer(context.vertexConsumers())));
+		//? if >=26.1 <26.2
+		//SpecialGuiElementRegistry.register(context -> counted(new GuiSkinRenderer(context.bufferSource())));
+		//? if >=26.2
+		//SpecialGuiElementRegistry.register(context -> counted(new GuiSkinRenderer()));
 		//? if >=1.21.9 {
 		ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloader(id("files"), (ResourceManagerReloadListener) manager -> {
 			if (manager.getResource(PICTURE).isPresent()) reads++;

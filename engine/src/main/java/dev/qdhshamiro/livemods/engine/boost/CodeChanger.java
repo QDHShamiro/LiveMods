@@ -47,6 +47,7 @@ final class CodeChanger {
 	private static final Handle LAMBDA = link("lambda", MethodHandle.class, Object[].class);
 	private static final Handle DUCK = link("duck", String.class, String.class);
 	private static final Handle IS_DUCK = link("isDuck", String.class);
+	private static final Handle BY_NAME = link("byName");
 
 	private final World world;
 	private final Members members;
@@ -96,6 +97,10 @@ final class CodeChanger {
 
 	private boolean changeCall(MethodNode method, MethodInsnNode call) throws NotLiveException {
 		if (call.owner.startsWith("[")) return false;
+		if (world.hasFields() && FieldsByName.concerns(call)) {
+			method.instructions.set(call, new InvokeDynamicInsnNode(call.name, withReceiver(call.owner, call.desc), BY_NAME));
+			return true;
+		}
 		boolean isStatic = call.getOpcode() == Opcodes.INVOKESTATIC;
 		String owner = call.owner;
 		String name = call.name;
@@ -176,7 +181,8 @@ final class CodeChanger {
 
 		Shape shape = world.findAdded(members, field.owner, field.name, field.desc, false);
 		if (shape != null) {
-			method.instructions.set(field, new InvokeDynamicInsnNode(field.name, desc, FIELD, shape.loaded.name, field.desc, opcode));
+			String type = plain(Type.getType(field.desc));
+			method.instructions.set(field, new InvokeDynamicInsnNode(field.name, isWrite ? '(' + object + type + ")V" : '(' + object + ')' + type, FIELD, shape.loaded.name, field.desc, opcode));
 			return true;
 		}
 		Members.Found found = foundUnreachable(field.owner, field.name, field.desc);
@@ -349,7 +355,7 @@ final class CodeChanger {
 	}
 
 	/** Whether this is the {@code super(...)} of a constructor and not a new object of the same class. */
-	private static boolean isStartOfParent(MethodNode method, MethodInsnNode call) {
+	static boolean isStartOfParent(MethodNode method, MethodInsnNode call) {
 		if (!method.name.equals("<init>")) return false;
 		int open = 0;
 		for (AbstractInsnNode insn = method.instructions.getFirst(); insn != call; insn = insn.getNext()) {
@@ -376,6 +382,12 @@ final class CodeChanger {
 			}
 		}
 		throw new NotLiveException("It creates " + shortName(call.owner) + " in a way that needs a restart");
+	}
+
+	/** Java checks what comes out of an added field, and does not find the interface there. */
+	private String plain(Type type) {
+		if (type.getSort() == Type.ARRAY && isDuck(type.getElementType())) return "[".repeat(type.getDimensions()) + 'L' + OBJECT + ';';
+		return isDuck(type) ? 'L' + OBJECT + ';' : type.getDescriptor();
 	}
 
 	private boolean isDuck(Type type) {

@@ -20,22 +20,24 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
-
+import java.util.stream.Stream;
 
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.event.SwitchableEvent;
+import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 import dev.qdhshamiro.livemods.engine.util.Json;
+import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * Some libraries call other mods without the events of Fabric API. For the ones that do it with plain lists there is a
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib");
+	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg");
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final Set<String> CHANGED = ConcurrentHashMap.newKeySet();
 
@@ -46,18 +48,26 @@ public final class Libraries implements SwitchBoard.Part {
 	 * @param after        has to run when they changed
 	 * @param missed       collections and what the library calls on their entries once at the start of the game
 	 * @param missedEvents events that fire once at the start of the game
+	 * @param closed       fields that are true once the library takes nothing more, and what it calls then
+	 * @param settings     collections of settings, and what reads one of them once at the start of the game
 	 */
-	record Library(List<String> lists, String after, List<String> missed, List<String> missedEvents) {
+	record Library(List<String> lists, String after, List<String> missed, List<String> missedEvents, List<String> closed, List<String> settings) {
 		Library {
 			lists = lists == null ? List.of() : lists;
 			missed = missed == null ? List.of() : missed;
 			missedEvents = missedEvents == null ? List.of() : missedEvents;
+			closed = closed == null ? List.of() : closed;
+			settings = settings == null ? List.of() : settings;
 		}
 	}
 
 	private record Place(Object holder, Field field) {
 		Object get() throws IllegalAccessException {
 			return field.get(holder);
+		}
+
+		List<Object> entries() throws IllegalAccessException {
+			return List.copyOf(get() instanceof Map<?, ?> map ? map.values() : (Collection<?>) get());
 		}
 	}
 
@@ -68,6 +78,8 @@ public final class Libraries implements SwitchBoard.Part {
 	private final List<Library> libraries;
 	private final Supplier<?> game;
 	private final Map<Object, Map<Field, Thinned>> thinned = new IdentityHashMap<>();
+	/** Settings that were there before the new mods started. */
+	private final Map<String, Set<Object>> known = new HashMap<>();
 
 	/** @param game what events at the start of the game want to have */
 	public Libraries(Supplier<?> game) {
@@ -94,15 +106,56 @@ public final class Libraries implements SwitchBoard.Part {
 	}
 
 	@Override
+	public void starting(BitSet gates) throws ReflectiveOperationException {
+		known.clear();
+		for (Library library : libraries) {
+			for (String path : library.closed()) {
+				if (runs(path, gates)) open(path);
+			}
+			for (String path : library.settings()) {
+				Place settings = runs(path, gates) ? place(before(path)) : null;
+				if (settings != null) known.put(path, identitySet(settings.entries()));
+			}
+		}
+	}
+
+	/** A library that joins just now does everything by itself, and its classes must not start before it does. */
+	private static boolean runs(String path, BitSet gates) {
+		Class<?> type = type(path);
+		if (type == null) return false;
+		int gate = ModOwners.of(type);
+		return gate < 0 || !gates.get(gate);
+	}
+
+	/** Until the new mods have started. */
+	private static void open(String path) throws ReflectiveOperationException {
+		Place closed = place(before(path));
+		if (closed == null || !(boolean) closed.get()) return;
+		closed.field().set(closed.holder(), false);
+		LiveLoader.afterStart(() -> {
+			try {
+				call(closed.holder(), last(path));
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(path + " stays open", e);
+			}
+		});
+	}
+
+	@Override
 	public void joined(BitSet gates) throws ReflectiveOperationException {
 		for (Library library : libraries) {
 			for (String path : library.missed()) {
-				Place entries = place(path.substring(0, path.lastIndexOf('.')));
-				if (entries == null) continue;
-				Object value = entries.get();
-				Collection<?> all = value instanceof Map<?, ?> map ? map.values() : (Collection<?>) value;
-				for (Object entry : List.copyOf(all)) {
-					if (ModOwners.isFrom(entry, gates)) call(entry, path.substring(path.lastIndexOf('.') + 1));
+				Place all = place(before(path));
+				if (all == null) continue;
+				for (Object entry : all.entries()) {
+					if (ModOwners.isFrom(entry, gates)) call(entry, last(path));
+				}
+			}
+			for (String path : library.settings()) {
+				Place all = known.containsKey(path) ? place(before(path)) : null;
+				if (all == null) continue;
+				for (Object entry : all.entries()) {
+					if (!known.get(path).contains(entry)) call(all.holder(), last(path), entry, FabricLoader.getInstance().getConfigDir());
 				}
 			}
 			for (String path : library.missedEvents()) {
@@ -118,9 +171,8 @@ public final class Libraries implements SwitchBoard.Part {
 			boolean concerned = false;
 			for (Place list : lists(library)) concerned |= thin(list, gates);
 			if (!concerned || library.after() == null) continue;
-			int dot = library.after().lastIndexOf('.');
-			Place place = place(library.after().substring(0, dot));
-			if (place != null) call(place.get(), library.after().substring(dot + 1));
+			Place place = place(before(library.after()));
+			if (place != null) call(place.get(), last(library.after()));
 		}
 	}
 
@@ -187,17 +239,29 @@ public final class Libraries implements SwitchBoard.Part {
 		if (CHANGED.add(path)) LOG.warn("{} is not there in this version of the library, what mods put there stays on", path);
 	}
 
-	/** @return null if the library is not there or looks different in this version */
-	private static Place place(String path) throws ReflectiveOperationException {
-		int hash = path.indexOf('#');
-		Class<?> type;
+	private static String before(String path) {
+		return path.substring(0, path.lastIndexOf('.'));
+	}
+
+	private static String last(String path) {
+		return path.substring(path.lastIndexOf('.') + 1);
+	}
+
+	/** Does not start the class. */
+	private static Class<?> type(String path) {
 		try {
-			type = Class.forName(path.substring(0, hash), false, Libraries.class.getClassLoader());
+			return Class.forName(path.substring(0, path.indexOf('#')), false, Libraries.class.getClassLoader());
 		} catch (ClassNotFoundException notThere) {
 			return null;
 		}
+	}
+
+	/** @return null if the library is not there or looks different in this version */
+	private static Place place(String path) throws ReflectiveOperationException {
+		Class<?> type = type(path);
+		if (type == null) return null;
 		Place place = null;
-		for (String name : path.substring(hash + 1).split("\\.")) {
+		for (String name : path.substring(path.indexOf('#') + 1).split("\\.")) {
 			Object holder = place == null ? null : place.get();
 			if (place != null && holder == null) return null;
 			try {
@@ -212,16 +276,14 @@ public final class Libraries implements SwitchBoard.Part {
 		return place;
 	}
 
-	private static void call(Object target, String name) throws ReflectiveOperationException {
-		Method method;
-		try {
-			method = target.getClass().getMethod(name);
-		} catch (NoSuchMethodException otherVersion) {
+	private static void call(Object target, String name, Object... values) throws ReflectiveOperationException {
+		Method method = Stream.of(target.getClass().getMethods()).filter(each -> each.getName().equals(name) && each.getParameterCount() == values.length).findFirst().orElse(null);
+		if (method == null) {
 			changed(target.getClass().getName() + "#" + name);
 			return;
 		}
 		method.setAccessible(true);
-		run(method, target);
+		run(method, target, values);
 	}
 
 	/** The type of the listeners is only written in the field of the event, as in {@code Event<Runnable>}. */

@@ -7,6 +7,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -17,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -42,7 +45,8 @@ import org.spongepowered.asm.util.Annotations;
 /**
  * What mods do when the game creates one of the objects it only creates once. Those are there already when a mod joins, so
  * its hook runs on them right after the mod went on. That is the same if the hook waits until the object is finished.
- * Everything else needs a look at the mod, so those hooks are here by name.
+ * Everything else needs a look at the mod, so those hooks are here by name. The same goes for the world that is open right
+ * now, only that a mod which cannot have it like this gets the next one.
  */
 public final class LateObjects {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
@@ -88,12 +92,17 @@ public final class LateObjects {
 
 	/** Types in the order in which the game creates them. */
 	private static final Set<Class<?>> TYPES = new LinkedHashSet<>();
+	/** Types whose objects come and go but are there for long. A parent comes before its children. */
+	private static final Set<Class<?>> PASSING = new LinkedHashSet<>();
 	private static final Map<String, Supplier<?>> VALUES = new HashMap<>();
 	private static final List<Missed> MISSED = new ArrayList<>();
 	private static Supplier<Stream<?>> owners = Stream::empty;
 
-	/** A hook that waits for its mod to go on. */
+	/** A hook that has not run on objects from before its mod. */
 	record Missed(int gate, Class<?> type, String hook, MethodHandle code) {
+		void run(Object object) throws Throwable {
+			code.invokeWithArguments(arguments(code, object));
+		}
 	}
 
 	/**
@@ -105,6 +114,15 @@ public final class LateObjects {
 	public static void know(Supplier<Stream<?>> holders, Class<?>... types) {
 		owners = holders;
 		TYPES.addAll(List.of(types));
+	}
+
+	/**
+	 * Tells which classes the game creates again and again, but keeps each object for long.
+	 *
+	 * @param types a parent before its children
+	 */
+	public static void knowPassing(Class<?>... types) {
+		PASSING.addAll(List.of(types));
 	}
 
 	/** Tells what a hook gets if it asks for something of this type. */
@@ -119,10 +137,14 @@ public final class LateObjects {
 		return TYPES.contains(type);
 	}
 
+	static boolean comesAndGoes(Class<?> type) {
+		return PASSING.contains(type);
+	}
+
 	/**
 	 * @param type  internal name of the class with the constructor
 	 * @param isNew whether a class belongs to the new mods
-	 * @return whether this hook into the constructor of such an object is no reason for a restart
+	 * @return whether this hook into the constructor works just as well on the finished object
 	 */
 	static boolean canWait(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
 		if (isOver(mixin, hook)) return true;
@@ -150,14 +172,31 @@ public final class LateObjects {
 		return true;
 	}
 
+	/**
+	 * @param type  internal name of the class with the constructor
+	 * @param isNew whether a class belongs to the new mods
+	 * @return whether the hook fills a field that the mod has for every object. Objects from before the mod can still get it, see {@link Slots}
+	 */
+	static boolean fills(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
+		if (!isAtTheEnd(hook) || !hasAllValues(hook) || replacesParts(type, mixin, hook, isNew)) return false;
+		return writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && !isShadow(mixin, field));
+	}
+
 	/** Others have taken what was in a field of the game long ago, and would go on with that. */
 	private static boolean replacesParts(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
+		return writes(mixin, hook).stream().anyMatch(field -> field.owner.equals(mixin.name)
+				? isShadow(mixin, field) && !OWN_PARTS.contains(type + '.' + field.name) : !isNew.test(field.owner));
+	}
+
+	/** @return every place where the hook or something else in the mixin that it calls writes a field */
+	private static List<FieldInsnNode> writes(ClassNode mixin, MethodNode hook) {
+		List<FieldInsnNode> found = new ArrayList<>();
 		Set<MethodNode> seen = new HashSet<>(List.of(hook));
 		Deque<MethodNode> open = new ArrayDeque<>(seen);
 		while (!open.isEmpty()) {
 			for (AbstractInsnNode insn : open.pop().instructions) {
 				if (insn instanceof FieldInsnNode field && (field.getOpcode() == Opcodes.PUTFIELD || field.getOpcode() == Opcodes.PUTSTATIC)) {
-					if (field.owner.equals(mixin.name) ? isShadow(mixin, field) && !OWN_PARTS.contains(type + '.' + field.name) : !isNew.test(field.owner)) return true;
+					found.add(field);
 				} else if (insn instanceof MethodInsnNode call && call.owner.equals(mixin.name)) {
 					follow(mixin, call.name, call.desc, seen, open);
 				} else if (insn instanceof InvokeDynamicInsnNode dynamic) {
@@ -167,7 +206,7 @@ public final class LateObjects {
 				}
 			}
 		}
-		return false;
+		return found;
 	}
 
 	private static boolean isShadow(ClassNode mixin, FieldInsnNode wanted) {
@@ -207,25 +246,40 @@ public final class LateObjects {
 	}
 
 	/**
-	 * Runs what these mods have missed. They have to be on.
+	 * Runs what these mods have missed on everything that the game only creates once. They have to be on.
 	 *
 	 * @throws IllegalStateException if a hook failed. The others have run
 	 */
 	public static void run(BitSet gates) {
-		List<Missed> hooks = MISSED.stream().filter(hook -> gates.get(hook.gate())).toList();
+		run(take(TYPES, gates), LateObjects::objects);
+	}
+
+	/**
+	 * Takes what these mods have missed on objects that come and go. They have to be on.
+	 *
+	 * @return runs it on such an object, in the thread that works with it, and throws the same as {@link #run}
+	 */
+	public static Consumer<Object> missed(BitSet gates) {
+		List<Missed> hooks = take(PASSING, gates);
+		return object -> run(hooks, type -> type.isInstance(object) ? List.of(object) : List.of());
+	}
+
+	private static List<Missed> take(Set<Class<?>> types, BitSet gates) {
+		List<Missed> hooks = types.stream().flatMap(type -> MISSED.stream().filter(hook -> hook.type() == type && gates.get(hook.gate()))).toList();
 		MISSED.removeAll(hooks);
+		return hooks;
+	}
+
+	private static void run(List<Missed> hooks, Function<Class<?>, Collection<?>> objects) {
 		IllegalStateException problem = null;
-		for (Class<?> type : TYPES) {
-			for (Missed hook : hooks) {
-				if (hook.type() != type) continue;
-				for (Object object : objects(type)) {
-					try {
-						hook.code().invokeWithArguments(arguments(hook.code(), object));
-					} catch (Throwable e) {
-						LOG.error("{} failed", hook.hook(), e);
-						if (problem == null) problem = new IllegalStateException(hook.hook() + ": " + e, e);
-						else problem.addSuppressed(e);
-					}
+		for (Missed hook : hooks) {
+			for (Object object : objects.apply(hook.type())) {
+				try {
+					hook.run(object);
+				} catch (Throwable e) {
+					LOG.error("{} failed", hook.hook(), e);
+					if (problem == null) problem = new IllegalStateException(hook.hook() + ": " + e, e);
+					else problem.addSuppressed(e);
 				}
 			}
 		}
@@ -244,7 +298,7 @@ public final class LateObjects {
 		return values;
 	}
 
-	private static Set<Object> objects(Class<?> type) {
+	private static Collection<Object> objects(Class<?> type) {
 		Set<Object> found = Collections.newSetFromMap(new IdentityHashMap<>());
 		owners.get().filter(Objects::nonNull).forEach(owner -> {
 			if (type.isInstance(owner)) found.add(owner);
