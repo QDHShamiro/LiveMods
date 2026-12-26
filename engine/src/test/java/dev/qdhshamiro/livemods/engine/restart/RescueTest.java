@@ -80,6 +80,14 @@ class RescueTest {
 		}
 	}
 
+	/** A crash closes the world too, and the game shows some more frames while it is saved. */
+	@Test
+	void comesBackToAWorldThatClosesDuringTheCrash() throws Exception {
+		assertEquals(1, play("closing"));
+		restarted();
+		assertEquals(List.of("--accessToken", SECRET, "--quickPlayMultiplayer", "example.org"), Files.readAllLines(game.resolve("restarted.txt")));
+	}
+
 	@Test
 	void aFrozenGameIsEnded() throws Exception {
 		assertTrue(play("freeze") != 0);
@@ -174,6 +182,7 @@ class RescueTest {
 	/** The game a mod joins, and then something happens. */
 	static final class Played {
 		private static boolean isLoading;
+		private static Place place = Place.server("example.org");
 
 		private Played() {
 		}
@@ -181,7 +190,7 @@ class RescueTest {
 		public static void main(String[] args) throws Exception {
 			String how = args[0];
 			List<String> command = List.of(JAVA, "-cp", System.getProperty("java.class.path"), Restarted.class.getName(), "--accessToken", SECRET);
-			Rescue rescue = new Rescue(Path.of(""), () -> command, () -> Place.server("example.org"), () -> isLoading,
+			Rescue rescue = new Rescue(Path.of(""), () -> command, () -> place, () -> isLoading,
 					List.of("-Dlivemods.rescue.hangSeconds=3", "-Dlivemods.rescue.loadingSeconds=20"), how.equals("late") ? 2 : 60);
 			rescue.prepare(List.of(Path.of("mods/new.jar"), Path.of("mods/need.jar")));
 			rescue.watch();
@@ -192,6 +201,10 @@ class RescueTest {
 					return;
 				}
 				case "late" -> run(rescue, 3500);
+				case "closing" -> {
+					place = null;
+					run(rescue, 1500);
+				}
 				case "loading" -> {
 					isLoading = true;
 					rescue.beat();

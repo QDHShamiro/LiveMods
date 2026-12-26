@@ -10,6 +10,7 @@ import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.api.FabricLoader;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.server.IntegratedServer;
@@ -34,7 +35,7 @@ public final class GameRestart {
 	private static final Logger LOG = LogUtils.getLogger();
 	private static final QuickRestart HELPER = new QuickRestart(FabricLoader.getInstance().getGameDir());
 	private static final Rescue RESCUE = new Rescue(FabricLoader.getInstance().getGameDir(),
-			() -> GameCommand.ofThisGame(FabricLoader.getInstance().getLaunchArguments(false), Place.MENU), () -> placeOf(Minecraft.getInstance()), GameRestart::isLoading);
+			() -> GameCommand.ofThisGame(FabricLoader.getInstance().getLaunchArguments(false), Place.MENU), GameRestart::lastPlace, GameRestart::isLoading);
 	private static Place place;
 	private static SecondGame second;
 	private static boolean isReady;
@@ -153,6 +154,14 @@ public final class GameRestart {
 	private static boolean isLoading() {
 		Minecraft client = Minecraft.getInstance();
 		return client.getOverlay() != null;
+	}
+
+	/** @return null while a world opens or closes. Its screens are the ones that Escape does not close */
+	private static Place lastPlace() {
+		Minecraft client = Minecraft.getInstance();
+		Screen screen = client.screen;
+		Place now = placeOf(client);
+		return now != Place.MENU || screen instanceof TitleScreen || screen != null && screen.shouldCloseOnEsc() ? now : null;
 	}
 
 	private static Place placeOf(Minecraft client) {

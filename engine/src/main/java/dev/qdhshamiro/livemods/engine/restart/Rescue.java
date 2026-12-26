@@ -69,7 +69,7 @@ public final class Rescue {
 	/**
 	 * @param game    folder of the game, LiveMods keeps its files in {@code livemods} in there
 	 * @param command starts this game again, see {@link GameCommand}, without a place
-	 * @param place   where the player is now
+	 * @param place   where the player is now, null while a world closes: a crash does that too, and then the last one counts
 	 * @param loading whether a loading screen is up
 	 */
 	public Rescue(Path game, Supplier<List<String>> command, Supplier<GameCommand.Place> place, BooleanSupplier loading) {
@@ -209,7 +209,7 @@ public final class Rescue {
 
 	private void tellPlace(Helper to) throws IOException {
 		GameCommand.Place here = place.get();
-		if (here.equals(told)) return;
+		if (here == null || here.equals(told)) return;
 		told = here;
 		boolean isMenu = here.option() == null;
 		send(to.out(), RescueHelper.PLACE, isMenu ? "" : here.option(), isMenu ? "" : here.value());

@@ -32,7 +32,7 @@ import net.minecraft.resources.Identifier;
 public final class Probe implements ClientModInitializer {
 	public static final String ID = "livemods-probe";
 	public static final String COMMAND = "probe";
-	public static final KeyMapping KEY = new KeyMapping("key.livemods-probe", InputConstants.KEY_F9, KeyMapping.Category.MISC);
+	public static final KeyMapping KEY = new KeyMapping("key.livemods-probe", InputConstants.KEY_F10, KeyMapping.Category.MISC);
 
 	public static volatile int ticks;
 	public static volatile int frames;
