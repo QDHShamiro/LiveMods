@@ -12,12 +12,13 @@ import net.fabricmc.loader.api.FabricLoader;
 //? if <26.3
 import org.lwjgl.glfw.GLFW;
 
+import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.restart.SecondGame;
 import dev.qdhshamiro.livemods.restart.GameRestart;
 import dev.qdhshamiro.livemods.restart.HiddenWindow;
 
 /**
- * With {@code -Dlivemods.test.beside=true} the player turns a mod off for good and restarts out of a world. The next game
+ * With {@code -Dlivemods.test.beside=true} the player removes a mod and restarts out of a world. The next game
  * loads meanwhile, and writes down what it found when it had taken over.
  */
 final class BesideCheck {
@@ -43,7 +44,7 @@ final class BesideCheck {
 
 	private static void first(ClientGameTestContext context) throws IOException {
 		context.worldBuilder().create();
-		AddingChecks.command(context, "livemods off " + PROBE);
+		if (context.computeOnClient(client -> LiveMods.changes().remove(PROBE)).isEmpty()) throw new AssertionError("The mod cannot be removed");
 		context.runOnClient(client -> GameRestart.now());
 		AddingChecks.await(context, "the next game", () -> context.computeOnClient(client -> GameRestart.label().equals("Switch now")));
 		if (!context.computeOnClient(client -> client.level != null)) throw new AssertionError("thrown out of the world");
@@ -57,7 +58,7 @@ final class BesideCheck {
 		double seconds = (System.currentTimeMillis() - Long.parseLong(Files.readString(LEFT))) / 1000.0;
 		boolean moved;
 		try (var files = Files.list(AddingChecks.MODS)) {
-			moved = files.anyMatch(file -> file.getFileName().toString().matches(".*probe.*\\.jar\\.disabled"));
+			moved = files.noneMatch(file -> file.getFileName().toString().contains("probe"));
 		}
 		Files.writeString(report, new Gson().toJson(new Report(true, !FabricLoader.getInstance().isModLoaded(PROBE), moved, context.computeOnClient(client -> isVisible(client.getWindow())), seconds)));
 		Runtime.getRuntime().halt(0);
