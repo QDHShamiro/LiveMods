@@ -39,6 +39,7 @@ import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import mini.game.Alley;
 import mini.game.Bell;
 import mini.game.Body;
 import mini.game.Cellar;
@@ -58,6 +59,7 @@ import mini.game.Plant;
 import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Shed;
+import mini.game.Street;
 import mini.game.Ticket;
 import mini.game.Tool;
 import mini.game.Wheat;
@@ -640,6 +642,25 @@ class LateModsTest {
 		LateObjects.missed(gates).accept(other);
 		assertEquals(List.of("2 nights"), other.log, "only the first one gets them");
 		assertEquals(List.of("3 nights", "greeted", "pays 15"), new Guest(3).log);
+	}
+
+	/** Java only knows the methods that an interface had when the game loaded it. */
+	@Order(11)
+	@Test
+	void hooksIntoAnInterface() throws Exception {
+		Street street = new Street();
+		Alley alley = new Alley();
+		assertEquals("street 1", street.sign());
+		assertEquals("alley 1", alley.sign());
+		join("road-c.mixins.json", "road-c", C);
+		assertEquals("street 1, wide", street.sign());
+		assertEquals("alley 1, narrow", alley.sign());
+		Gates.set("road-c", false);
+		try {
+			assertEquals("street 1", street.sign());
+		} finally {
+			Gates.set("road-c", true);
+		}
 	}
 
 	/** Java does not keep the order of the methods in the file. */

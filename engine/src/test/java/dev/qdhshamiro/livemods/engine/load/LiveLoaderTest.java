@@ -328,6 +328,15 @@ class LiveLoaderTest {
 		assertEquals(List.of("arrived", "started", "arrived"), Visitor.STEPS, "the first one is not started again");
 	}
 
+	/** Their library has already built its code for all components. */
+	@Test
+	@Order(3)
+	void componentsNeedTheStart() throws Exception {
+		String adds = "\"custom\": {\"cardinal-components\": [\"some:component\"]}";
+		assertEquals(List.of(), bring(jar("cardinal-components-base", null, ""), jar("early-component", null, adds)).problems());
+		assertTrue(refuse(jar("late-component", null, adds)).getMessage().contains("adds components"));
+	}
+
 	private static List<String> names(BitSet gates) {
 		return gates.stream().mapToObj(Gates::nameOf).sorted().toList();
 	}

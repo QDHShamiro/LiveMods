@@ -1,0 +1,3 @@
+{
+	"settings": ["com.anthonyhilyard.iceberg.fabric.config.ConfigTracker#INSTANCE.fileMap.openConfig"]
+}
