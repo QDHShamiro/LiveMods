@@ -100,21 +100,27 @@ final class NewFiles implements Closeable {
 		return targets;
 	}
 
+	/** @return all classes of the mods */
+	List<ClassReader> classes() throws IOException {
+		List<ClassReader> classes = new ArrayList<>();
+		for (Path root : roots) {
+			List<Path> files;
+			try (Stream<Path> all = Files.walk(root)) {
+				files = all.filter(file -> file.toString().endsWith(".class") && !root.relativize(file).startsWith("META-INF")).toList();
+			}
+			for (Path file : files) classes.add(new ClassReader(Files.readAllBytes(file)));
+		}
+		return classes;
+	}
+
 	/** Makes sure that none of their classes would fail later, when it is too late to say no. */
 	void check(World world, LateTweaks tweaks) throws IOException, NotLiveException {
 		Members members = new Members();
-		for (Path root : roots) {
-			List<Path> classes;
-			try (Stream<Path> all = Files.walk(root)) {
-				classes = all.filter(file -> file.toString().endsWith(".class") && !root.relativize(file).startsWith("META-INF")).toList();
-			}
-			for (Path file : classes) {
-				ClassReader reader = new ClassReader(Files.readAllBytes(file));
-				Mentions mentions = Mentions.in(reader);
-				tweaks.check(members, reader, mentions.types());
-				if (LateClasses.change(world, members, reader, mentions) != null && !Boost.isOn()) {
-					throw new NotLiveException("It uses closed parts of the game, which needs Boost or a restart");
-				}
+		for (ClassReader reader : classes()) {
+			Mentions mentions = Mentions.in(reader);
+			tweaks.check(members, reader, mentions.types());
+			if (LateClasses.change(world, members, reader, mentions) != null && !Boost.isOn()) {
+				throw new NotLiveException("It uses closed parts of the game, which needs Boost or a restart");
 			}
 		}
 	}

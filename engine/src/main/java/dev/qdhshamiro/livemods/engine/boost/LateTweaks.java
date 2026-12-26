@@ -42,6 +42,10 @@ public final class LateTweaks {
 	private record Member(String owner, String name, String desc) {
 	}
 
+	/** A class of a new mod that has its own version of a method that stays closed. */
+	record Replacement(String parent, String name, String desc, String by) {
+	}
+
 	private final ClassTweaker wanted = ClassTweaker.newInstance();
 	private final List<File> files = new ArrayList<>();
 	private final Set<String> hidden = new HashSet<>();
@@ -149,6 +153,41 @@ public final class LateTweaks {
 		return (access & Opcodes.ACC_FINAL) == 0 && (access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) != 0;
 	}
 
+	/**
+	 * Java never calls what a class writes in place of a method that stays closed. Where the method can look for it
+	 * itself, that is all it takes.
+	 *
+	 * @return the classes of the mods that do this
+	 */
+	List<Replacement> replacements(Members game, List<ClassReader> classes) {
+		List<Replacement> found = new ArrayList<>();
+		for (ClassReader reader : classes) {
+			for (Member member : fixedIn(game, reader)) {
+				if (canLook(game, member)) found.add(new Replacement(member.owner, member.name, member.desc, reader.getClassName()));
+			}
+		}
+		return found;
+	}
+
+	/** @return the closed methods that this class has its own version of */
+	private List<Member> fixedIn(Members game, ClassReader reader) {
+		List<Member> found = new ArrayList<>();
+		ClassNode node = null;
+		for (Member member : fixed) {
+			if (!game.isParent(member.owner, reader.getSuperName())) continue;
+			if (node == null) node = Reshaper.read(reader, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG);
+			MethodNode own = Members.method(node, member.name, member.desc);
+			if (own != null && (own.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) == 0) found.add(member);
+		}
+		return found;
+	}
+
+	/** Whether the code of the method can change. And Java must take a child that has a method with the same name. */
+	private static boolean canLook(Members game, Member member) {
+		MethodNode method = Members.method(game.raw(member.owner), member.name, member.desc);
+		return (method.access & (Opcodes.ACC_FINAL | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) == 0;
+	}
+
 	/** Puts the members that need links into a world that already has the new mixins. */
 	void addTo(World world) throws NotLiveException {
 		for (Member member : members) world.widen(member.owner, member.name, member.desc);
@@ -172,12 +211,8 @@ public final class LateTweaks {
 			if (node == null) node = Reshaper.read(reader, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG);
 			if (!isMixinNextTo(node, type)) throw new NotLiveException("It uses " + CodeChanger.shortName(type) + ", which is closed after the start");
 		}
-		for (Member member : fixed) {
-			if (!game.isParent(member.owner, reader.getSuperName())) continue;
-			if (node == null) node = Reshaper.read(reader, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG);
-			if (Members.method(node, member.name, member.desc) != null) {
-				throw new NotLiveException("It replaces " + member.name + " of " + CodeChanger.shortName(member.owner) + ", which is closed after the start");
-			}
+		for (Member member : fixedIn(game, reader)) {
+			if (!canLook(game, member)) throw new NotLiveException("It replaces " + member.name + " of " + CodeChanger.shortName(member.owner) + ", which is closed after the start");
 		}
 	}
 

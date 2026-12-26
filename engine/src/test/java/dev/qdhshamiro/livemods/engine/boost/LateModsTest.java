@@ -111,7 +111,7 @@ class LateModsTest {
 
 	@Order(1)
 	@ParameterizedTest
-	@ValueSource(strings = {"Start", "StartFirst", "StartFinal", "Once", "OnceValue", "OnceReplace", "Inherited", "Between", "KnownInterface", "JavaInterface", "Missing", "Inner"})
+	@ValueSource(strings = {"Start", "StartFirst", "StartFinal", "Once", "OnceValue", "OnceReplace", "Inherited", "Between", "KnownInterface", "JavaInterface", "Missing"})
 	void saysNoAndChangesNothing(String name) {
 		Map<String, List<Hook>> hooks = HookRegistry.all();
 		NotLiveException problem = assertThrows(NotLiveException.class, () -> join("no-" + name + ".mixins.json", "mod-c", C));
@@ -445,5 +445,16 @@ class LateModsTest {
 		LateObjects.run(gates);
 		assertEquals(3, oldLobby.log.size(), "only once");
 		assertEquals(List.of("elm", "desk"), new Desk("elm").log);
+	}
+
+	@Order(11)
+	@Test
+	void innerClassesReachTheirClass() throws Exception {
+		Room room = new Room(4);
+		join("inner-c.mixins.json", "mod-c", C);
+		// the other mod puts its own words around what this one makes
+		assertEquals("deep red!:added57x4red!:added57x4", room.paint("red"));
+		assertEquals("deep red!:added67x4red!:added67x4", room.paint("red"));
+		assertEquals("deep red!:added57x4red!:added57x4", new Room(4).paint("red"));
 	}
 }

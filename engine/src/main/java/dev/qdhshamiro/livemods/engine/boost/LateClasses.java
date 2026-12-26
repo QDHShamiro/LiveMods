@@ -3,11 +3,14 @@ package dev.qdhshamiro.livemods.engine.boost;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
@@ -15,6 +18,9 @@ import org.spongepowered.asm.service.MixinService;
 /** Changes the classes that are loaded from now on, so that they find what was added to those that were there before. */
 final class LateClasses implements ClassFileTransformer {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
+
+	/** The name Mixin gives to its copy of a class that a mixin has inside: the changed class, its own name, a number. */
+	private static final Pattern COPY = Pattern.compile("(.+)\\$[^$]+\\$[0-9a-f]{32}");
 
 	private final ClassLoader game = LateClasses.class.getClassLoader();
 
@@ -30,12 +36,21 @@ final class LateClasses implements ClassFileTransformer {
 		}
 	}
 
+	/** @return for a copy that Mixin has made the class it belongs to, otherwise null */
+	static String copiedFor(String name) {
+		Matcher copy = COPY.matcher(name);
+		return copy.matches() ? copy.group(1) : null;
+	}
+
 	/** @return null if the class can stay as it is */
 	static byte[] change(World world, Members members, ClassReader reader, Mentions mentions) throws NotLiveException {
-		if (!world.concerns(mentions)) return null;
+		String target = copiedFor(reader.getClassName());
+		boolean isLate = target != null && world.shape(target) != null;
+		if (!isLate && !world.concerns(mentions)) return null;
 		ClassNode node = Reshaper.read(reader, 0);
 		boolean changed = false;
-		if (world.isDuck(node.name)) changed = copyDefaults(node);
+		if (isLate) changed = openToTarget(node);
+		if (world.isDuck(node.name)) changed |= copyDefaults(node);
 		boolean isInterface = (node.access & Opcodes.ACC_INTERFACE) != 0;
 		CodeChanger changer = new CodeChanger(world, members, node, CodeChanger.Place.NEW, node.name);
 		for (MethodNode method : List.copyOf(node.methods)) changed |= changer.change(method);
@@ -47,6 +62,16 @@ final class LateClasses implements ClassFileTransformer {
 		ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
 		node.accept(writer);
 		return writer.toByteArray();
+	}
+
+	/**
+	 * For Java the copy and its class are one only if the class says so at its start. Without that, neither may use what
+	 * is private in the other.
+	 */
+	private static boolean openToTarget(ClassNode node) {
+		for (FieldNode field : node.fields) field.access &= ~Opcodes.ACC_PRIVATE;
+		for (MethodNode method : node.methods) method.access &= ~Opcodes.ACC_PRIVATE;
+		return true;
 	}
 
 	/** Java cannot run the default methods of an interface for an object that does not have the interface. */

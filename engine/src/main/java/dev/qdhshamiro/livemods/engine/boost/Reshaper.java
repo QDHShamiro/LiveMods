@@ -285,10 +285,6 @@ final class Reshaper {
 				throw tooLate();
 			}
 		}
-		for (var inner : node.innerClasses) {
-			if (!inner.name.startsWith(node.name + '$') || !uses(inner.name, node.name)) continue;
-			throw new NotLiveException("Its code for " + name() + " has classes inside that need a restart");
-		}
 	}
 
 	/** The constructors call the hooks in the right order, and none that did not find its place. */
@@ -328,15 +324,6 @@ final class Reshaper {
 		if (value instanceof String text) return text.startsWith(method);
 		if (value instanceof AnnotationNode annotation) return mentions(annotation.values, method);
 		return value instanceof List<?> list && list.stream().anyMatch(each -> mentions(each, method));
-	}
-
-	private static boolean uses(String type, String owner) throws NotLiveException {
-		for (MethodNode method : read(Members.code(type), ClassReader.SKIP_DEBUG).methods) {
-			for (AbstractInsnNode insn : method.instructions) {
-				if (insn instanceof MethodInsnNode call && call.owner.equals(owner) || insn instanceof FieldInsnNode field && field.owner.equals(owner)) return true;
-			}
-		}
-		return false;
 	}
 
 	private void addInterface(String type) throws NotLiveException {
