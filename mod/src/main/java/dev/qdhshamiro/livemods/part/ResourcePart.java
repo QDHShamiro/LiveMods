@@ -2,10 +2,14 @@ package dev.qdhshamiro.livemods.part;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+//? if <1.21.9
+//import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -15,7 +19,14 @@ import java.util.stream.Stream;
 
 import com.mojang.logging.LogUtils;
 
+//? if <1.21.9
+//import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.fabricmc.fabric.api.resource.v1.pack.ModPackResources;
+//? if >=1.21.9 {
+import net.fabricmc.fabric.impl.resource.ResourceLoaderImpl;
+//?} else {
+/*import net.fabricmc.fabric.impl.resource.loader.ResourceManagerHelperImpl;
+*///?}
 import net.fabricmc.fabric.impl.resource.pack.ModPackResourcesUtil;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -87,6 +98,72 @@ public final class ResourcePart implements SwitchBoard.Part {
 		});
 	}
 
+	/** Fabric takes no second listener with the same name, and keeps the packs a mod has brought along. */
+	@Override
+	public void retired(BitSet gates) throws ReflectiveOperationException {
+		Set<String> mods = gates.stream().mapToObj(Gates::nameOf).map(gone -> gone.substring(0, gone.lastIndexOf('#'))).collect(Collectors.toSet());
+		for (PackType type : PackType.values()) {
+			//? if >=1.21.9 {
+			forget(ResourceLoaderImpl.get(type), gates);
+			//?} else {
+			/*forget(ResourceManagerHelperImpl.get(type), gates);
+			*///?}
+		}
+		//? if >=1.21.9 {
+		forgetPacks(ResourceLoaderImpl.class, mods);
+		//?} else {
+		/*forgetPacks(ResourceManagerHelperImpl.class, mods);
+		*///?}
+	}
+
+	/** Its lists by name lose the entry and with it the name, its sets of names lose the name. */
+	private static void forget(Object loader, BitSet gates) throws ReflectiveOperationException {
+		List<Object> fields = Insides.fields(loader.getClass(), loader);
+		Set<Object> names = new HashSet<>();
+		for (Object field : fields) {
+			if (field instanceof Map<?, ?> map) {
+				map.entrySet().removeIf(entry -> isFrom(entry.getValue(), gates) && names.add(entry.getKey()));
+			} else if (field instanceof Set<?> set) {
+				for (Object each : set) {
+					if (isFrom(each, gates)) names.add(nameOf(each));
+				}
+			}
+		}
+		for (Object field : fields) {
+			if (field instanceof Set<?> set) set.removeIf(each -> names.contains(each) || isFrom(each, gates));
+		}
+	}
+
+	/** Also if it only carries something of the mod, as a wrapper of Fabric does. */
+	private static boolean isFrom(Object thing, BitSet gates) {
+		return ModOwners.isFrom(thing, gates) || Insides.fields(thing.getClass(), thing).stream().anyMatch(part -> ModOwners.isFrom(part, gates));
+	}
+
+	private static Object nameOf(Object listener) throws ReflectiveOperationException {
+		//? if <1.21.9 {
+		/*if (listener instanceof IdentifiableResourceReloadListener named) return named.getFabricId();
+		Method name = listener.getClass().getDeclaredMethod("id");
+		name.setAccessible(true);
+		return name.invoke(listener);
+		*///?} else {
+		return listener;
+		//?}
+	}
+
+	private static void forgetPacks(Class<?> loader, Set<String> mods) {
+		for (Object field : Insides.fields(loader, null)) {
+			if (field instanceof Set<?> packs) {
+				packs.removeIf(entry -> Insides.fields(entry.getClass(), entry).stream().anyMatch(part -> isOf(part, mods)));
+			}
+		}
+	}
+
+	/** @return whether this is the pack of one of these mods */
+	private static boolean isOf(Object pack, Set<String> mods) {
+		if (!(pack instanceof ModPackResources)) return false;
+		return mods.contains(((ModPackResources) pack).getFabricModMetadata().getId());
+	}
+
 	/** @return like {@code some_mod/lang/en_us.json} */
 	private static List<String> assets(ModContainer mod) {
 		List<String> files = new ArrayList<>();
@@ -122,8 +199,10 @@ public final class ResourcePart implements SwitchBoard.Part {
 		*///?}
 		List<ModPackResources> added = all.stream()
 				.filter(pack -> mods.contains(pack.getFabricModMetadata().getId())).toList();
-		if (added.isEmpty()) return;
 		List<PackResources> packs = new ArrayList<>(manager.listPacks().toList());
+		// the pack of a replaced copy would still show what the new one has dropped
+		boolean wasThere = packs.removeIf(pack -> isOf(pack, mods));
+		if (added.isEmpty() && !wasThere) return;
 		int place = Math.min(1, packs.size());
 		for (int i = 0; i < packs.size(); i++) {
 			if (packs.get(i) instanceof ModPackResources) place = i + 1;

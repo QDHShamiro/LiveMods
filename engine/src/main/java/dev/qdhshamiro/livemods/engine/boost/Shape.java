@@ -49,7 +49,7 @@ final class Shape {
 	/** Class names of the mixins that joined later. */
 	final Set<String> late = new HashSet<>();
 	/** What prepares the fields of those mods in a constructor. */
-	final List<Rebuild.Step> prepared = new ArrayList<>();
+	final List<Rebuild.Prepared> prepared = new ArrayList<>();
 	/** A method that something else than Mixin has changed, empty if there is none, null if nobody has checked yet. */
 	String difference;
 	/** For added methods that replace one of a parent: by name and desc, the internal name of the class that has it. */

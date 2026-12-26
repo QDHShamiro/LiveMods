@@ -7,10 +7,9 @@ import java.util.concurrent.TimeUnit;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.core.Registry;
 //? if >=1.19.3
 import net.minecraft.core.registries.BuiltInRegistries;
-//? else
-//import net.minecraft.core.Registry;
 //? if >=1.20
 import net.minecraft.world.item.CreativeModeTabs;
 
@@ -86,7 +85,7 @@ public final class LateRegistries {
 		}
 	}
 
-	private static Iterable<?> all() {
+	static Iterable<? extends Registry<?>> all() {
 		//? if >=1.19.3
 		return BuiltInRegistries.REGISTRY;
 		//? else

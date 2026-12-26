@@ -113,19 +113,23 @@ final class Reshaper {
 	void merge(LateMixins mixin) throws NotLiveException {
 		members.know(shape.loaded);
 		if (mixins.isEmpty()) { // only here because of what a child gets
-			accept(read(shape.complete, ClassReader.EXPAND_FRAMES));
+			accept(mixin, read(shape.complete, ClassReader.EXPAND_FRAMES));
 			return;
 		}
 		for (IMixinInfo each : mixins) check(each);
 		Map<String, List<Hook>> untouched = HookRegistry.all();
 		ClassNode node = read(shape.complete, ClassReader.EXPAND_FRAMES);
+		// on top of the old copy, mixins would find places taken, so only the whole class new will do
+		boolean replaces = mixin.hasRetired(node);
+		if (replaces) mixin.removeRetired(node);
 		NotLiveException problem = layer(mixin, node);
 		SortedSet<IMixinInfo> all = mixin.mixinsFor(shape.type.getName());
-		if (all.size() > mixins.size()) {
+		if (replaces || all.size() > mixins.size()) {
 			Map<String, List<Hook>> layered = HookRegistry.all();
 			try {
 				node = rebuild(new Rebuild(shape, mixin, all, mixins), node, untouched);
 			} catch (NotLiveException e) {
+				if (replaces) throw e;
 				if (problem != null) {
 					problem.addSuppressed(e);
 					throw problem;
@@ -136,9 +140,10 @@ final class Reshaper {
 		} else if (problem != null) {
 			throw problem;
 		}
-		if (fields != null) shape.prepared.addAll(Rebuild.Step.of(preparation, node.name, Map.of()));
-		for (IMixinInfo each : mixins) shape.late.add(each.getClassName());
-		accept(node);
+		Set<String> joining = mixins.stream().map(IMixinInfo::getClassName).collect(Collectors.toSet());
+		if (fields != null) shape.prepared.add(new Rebuild.Prepared(joining, Rebuild.Step.of(preparation, node.name, Map.of())));
+		shape.late.addAll(joining);
+		accept(mixin, node);
 	}
 
 	private ClassNode rebuild(Rebuild rebuild, ClassNode layered, Map<String, List<Hook>> untouched) throws NotLiveException {
@@ -193,7 +198,7 @@ final class Reshaper {
 	}
 
 	/** Finds out what is new in the finished class. */
-	private void accept(ClassNode node) throws NotLiveException {
+	private void accept(LateMixins mixin, ClassNode node) throws NotLiveException {
 		List<FieldNode> added = new ArrayList<>();
 		if (!tooLate.isEmpty()) findMissed(node);
 		for (FieldNode field : node.fields) {
@@ -210,7 +215,8 @@ final class Reshaper {
 		}
 		for (MethodNode method : shape.loaded.methods) {
 			// invented methods only have callers that are gone, too, or still running
-			if (!method.name.equals("<clinit>") && !Names.isInvented(method.name) && Members.method(node, method.name, method.desc) == null) throw new NotLiveException("It removes " + method.name + " from " + name());
+			if (!method.name.equals("<clinit>") && !Names.isInvented(method.name) && !mixin.isRetired(Rebuild.mixinOf(method.visibleAnnotations))
+					&& Members.method(node, method.name, method.desc) == null) throw new NotLiveException("It removes " + method.name + " from " + name());
 		}
 		shape.complete = write(node);
 	}

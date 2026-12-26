@@ -53,6 +53,10 @@ final class Rebuild {
 		}
 	}
 
+	/** What one join prepares, and the mixins that joined then. */
+	record Prepared(Set<String> mixins, List<Step> steps) {
+	}
+
 	private final Shape shape;
 	private final LateMixins mixin;
 	private final SortedSet<IMixinInfo> all;
@@ -86,6 +90,7 @@ final class Rebuild {
 		if (shape.difference == null) {
 			SortedSet<IMixinInfo> old = new TreeSet<>(all);
 			old.removeIf(each -> added.contains(each.getClassName()) || shape.late.contains(each.getClassName()));
+			old.addAll(mixin.retiredIn(shape.type.getName(), Reshaper.read(shape.original, ClassReader.SKIP_CODE)));
 			ClassNode node = before();
 			if (!old.isEmpty()) mixin.apply(node, old);
 			String difference = Fingerprint.difference(Reshaper.read(Reshaper.write(node), 0), Reshaper.read(shape.original, 0));
@@ -107,7 +112,10 @@ final class Rebuild {
 		Map<String, String> names = namesIn(node, old, layered);
 		Names.change(node, old);
 
-		List<Step> steps = new ArrayList<>(shape.prepared);
+		List<Step> steps = new ArrayList<>();
+		for (Prepared each : shape.prepared) {
+			if (!each.mixins.stream().allMatch(mixin::isRetired)) steps.addAll(each.steps);
+		}
 		steps.addAll(Step.of(fields, node.name, names));
 		for (Step step : steps) {
 			if (step.field != null && find(shape.loaded.fields, step.field)) throw new NotLiveException("a mod prepares " + step.field + ", which is not its own");

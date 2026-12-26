@@ -25,6 +25,15 @@ public final class HookRegistry {
 		byMod.computeIfAbsent(hook.modId(), id -> Collections.synchronizedList(new ArrayList<>())).add(hook);
 	}
 
+	/** The hooks are now known by another name of their mod. */
+	public static void rename(String modId, String to) {
+		List<Hook> hooks = byMod.remove(modId);
+		if (hooks == null) return;
+		synchronized (hooks) {
+			hooks.forEach(hook -> add(new Hook(hook.id(), to, hook.mixin(), hook.target(), hook.method(), hook.kind(), hook.outcome(), hook.note())));
+		}
+	}
+
 	public static List<Hook> of(String modId) {
 		List<Hook> hooks = byMod.get(modId);
 		if (hooks == null) return List.of();

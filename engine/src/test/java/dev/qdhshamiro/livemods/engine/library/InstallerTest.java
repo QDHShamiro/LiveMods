@@ -28,6 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
+import net.fabricmc.loader.api.FabricLoader;
+
 import dev.qdhshamiro.livemods.engine.change.Change.Kind;
 import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
@@ -172,6 +174,26 @@ class InstallerTest {
 		assertEquals(Kind.ADD, changes.last().orElseThrow().kind());
 		changes.undo();
 		assertTrue(changes.isLeaving(mods.resolve("early.jar")));
+	}
+
+	private static String running(String id) {
+		return FabricLoader.getInstance().getModContainer(id).orElseThrow().getMetadata().getVersion().getFriendlyString();
+	}
+
+	@Test
+	void anotherVersionTakesItsPlaceAtOnce() throws IOException {
+		installer.install(shop, shop.put("swap", mod("i-swap", "1", ""))).join();
+		Report report = installer.install(shop, shop.put("swap", mod("i-swap", "2", ""))).join();
+		assertNull(report.later());
+		assertEquals("2", running("i-swap"));
+		assertTrue(Gates.isOn("i-swap"));
+		assertEquals(List.of("2-swap.jar", "swap.jar"), files());
+		assertEquals(Map.of(mods.resolve("swap.jar"), temp.toAbsolutePath().normalize().resolve("livemods/removed/swap.jar")), changes.movesAtExit());
+		assertEquals(Kind.UPDATE, changes.last().orElseThrow().kind());
+
+		assertEquals(List.of(), changes.undo().orElseThrow().missing());
+		assertEquals("1", running("i-swap"));
+		assertEquals(Map.of(mods.resolve("2-swap.jar"), temp.toAbsolutePath().normalize().resolve("livemods/removed/2-swap.jar")), changes.movesAtExit());
 	}
 
 	@Test

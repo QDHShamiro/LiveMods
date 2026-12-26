@@ -28,6 +28,9 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.20" && !(stonecutter.current.parsed >= "26.3" && stonecutter.current.parsed < "26.4")) add("WindowMixin")
     if (stonecutter.current.parsed >= "1.20" && stonecutter.current.parsed < "26.3") add("WindowAccess")
     if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
+    // a replaced mod gives back the names it has taken
+    if (stonecutter.current.parsed >= "1.20.5") add("PayloadTypeRegistryMixin")
+    if (stonecutter.current.parsed >= "1.21.9") add("KeyCategoryAccess")
     add(when {
         stonecutter.current.parsed >= "1.20.3" -> "RenderBuffersAccess"
         stonecutter.current.parsed >= "1.20.2" -> "SectionBuffersMixin"
@@ -96,6 +99,7 @@ stonecutter {
             replace("fabric.impl.resource.pack.ModPackResourcesUtil", "fabric.impl.resource.loader.ModResourcePackUtil")
             replace("<ModPackResources>", "<ModResourcePack>")
             replace("instanceof ModPackResources)", "instanceof ModResourcePack)")
+            replace("(ModPackResources) ", "(ModResourcePack) ")
             replace("ModPackResourcesUtil.", "ModResourcePackUtil.")
         }
         regex(current.parsed < "1.21.11") {

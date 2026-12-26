@@ -39,12 +39,14 @@ import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import mini.game.Attic;
 import mini.game.Cellar;
+import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Safe;
 import mod.e.ModE;
 import mod.f.Shelf;
 import mod.g.ModG;
 import mod.open.Robber;
+import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
@@ -373,8 +375,72 @@ class LiveLoaderTest {
 		assertThrows(NotLiveException.class, () -> loader.join(first), "twice");
 	}
 
+	private static Path again(String version) throws IOException {
+		return jar("again-" + version, "mod/again", Map.of(
+				"mod-again.mixins.json", text(mixins("mod.again.mixin", "TitleMixin")),
+				"fabric.mod.json", text("""
+						{"schemaVersion": 1, "id": "mod-again", "version": "%s", "entrypoints": {"main": ["mod.again.Again"]},
+						"mixins": ["mod-again.mixins.json"], "depends": {"mod-g": "*"}}""".formatted(version))));
+	}
+
+	private static Joined replace(Path jar) throws NotLiveException {
+		return loader.join(loader.lookAgain(List.of(jar)));
+	}
+
+	/** The title, the hooks and the loader all know only this version. */
+	private static void onlyRuns(String version, String title) {
+		assertEquals(title + " of " + version, new Porch().title());
+		assertEquals(List.of("g", "again " + version), ModG.heard());
+		assertEquals(version, FabricLoader.getInstance().getModContainer("mod-again").orElseThrow().getMetadata().getVersion().getFriendlyString());
+		assertEquals(1, FabricLoader.getInstance().getEntrypointContainers("main", ModInitializer.class).stream()
+				.filter(entry -> entry.getProvider().getMetadata().getId().equals("mod-again")).count());
+		assertEquals(1, FabricLoader.getInstance().getAllMods().stream().filter(mod -> mod.getMetadata().getId().equals("mod-again")).count());
+	}
+
 	@Test
 	@Order(8)
+	void aRunningModIsReplacedByAnotherVersionOfItself() throws Exception {
+		String title = new Porch().title();
+		assertEquals(Set.of("mod-again"), bring(again("1.0.0")).on());
+		onlyRuns("1.0.0", title);
+
+		Joined joined = replace(again("2.0.0"));
+		assertEquals(List.of(), joined.problems());
+		assertEquals(Set.of(), joined.broken());
+		onlyRuns("2.0.0", title);
+
+		SwitchBoard.set("mod-again", false);
+		assertEquals(title, new Porch().title());
+		assertEquals(List.of("g"), ModG.heard());
+		SwitchBoard.set("mod-again", true);
+		onlyRuns("2.0.0", title);
+
+		assertEquals(List.of(), replace(again("1.0.0")).problems(), "down again");
+		onlyRuns("1.0.0", title);
+		assertEquals(List.of(), replace(again("1.0.0")).problems(), "the same once more");
+		onlyRuns("1.0.0", title);
+
+		SwitchBoard.set("mod-again", false);
+		replace(again("2.0.0"));
+		assertFalse(Gates.isOn("mod-again"), "what was off stays off");
+		assertEquals(title, new Porch().title());
+		SwitchBoard.set("mod-again", true);
+		onlyRuns("2.0.0", title);
+	}
+
+	@Test
+	@Order(9)
+	void aModThatOthersCallByNameIsNotReplaced() throws Exception {
+		Path newer = jar("mod-g2", "mod/g", Map.of("fabric.mod.json", text("{\"schemaVersion\": 1, \"id\": \"mod-g\", \"version\": \"2.0.0\"}")));
+		NotLiveException problem = assertThrows(NotLiveException.class, () -> replace(newer));
+		assertTrue(problem.getMessage().contains("uses the code"), problem.getMessage());
+
+		problem = assertThrows(NotLiveException.class, () -> bring(jar("mod-user", "mod/user", "\"depends\": {\"mod-again\": \"*\"}")));
+		assertTrue(problem.getMessage().contains("was replaced"), "it would call the old copy: " + problem.getMessage());
+	}
+
+	@Test
+	@Order(10)
 	void cleansUpAtTheNextStart() throws IOException {
 		Path other = Files.createDirectories(game.resolve("other"));
 		Path copy = Files.createDirectories(other.resolve("livemods/live/0123")).resolve("mod.jar");

@@ -216,6 +216,55 @@ public final class Changes {
 		return new Outcome(change, joined.nanos(), List.copyOf(joined.broken()), problems);
 	}
 
+	/** Like {@link #look}, but running mods of the same id are replaced by the ones in the jars. */
+	public NewMods lookAgain(List<Path> jars) throws NotLiveException {
+		if (!jars.stream().allMatch(this::isInFolder)) throw new IllegalArgumentException(jars + " are not in the folder for mods");
+		return loader.lookAgain(jars);
+	}
+
+	/**
+	 * Another version takes the place of a running mod, at once. The jar of the old one leaves when the game ends.
+	 *
+	 * @param moved as for {@link #add}
+	 * @return with the mods that failed at their start as missing
+	 */
+	public Outcome replace(NewMods found, List<Move> moved) throws NotLiveException {
+		List<Move> leaving = found.gone().stream().map(mod -> jarOf(mod.getMetadata().getId())).flatMap(Optional::stream)
+				.filter(jar -> !found.jars().contains(jar) && !journal.pending().containsKey(jar))
+				.map(jar -> new Move(name(jar), freeName(REMOVED, jar.getFileName().toString()))).toList();
+		Joined joined = loader.join(found);
+		List<Move> moves = new ArrayList<>(leaving);
+		moves.addAll(arrived(found.jars(), moved));
+		List<String> problems = new ArrayList<>(joined.problems());
+		Change change = new Change(Kind.UPDATE, found.first(), List.of(), List.of(), moves);
+		try {
+			journal.addReplaced(change, leaving);
+		} catch (IOException e) {
+			problems.add("not saved: " + e);
+		}
+		return new Outcome(change, joined.nanos(), List.copyOf(joined.broken()), problems);
+	}
+
+	/** A running mod starts over with the same jar, to read its settings again. There is nothing to take back. */
+	public Outcome reload(NewMods found) throws NotLiveException {
+		Joined joined = loader.join(found);
+		Change change = new Change(Kind.UPDATE, found.first(), List.of(), List.of(), List.of());
+		return new Outcome(change, joined.nanos(), List.copyOf(joined.broken()), joined.problems());
+	}
+
+	/** After the files of a replacement went back, the old version can run again. */
+	private List<String> replaceBack(Change back, List<String> problems) {
+		List<Path> old = back.moves().stream().filter(move -> move.to().startsWith("mods/")).map(move -> game.resolve(move.to())).filter(Files::isRegularFile).toList();
+		if (old.isEmpty()) return List.of(back.mod());
+		try {
+			Joined joined = loader.join(loader.lookAgain(old));
+			problems.addAll(joined.problems());
+			return List.copyOf(joined.broken());
+		} catch (NotLiveException e) {
+			return List.of(back.mod());
+		}
+	}
+
 	/** The jars are in the folder for mods and run after the next start. */
 	public Outcome addLater(String mod, List<Path> jars, List<Move> moved) {
 		List<String> problems = new ArrayList<>();
@@ -345,13 +394,14 @@ public final class Changes {
 		if (last.isEmpty()) return Optional.empty();
 		Change back = last.get().back();
 		List<String> problems = new ArrayList<>();
+		boolean wasReplaced = back.kind() == Kind.UPDATE && !journal.isUpdating(back.mod());
 		long nanos = move(back.on(), true, problems) + move(back.off(), false, problems);
 		try {
 			journal.undone();
 		} catch (IOException e) {
 			problems.add("not saved: " + e);
 		}
-		return Optional.of(new Outcome(back, nanos, missing(back), problems));
+		return Optional.of(new Outcome(back, nanos, wasReplaced ? replaceBack(back, problems) : missing(back), problems));
 	}
 
 	/**

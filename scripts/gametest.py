@@ -76,6 +76,7 @@ def main():
     parser.add_argument("--restart", action="store_true", help="no window, only check that the game can start itself again")
     parser.add_argument("--join", action="store_true", help="no window, load the whole game and then let the mods of --with join it")
     parser.add_argument("--join-world", action="store_true", help="open a world and then add the mods of --with, like a player")
+    parser.add_argument("--later", nargs="*", default=[], help="with --join-world: jars that are added in the world, * works")
     parser.add_argument("--beside", action="store_true", help="only check that the next game loads next to this one and takes over")
     parser.add_argument("--print", action="store_true", help="only show the command")
     args = parser.parse_args()
@@ -115,6 +116,8 @@ def main():
             (game / folder).mkdir(exist_ok=True)
         shutil.copy2(args.shader, game / "shaderpacks")
         (game / "config" / "iris.properties").write_text(f"shaderPack={args.shader.name}\nenableShaders=true\n")
+    for jar in (jar for name in args.later for jar in args.mods.glob(name)):
+        shutil.copy2(jar, late)
     natives = game / "natives"
     natives.mkdir(exist_ok=True)
     report = game / "report.json"

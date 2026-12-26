@@ -17,8 +17,9 @@ import net.fabricmc.loader.impl.ModContainerImpl;
  * @param mods   what is in them and does not run yet, also from jars inside
  * @param mixins of all of them
  * @param loaded the mods that ran during the check
+ * @param gone   old copies of some of them, which the new ones replace
  */
-public record NewMods(List<Path> jars, List<ModContainerImpl> mods, List<MixinFile> mixins, List<ModContainer> loaded) {
+public record NewMods(List<Path> jars, List<ModContainerImpl> mods, List<MixinFile> mixins, List<ModContainer> loaded, List<ModContainerImpl> gone) {
 	public Set<String> ids() {
 		Set<String> ids = new LinkedHashSet<>();
 		mods.forEach(mod -> ids.add(mod.getMetadata().getId()));

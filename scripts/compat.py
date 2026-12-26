@@ -11,6 +11,8 @@ With --part 3/20 a computer only does its share, the table reads the results of 
 
 GitHub does the same: "plan" tells its computers what to do. A push to a branch below mass/ tries the popular mods, a push
 to one below try/ only those in .github/try.txt. Each line there is one computer: 1.21.11 join world sodium iris
+
+"update" on such a line starts the game with the version before of each named mod and puts the newest one in its place.
 """
 import argparse
 import concurrent.futures
@@ -36,6 +38,8 @@ INDEX = HERE / "index.json"
 API = "https://api.modrinth.com/v2/"
 FABRIC_API = "P7dR8mSH"
 KINDS = ("toggle", "join", "world")
+# only for mods that were named, the popular ones have no old version at hand
+ASKED = (*KINDS, "update")
 OLD, NEW = "0.19.5", "0.20.1"
 # the Java and the loader for each version of Minecraft
 GAMES = {"1.20.1": (17, OLD), "1.21.1": (21, OLD), "1.21.4": (21, OLD), "1.21.8": (21, OLD), "1.21.11": (21, OLD), "26.1.2": (25, OLD), "26.2": (25, NEW),
@@ -89,8 +93,8 @@ def plan(options):
     """What GitHub's computers have to do, as outputs of a step."""
     if options.list:
         lines = [line.split() for line in options.list.read_text(encoding="utf-8").splitlines() if line.strip()]
-        plays = [{"minecraft": minecraft, "name": f"{number}", "wanted": "--mods " + " ".join(word for word in words if word not in KINDS),
-                  "kinds": " ".join(kind for kind in KINDS if kind in words) or " ".join(KINDS)} for number, (minecraft, *words) in enumerate(lines, 1)]
+        plays = [{"minecraft": minecraft, "name": f"{number}", "wanted": "--mods " + " ".join(word for word in words if word not in ASKED),
+                  "kinds": " ".join(kind for kind in ASKED if kind in words) or " ".join(KINDS)} for number, (minecraft, *words) in enumerate(lines, 1)]
     else:
         plays = [{"minecraft": minecraft, "name": f"{part}", "wanted": f"--count 200 --part {part}/{PARTS}", "kinds": " ".join(KINDS)}
                  for part in range(1, PARTS + 1) for minecraft in POPULAR]
@@ -123,6 +127,25 @@ def inside(content):
                     yield from (mod["id"], *mod.get("provides", []), *inside(inner))
 
 
+def download(about, version):
+    """@return the name of its jar in the folder for mods"""
+    file = next((entry for entry in version["files"] if entry["primary"]), version["files"][0])
+    jar = MODS / re.sub(r"[^\w.-]", "_", f"{about['slug']}-{version['version_number']}.jar")
+    if not jar.exists():
+        data = load(file["url"])
+        if hashlib.sha512(data).hexdigest() != file["hashes"]["sha512"]:
+            sys.exit(f"{file['url']} is not the file it should be")
+        jar.parent.mkdir(parents=True, exist_ok=True)
+        jar.write_bytes(data)
+    return jar.name
+
+
+def version_before(versions, newest):
+    """The release before this one, or whatever came before it."""
+    older = [entry for entry in versions[versions.index(newest) + 1:] if entry["version_number"] != newest["version_number"]]
+    return next((entry for entry in older if entry["version_type"] == "release"), older[0] if older else None)
+
+
 def fetch(minecraft, options):
     """Fills the index: project id -> title, mod id, version, jar and the projects it needs."""
     share, parts = map(int, options.part.split("/"))
@@ -145,15 +168,8 @@ def fetch(minecraft, options):
             print("nothing for this version:", project)
             continue
         version = next((entry for entry in versions if entry["version_type"] == "release"), versions[0])
-        file = next((entry for entry in version["files"] if entry["primary"]), version["files"][0])
         about = ask(f"project/{project}")
-        jar = MODS / re.sub(r"[^\w.-]", "_", f"{about['slug']}-{version['version_number']}.jar")
-        if not jar.exists():
-            data = load(file["url"])
-            if hashlib.sha512(data).hexdigest() != file["hashes"]["sha512"]:
-                sys.exit(f"{file['url']} is not the file it should be")
-            jar.parent.mkdir(parents=True, exist_ok=True)
-            jar.write_bytes(data)
+        jar = MODS / download(about, version)
         needs = [entry["project_id"] for entry in version["dependencies"] if entry["dependency_type"] == "required" and entry["project_id"]]
         with zipfile.ZipFile(jar) as content:
             mod = json.loads(content.read("fabric.mod.json"), strict=False)
@@ -161,6 +177,9 @@ def fetch(minecraft, options):
         needs += [need for need in map(project_of, set(mod.get("depends", {})) - known) if need and need not in needs]
         index[project] = {"title": about["title"], "slug": about["slug"], "mod": mod["id"], "version": version["version_number"],
                           "jar": jar.name, "needs": needs, "brings": brings + mod.get("provides", []), "popular": popular}
+        before = version_before(versions, version) if popular and options.mods else None
+        if before:
+            index[project]["old"] = download(about, before)
         write(INDEX, index)
         todo += [(need, False) for need in needs]
         print(f"{len(index)}: {about['title']} {version['version_number']}", flush=True)
@@ -180,14 +199,19 @@ def with_needs(index, projects):
 def play(index, projects, kind, options):
     """@return what the report of the game says and why there may be none"""
     folder = HERE / kind
-    jars = sorted(entry["jar"] for entry in with_needs(index, projects).values())
+    needed = with_needs(index, projects)
+    later = sorted(needed[project]["jar"] for project in projects) if kind == "update" else []
+    jars = sorted(entry["old"] if kind == "update" and project in projects else entry["jar"] for project, entry in needed.items())
     command = [sys.executable, "-I", str(ROOT / "scripts" / "gametest.py"), "--version", options.version, "--mods", str(MODS), "--with", *jars,
                "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout)]
     if options.java:
         command += ["--java", options.java]
-    command += ["--join"] if kind == "join" else ["--join-world"] if kind == "world" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
+    if kind == "update":
+        command += ["--join-world", "--later", *later]
+    else:
+        command += ["--join"] if kind == "join" else ["--join-world"] if kind == "world" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
     if options.screens and kind != "join":
-        command = ["xvfb-run", "-n", str(98 + KINDS.index(kind)), "-s", "-screen 0 1280x720x24", *command]
+        command = ["xvfb-run", "-n", str(98 + ASKED.index(kind)), "-s", "-screen 0 1280x720x24", *command]
     subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return read(folder / "report.json", [] if kind == "toggle" else {}), reason(folder / "output.log")
 
@@ -214,7 +238,7 @@ def run(options):
 
 def find(index, kind, options):
     done = read(HERE / f"{kind}.json", {})
-    waiting = [project for project, entry in index.items() if project not in done]
+    waiting = [project for project, entry in index.items() if project not in done and (kind != "update" or "old" in entry)]
     batches = [waiting[start:start + options.batch] for start in range(0, len(waiting), options.batch)]
     while batches:
         batch = batches.pop(0)
@@ -278,6 +302,14 @@ def adding(found, world):
     return "restart: " + (f"it needs {' and '.join(missing)}, which is not in the game" if missing else cell(problem))
 
 
+def updating(found):
+    if found.get("crash"):
+        return "problem: " + cell(found["crash"])
+    if found["problem"]:
+        return "restart: " + cell(found["problem"])
+    return "live, with errors: " + cell(found["notes"][0]) if found["notes"] else "live"
+
+
 def table(options):
     index = read_all("index.json")
     results = {kind: read_all(f"{kind}.json") for kind in KINDS}
@@ -300,13 +332,15 @@ def table(options):
 def show(options):
     """One line for each mod, for people who want to repair something."""
     index = read_all("index.json")
-    results = {kind: read_all(f"{kind}.json") for kind in KINDS}
+    results = {kind: read_all(f"{kind}.json") for kind in ASKED}
     for project, entry in sorted(index.items(), key=lambda item: item[1]["slug"]):
-        toggled, joined, world = (results[kind].get(project) for kind in KINDS)
+        toggled, joined, world, updated = (results[kind].get(project) for kind in ASKED)
         words = [f"off and on: {turning(toggled)}"] if toggled else []
         fine = {"broken": [], "problem": None, "notes": []}
         words += [f"adding: {adding(joined or fine, world or fine)}"] if joined or world else []
         words += [f"start: {cell(note)}" for note in (joined or fine)["notes"][:3]] + [f"world: {cell(note)}" for note in (world or fine)["notes"][:3]]
+        if updated:
+            words += [f"update from {entry['old']}: {updating(updated)}"] + [f"update: {cell(note)}" for note in updated.get("notes", [])[:3]]
         print(f"{entry['slug']} {entry['version']}\n    " + "\n    ".join(words))
 
 
@@ -323,7 +357,7 @@ def main():
     parser.add_argument("--batch", type=int, default=12)
     parser.add_argument("--times", type=int, default=5)
     parser.add_argument("--timeout", type=int, default=600)
-    parser.add_argument("--only", nargs="*", choices=KINDS, default=KINDS)
+    parser.add_argument("--only", nargs="*", choices=ASKED, default=KINDS)
     parser.add_argument("--java")
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
