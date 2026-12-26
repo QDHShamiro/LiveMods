@@ -1,8 +1,10 @@
 package dev.qdhshamiro.livemods.engine.gate;
 
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -70,6 +72,20 @@ public final class GateExtension implements IExtension {
 		exempt = exemptMods;
 	}
 
+	/** Whether the method can act as if its mod was off. */
+	public static boolean hasSwitch(MethodNode method) {
+		return GateWriter.gate(method) != null;
+	}
+
+	/**
+	 * Lets a method of a mod act in one more case as if the mod was off. It has to have a switch.
+	 *
+	 * @param condition leaves a boolean on the stack that is true then
+	 */
+	public static void closeAlso(MethodNode method, InsnList condition) {
+		GateWriter.guardAlso(method, condition);
+	}
+
 	/** Lets a hook run although its mod is off. */
 	public static void open(MethodNode hook) {
 		GateWriter.unguard(hook);
@@ -111,13 +127,14 @@ public final class GateExtension implements IExtension {
 		Map<String, IMixinInfo> mixins = new HashMap<>();
 		for (IMixinInfo mixin : mixinsOf(context)) mixins.put(mixin.getClassName(), mixin);
 
+		Map<String, Set<String>> callers = callers(node);
 		for (MethodNode method : List.copyOf(node.methods)) {
 			IMixinInfo mixin = mixins.get(mixinOf(method.visibleAnnotations));
 			if (mixin == null) continue;
 			String modId = FabricUtil.getModId(mixin.getConfig());
 			if (isExempt(modId)) continue;
 			ModOwners.merged(node.name.replace('/', '.'), method.name, method.desc, Gates.gateOf(modId));
-			weave(node, before, mixins, mixin, modId, method);
+			weave(node, before, mixins, mixin, modId, method, callers);
 		}
 		GatedRedirectInfo.forget(node);
 	}
@@ -126,8 +143,35 @@ public final class GateExtension implements IExtension {
 	public void export(MixinEnvironment env, String name, boolean force, ClassNode classNode) {
 	}
 
+	/** @return the methods that call another one of the class, by that */
+	private static Map<String, Set<String>> callers(ClassNode node) {
+		Map<String, Set<String>> callers = new HashMap<>();
+		for (MethodNode method : node.methods) {
+			for (AbstractInsnNode insn : method.instructions) {
+				if (insn instanceof MethodInsnNode call && call.owner.equals(node.name)) callers.computeIfAbsent(call.name + call.desc, key -> new TreeSet<>()).add(method.name + method.desc);
+			}
+		}
+		return callers;
+	}
+
+	/** @return the methods of the game that call it, also if other methods of mods are in between */
+	private static List<String> into(String signature, Vanilla before, Map<String, Set<String>> callers) {
+		Set<String> into = new TreeSet<>();
+		Set<String> seen = new HashSet<>();
+		Deque<String> open = new ArrayDeque<>(List.of(signature));
+		while (!open.isEmpty()) {
+			String called = open.poll();
+			if (!seen.add(called)) continue;
+			for (String caller : callers.getOrDefault(called, Set.of())) {
+				if (before.methods.containsKey(caller)) into.add(caller);
+				else open.add(caller);
+			}
+		}
+		return List.copyOf(into);
+	}
+
 	private static void weave(ClassNode node, Vanilla before, Map<String, IMixinInfo> mixins, IMixinInfo mixin,
-			String modId, MethodNode method) {
+			String modId, MethodNode method, Map<String, Set<String>> callers) {
 		String signature = method.name + method.desc;
 		Plan plan;
 		try {
@@ -140,7 +184,8 @@ public final class GateExtension implements IExtension {
 
 		int hook = HookRegistry.nextId();
 		if (plan.whenOff != null) GateWriter.guard(method, Gates.gateOf(modId), hook, plan.whenOff);
-		HookRegistry.add(new Hook(hook, modId, mixin.getClassName(), node.name.replace('/', '.'), signature, plan.kind, plan.outcome, plan.note));
+		List<String> into = plan.kind == Kind.OVERWRITE ? List.of(signature) : into(signature, before, callers);
+		HookRegistry.add(new Hook(hook, modId, mixin.getClassName(), node.name.replace('/', '.'), signature, into, plan.kind, plan.outcome, plan.note));
 	}
 
 	/** @return null if the game never calls this method by itself */
@@ -244,29 +289,51 @@ public final class GateExtension implements IExtension {
 	}
 
 	private static Plan planOverride(ClassNode node, Vanilla before, MethodNode method) {
-		if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) != 0) return null;
+		// a bridge only calls the method with the switch, and Mixin wants it to look the same for every mod that brings it
+		if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE | Opcodes.ACC_BRIDGE)) != 0) return null;
+		Plan plan = planOverride(node, before, method, method.desc);
+		if (plan != null) return plan;
+		for (MethodNode bridge : node.methods) {
+			if (!isBridge(bridge, node, method)) continue;
+			plan = planOverride(node, before, method, bridge.desc);
+			if (plan != null) return plan;
+		}
+		return null;
+	}
+
+	/** Whether Java has made it because the parent knows the method with other types. */
+	private static boolean isBridge(MethodNode bridge, ClassNode node, MethodNode method) {
+		if ((bridge.access & Opcodes.ACC_BRIDGE) == 0 || !bridge.name.equals(method.name)) return false;
+		for (AbstractInsnNode insn : bridge.instructions) {
+			if (insn instanceof MethodInsnNode call && call.owner.equals(node.name) && call.name.equals(method.name) && call.desc.equals(method.desc)) return true;
+		}
+		return false;
+	}
+
+	/** @param desc what the parent calls it with */
+	private static Plan planOverride(ClassNode node, Vanilla before, MethodNode method, String desc) {
 		ClassInfo parent = ClassInfo.forName(node.superName);
 		ClassInfo.Method inherited = parent == null ? null
-				: parent.findMethodInHierarchy(method.name, method.desc, ClassInfo.SearchType.ALL_CLASSES, ClassInfo.Traversal.NONE);
+				: parent.findMethodInHierarchy(method.name, desc, ClassInfo.SearchType.ALL_CLASSES, ClassInfo.Traversal.NONE);
 		if (inherited != null && !inherited.isAbstract()) {
-			return Plan.gated(Kind.OVERRIDE, GateWriter.returnCall(method, Opcodes.INVOKESPECIAL, node.superName, method.name, false));
+			return Plan.gated(Kind.OVERRIDE, GateWriter.returnCall(method, Opcodes.INVOKESPECIAL, node.superName, method.name, desc, false));
 		}
 		// only the interfaces from before the mods, theirs have nothing to fall back to
 		for (String name : before.interfaces) {
-			ClassInfo.Method standard = defaultMethod(ClassInfo.forName(name), method);
+			ClassInfo.Method standard = defaultMethod(ClassInfo.forName(name), method.name, desc);
 			if (standard != null && !standard.isAbstract()) {
-				return Plan.gated(Kind.OVERRIDE, GateWriter.returnCall(method, Opcodes.INVOKESPECIAL, name, method.name, true));
+				return Plan.gated(Kind.OVERRIDE, GateWriter.returnCall(method, Opcodes.INVOKESPECIAL, name, method.name, desc, true));
 			}
 		}
 		return inherited == null ? null : Plan.open(Kind.OVERRIDE, "the superclass has no code for it");
 	}
 
-	private static ClassInfo.Method defaultMethod(ClassInfo type, MethodNode wanted) {
+	private static ClassInfo.Method defaultMethod(ClassInfo type, String name, String desc) {
 		if (type == null) return null;
-		ClassInfo.Method own = type.findMethod(wanted.name, wanted.desc, 0);
+		ClassInfo.Method own = type.findMethod(name, desc, 0);
 		if (own != null) return own;
 		for (String parent : type.getInterfaces()) {
-			ClassInfo.Method inherited = defaultMethod(ClassInfo.forName(parent), wanted);
+			ClassInfo.Method inherited = defaultMethod(ClassInfo.forName(parent), name, desc);
 			if (inherited != null) return inherited;
 		}
 		return null;

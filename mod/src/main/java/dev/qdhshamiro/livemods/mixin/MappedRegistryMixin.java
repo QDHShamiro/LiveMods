@@ -5,6 +5,10 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
+//? if >=1.20.3
+import it.unimi.dsi.fastutil.objects.Reference2IntMap;
+//? else
+//import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.Holder;
 //? if >=1.21.2
 import net.minecraft.core.HolderSet;
@@ -38,6 +42,12 @@ abstract class MappedRegistryMixin<T> implements LateRegistries.Closable {
 	@Shadow
 	@Final
 	private Map<T, Holder.Reference<T>> byValue;
+	@Shadow
+	@Final
+	//? if >=1.20.3
+	private Reference2IntMap<T> toId;
+	//? else
+	//private Object2IntMap<T> toId;
 	//? if >=1.21.2 {
 	@Shadow
 	@Final
@@ -102,6 +112,24 @@ abstract class MappedRegistryMixin<T> implements LateRegistries.Closable {
 	}
 
 	@Override
+	public boolean livemods$has(Object value) {
+		return byValue.containsKey(value);
+	}
+
+	/** The old value also keeps the name, some code may still have it in its hands. */
+	@SuppressWarnings("unchecked")
+	@Override
+	public void livemods$replace(Object old, Object next) {
+		Holder.Reference<T> holder = byValue.get(old);
+		//? if >=1.19.3
+		((HolderAccess) holder).livemods$bindValue(next);
+		//? else
+		//((HolderAccess) holder).livemods$bind(holder.key(), next);
+		byValue.put((T) next, holder);
+		toId.put((T) next, toId.getInt(old));
+	}
+
+	@Override
 	public void livemods$close() {
 		if (frozen) return;
 		if (!livemods$wasClosed) {
@@ -111,8 +139,12 @@ abstract class MappedRegistryMixin<T> implements LateRegistries.Closable {
 			return;
 		}
 		unregisteredIntrusiveHolders = null;
-		//? if >=1.19.3
-		byValue.forEach((value, holder) -> ((HolderAccess) holder).livemods$bindValue(value));
+		//? if >=1.19.3 {
+		byValue.forEach((value, holder) -> {
+			// one that has its value may also be here under an old one
+			if (!holder.isBound()) ((HolderAccess) holder).livemods$bindValue(value);
+		});
+		//?}
 		//? if >=1.21.2 {
 		for (HolderSet.Named<T> tag : frozenTags.values()) {
 			TagAccess access = (TagAccess) tag;

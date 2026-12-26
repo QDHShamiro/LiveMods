@@ -52,6 +52,7 @@ import mod.g.ModG;
 import mod.m.ModM;
 import mod.open.Robber;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.impl.renderer.RendererManager;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
@@ -335,6 +336,17 @@ class LiveLoaderTest {
 		String adds = "\"custom\": {\"cardinal-components\": [\"some:component\"]}";
 		assertEquals(List.of(), bring(jar("cardinal-components-base", null, ""), jar("early-component", null, adds)).problems());
 		assertTrue(refuse(jar("late-component", null, adds)).getMessage().contains("adds components"));
+	}
+
+	/** Fabric API can do it for a game without such a mod. */
+	@Test
+	@Order(3)
+	void onlyOneModDrawsTheBlocks() throws Exception {
+		String draws = "\"custom\": {\"fabric-renderer-api-v1:contains_renderer\": true}";
+		RendererManager.registerRenderer("simple");
+		assertEquals(List.of(), bring(jar("painter", "mod/q", "\"entrypoints\": {\"main\": [\"mod.q.Painter\"]}, " + draws)).problems());
+		assertEquals("painter", RendererManager.getRenderer());
+		assertTrue(refuse(jar("second-painter", null, draws)).getMessage().contains("painter draws the blocks already"));
 	}
 
 	private static List<String> names(BitSet gates) {

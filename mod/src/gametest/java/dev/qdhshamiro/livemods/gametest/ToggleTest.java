@@ -82,6 +82,7 @@ public final class ToggleTest implements FabricClientGameTest {
 				return;
 			}
 			log.take();
+			System.out.println("LiveMods test: from here on mods go off and on"); // compat.py looks for it
 			mods().forEach(mod -> {
 				results.add(toggle(context, log, mod));
 				write(results);

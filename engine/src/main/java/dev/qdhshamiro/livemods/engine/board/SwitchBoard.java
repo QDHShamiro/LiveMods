@@ -27,6 +27,10 @@ public final class SwitchBoard {
 	public interface Part {
 		String name();
 
+		/** New mods are about to come into the running game, nothing has changed yet. */
+		default void joining() throws ReflectiveOperationException {
+		}
+
 		/** New mods came into the running game and have their first moment next. */
 		default void starting(BitSet gates) throws ReflectiveOperationException {
 		}
@@ -123,6 +127,11 @@ public final class SwitchBoard {
 			PARTS.forEach(part -> attempt(part.name(), problems, () -> part.after(gates, on)));
 		}
 		return new SwitchResult(mods, on, System.nanoTime() - start, List.copyOf(problems));
+	}
+
+	/** New mods are about to come into the running game. They also do if a part has a problem with that. */
+	public static void joining() {
+		PARTS.forEach(part -> attempt(part.name(), new ArrayList<>(), part::joining));
 	}
 
 	/**

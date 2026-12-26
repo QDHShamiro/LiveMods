@@ -154,6 +154,13 @@ class GateTest {
 		assertTrue(HookRegistry.of(A).stream().noneMatch(hook -> hook.method().contains("$never")));
 	}
 
+	@Test
+	void hookSaysWhereItIs() {
+		assertEquals(List.of("busy()Ljava/lang/String;"), only(A, "busy()").into());
+		assertEquals(List.of("damage(I)I"), only(A, "$doubleDamage").into());
+		assertEquals(List.of("redirectedStatic(Ljava/lang/String;)Ljava/lang/String;"), only(A, "$callStatic").into());
+	}
+
 	private static Hook only(String modId, String method) {
 		List<Hook> hooks = HookRegistry.of(modId).stream().filter(hook -> hook.method().contains(method)).toList();
 		assertEquals(1, hooks.size(), hooks::toString);

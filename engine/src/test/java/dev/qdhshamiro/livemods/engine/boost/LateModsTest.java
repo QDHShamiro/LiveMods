@@ -9,10 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.lang.invoke.MethodHandle;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,6 +45,7 @@ import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import mini.game.Alley;
 import mini.game.Bell;
 import mini.game.Body;
+import mini.game.BookShelf;
 import mini.game.Cellar;
 import mini.game.Desk;
 import mini.game.Farmer;
@@ -50,6 +54,7 @@ import mini.game.Guest;
 import mini.game.Hammer;
 import mini.game.Hut;
 import mini.game.Item;
+import mini.game.Kettle;
 import mini.game.Kitchen;
 import mini.game.Lobby;
 import mini.game.Menu;
@@ -59,6 +64,8 @@ import mini.game.Plant;
 import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Shed;
+import mini.game.Shelf;
+import mini.game.Stage;
 import mini.game.Street;
 import mini.game.Ticket;
 import mini.game.Tool;
@@ -591,6 +598,10 @@ class LateModsTest {
 		Kitchen.enter();
 		Kitchen.shelf().put("sugar", 2);
 		assertEquals(List.of("knife"), Kitchen.log());
+		String knife = Kitchen.knife();
+		Map<String, Integer> shelf = Kitchen.shelf();
+		Map<Object, Object> replaced = new IdentityHashMap<>();
+		LateMods.whenReplaced(replaced::put);
 
 		Gates.set("start-c", false);
 		join("start-c.mixins.json", "start-c", C);
@@ -601,6 +612,8 @@ class LateModsTest {
 		assertEquals(2, Kitchen.guests(), "the game had counted on");
 		assertEquals("LinkedHashMap{flour=12, sugar=2}", Kitchen.shelf().getClass().getSimpleName() + new TreeMap<>(Kitchen.shelf()));
 		assertEquals(List.of("knife", "first", "big knife", "between", "note sharp big knife"), Kitchen.log());
+		assertSame(Kitchen.knife(), replaced.get(knife), "who has the old one under a name can change it");
+		assertSame(Kitchen.shelf(), replaced.get(shelf));
 
 		assertSame(low, Kitchen.Heat.LOW);
 		assertEquals("[LOW, HIGH, FULL]", Arrays.toString(Kitchen.Heat.values()));
@@ -620,6 +633,20 @@ class LateModsTest {
 		for (int i = 0; i < 30_000; i++) Kitchen.heat();
 		Resizable.resize(pan, 7);
 		assertEquals(6700, Kitchen.heat(), "compiled code still has the old size");
+	}
+
+	/** Who has such a value under a name also hears of it when the mod cannot join after all. */
+	@Order(15)
+	@Test
+	void takesNewValuesBack() throws Throwable {
+		List<String> told = new ArrayList<>();
+		LateMods.whenReplaced((old, next) -> told.add(old + " > " + next));
+		MethodHandle again = Finals.again(Kitchen.class, "KNIFE", String.class);
+		Finals.hold();
+		again.invokeExact("blunt knife");
+		Finals.undo();
+		assertEquals("sharp big knife", Kitchen.knife());
+		assertEquals(List.of("sharp big knife > blunt knife", "blunt knife > sharp big knife"), told);
 	}
 
 	/** A world that is open when a mod joins goes on for hours, and the mod has to know it too. */
@@ -642,6 +669,30 @@ class LateModsTest {
 		LateObjects.missed(gates).accept(other);
 		assertEquals(List.of("2 nights"), other.log, "only the first one gets them");
 		assertEquals(List.of("3 nights", "greeted", "pays 15"), new Guest(3).log);
+	}
+
+	/** Many mods prepare themselves when a world opens, and one that joins later has missed it. */
+	@Order(20)
+	@Test
+	void catchesUpWithAnOpenWorld() throws Exception {
+		Stage stage = new Stage();
+		Room room = new Room(4);
+		stage.open(room);
+		stage.log.clear();
+		MissedOpening.know(Stage.class, Room.class, Room.class);
+		join("open-c.mixins.json", "open-c", C);
+		BitSet gates = new BitSet();
+		gates.set(Gates.gateOf("open-c"));
+		MissedOpening missed = MissedOpening.of(gates);
+		stage.room = null;
+		missed.run(stage, room, () -> stage.room = room);
+		assertEquals(List.of("asked true", "ready true true", "lit true", "opened"), stage.log, "in the order of the game");
+		stage.log.clear();
+		MissedOpening.of(gates).run(stage, room, () -> { });
+		assertEquals(List.of(), stage.log, "only once");
+		stage.room = null;
+		stage.open(room);
+		assertEquals(List.of("asked true", "allowed", "prepares", "ready true true", "lights", "lit true", "opened"), stage.log);
 	}
 
 	/** Java only knows the methods that an interface had when the game loaded it. */
@@ -683,8 +734,54 @@ class LateModsTest {
 		assertEquals("rosemary, 2, pot 1, mary, null", new Plant("rosemary").describe());
 		assertEquals("fern, 1, pot 2, , null", fern.describe());
 		assertEquals("fern, 1, pot 2, , null", fern.describe(), "only once");
-		assertEquals("ivy, 1, pot 3, null, null", ivy.describe(), "the name is too short for the mod");
+		assertEquals("ivy", ivy.describe(), "the name is too short for the mod, so there is no label");
 		assertEquals("3 seeds, 1, pot 4, eds, sown", new Plant(3).describe());
 		assertEquals("grass, 2, pot 6, s, null", new Plant().describe());
+	}
+
+	/** What a constructor got is gone if the object has not kept it. Then only the hooks that need it are off. */
+	@Order(18)
+	@Test
+	void leavesOutWhatOldObjectsCannotHave() throws Exception {
+		Kettle old = new Kettle(List.of("ann"), "red", 3);
+		Kettle painted = new Kettle(List.of("ann"), "red", 3);
+		painted.paint("blue");
+		join("lack-c.mixins.json", "lack-c", C);
+		assertEquals(2, old.pour());
+		assertEquals("red kettle, red 3, 0, old", old.describe());
+		assertEquals("blue kettle, blue 3, 0, old", painted.describe());
+		old.repair(List.of("ben"));
+		assertEquals(3, old.pour());
+		assertEquals("red kettle by ben, red 3, 1", old.describe());
+
+		Kettle next = new Kettle(List.of(" "), "red", 5);
+		assertEquals(0, next.pour());
+		assertEquals("red kettle by , red 5, 1", next.describe());
+	}
+
+	/** What one mod has made of a class is in the way of the next one, but in a new one there is room for both. */
+	@Order(19)
+	@Test
+	void fitsNextToOtherModsOnlyInANewClass() throws Exception {
+		BookShelf shelf = new BookShelf("book");
+		join("fit-c.mixins.json", "fit-c", C);
+		assertEquals("book c", shelf.top());
+		assertEquals("book c", ((Shelf<?>) shelf).top());
+
+		int guests = guests(oldPorch);
+		int lamps = oldPorch.lamps();
+		join("fit-d.mixins.json", "fit-d", D);
+		assertEquals(lamps + 2, oldPorch.lamps(), "one more guest and one more in total");
+		assertEquals(guests + 2, guests(oldPorch), "all three mods have a field and two a method with the same name");
+		assertEquals("book d", shelf.top());
+		assertEquals("book d", ((Shelf<?>) shelf).top());
+		assertEquals("(<dx fits>)", oldPorch.called("x"));
+		Gates.set("fit-d", false);
+		try {
+			assertEquals("book", ((Shelf<?>) shelf).top());
+			assertEquals("(<dcalled x>)", oldPorch.called("x"));
+		} finally {
+			Gates.set("fit-d", true);
+		}
 	}
 }

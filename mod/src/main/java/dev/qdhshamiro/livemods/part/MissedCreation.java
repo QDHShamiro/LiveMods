@@ -19,14 +19,18 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.resources.ReloadInstance;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.level.Level;
 
 import com.mojang.blaze3d.platform.Window;
 
 import dev.qdhshamiro.livemods.engine.boost.LateObjects;
+import dev.qdhshamiro.livemods.engine.boost.MissedOpening;
 
 /** The big parts of the game were created without the new mods. What those wanted to do then, they do now. */
 public final class MissedCreation extends LatePart {
@@ -55,6 +59,8 @@ public final class MissedCreation extends LatePart {
 		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, Window.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
 				SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
 		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class); // MissedStart tells them
+		MissedOpening.know(Minecraft.class, ClientLevel.class, ClientLevel.class);
+		MissedOpening.know(PlayerList.class, ServerPlayer.class, Connection.class, ServerPlayer.class);
 		//? if <26.2
 		LateObjects.value(MultiBufferSource.BufferSource.class, () -> Minecraft.getInstance().renderBuffers().bufferSource());
 		LateObjects.value(ReloadInstance.class, () -> LOADED);

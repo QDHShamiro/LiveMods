@@ -23,6 +23,10 @@ public final class LateRegistries {
 		boolean livemods$isOpen();
 
 		void livemods$close();
+
+		boolean livemods$has(Object value);
+
+		void livemods$replace(Object old, Object next);
 	}
 
 	private LateRegistries() {
@@ -35,6 +39,19 @@ public final class LateRegistries {
 		if (OPEN.isEmpty()) LiveLoader.afterStart(LateRegistries::close);
 		OPEN.add(registry);
 		return true;
+	}
+
+	/** A mod has changed how the game makes one of its values. The lists know that by its name, and worlds are saved with it. */
+	public static void replace(Object old, Object next) {
+		for (Object each : all()) {
+			if (!(each instanceof Closable registry) || !registry.livemods$has(old)) continue;
+			HeldWorld.hold(Minecraft.getInstance(), HeldWorld.LONGEST); // it reads the same lists
+			try {
+				registry.livemods$replace(old, next);
+			} finally {
+				HeldWorld.letGo();
+			}
+		}
 	}
 
 	private static void close() {
