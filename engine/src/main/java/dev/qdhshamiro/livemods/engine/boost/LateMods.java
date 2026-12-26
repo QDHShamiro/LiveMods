@@ -33,6 +33,7 @@ public final class LateMods {
 	private final LateTweaks tweaks;
 	/** Internal names of the classes that the mods change. */
 	private final Set<String> targets;
+	private final List<LateTweaks.Replacement> replacements;
 	private final Map<String, Class<?>> loaded = new HashMap<>();
 	private final Map<Class<?>, byte[]> code = new HashMap<>();
 
@@ -45,6 +46,8 @@ public final class LateMods {
 		this.files = files;
 		this.tweaks = tweaks;
 		targets = files.targets(mixinFiles);
+		replacements = tweaks.replacements(new Members(), files.classes());
+		for (LateTweaks.Replacement each : replacements) targets.add(each.parent());
 	}
 
 	/**
@@ -113,7 +116,7 @@ public final class LateMods {
 			hooks = HookRegistry.all();
 			try {
 				merge(configs);
-				if (needsParents()) {
+				if (needsParents() || needsUsers()) {
 					reset(hooks);
 					all.clear();
 					return false;
@@ -173,6 +176,28 @@ public final class LateMods {
 		return false;
 	}
 
+	/**
+	 * Code that was loaded before does not look for an interface that some class only gets now. It has to be changed.
+	 *
+	 * @return whether there is more of such code. Then everything has to start again with it
+	 */
+	private boolean needsUsers() throws NotLiveException {
+		Set<String> ducks = new HashSet<>();
+		for (Reshaper each : all) {
+			for (String type : each.shape.interfaces) {
+				if (!before.isDuck(type) && !files.has(type) && !type.equals(Copies.CLONEABLE)) ducks.add(type);
+			}
+		}
+		if (ducks.isEmpty()) return false;
+		if (!Boost.isOn()) {
+			for (String type : ducks) {
+				if (FabricLauncherBase.getLauncher().isClassLoaded(type.replace('/', '.'))) throw new NotLiveException("It changes what counts as " + CodeChanger.shortName(type) + ", which needs Boost or a restart");
+			}
+			return false;
+		}
+		return targets.addAll(Boost.mentioning(ducks));
+	}
+
 	/** Puts the new mixins into the classes that were loaded too early. */
 	private void merge(List<IMixinConfig> configs) throws NotLiveException {
 		Members members = new Members();
@@ -182,6 +207,9 @@ public final class LateMods {
 			Shape shape = before.shape(name);
 			if (shape == null && !code.containsKey(each.getValue())) throw new NotLiveException("Java does not show the code of " + CodeChanger.shortName(name));
 			shape = shape == null ? new Shape(each.getValue(), code.get(each.getValue())) : shape.next();
+			for (LateTweaks.Replacement one : replacements) {
+				if (one.parent().equals(name)) shape.replaced(one.name(), one.desc(), one.by());
+			}
 			Reshaper reshaper = new Reshaper(shape, members, mixins.mixinsFor(configs, name.replace('/', '.')), files::has);
 			all.add(reshaper);
 			reshaper.merge(mixins);

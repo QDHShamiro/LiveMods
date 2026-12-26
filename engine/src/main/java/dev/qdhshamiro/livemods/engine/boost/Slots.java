@@ -102,6 +102,17 @@ final class Slots {
 		}
 	}
 
+	/** An object that nobody has looked at yet has nothing to hand on, its copy gets filled the same way. */
+	void copy(Object from, Object to) {
+		Entry entry = objects.get(from);
+		if (entry == null) return;
+		Entry copy = new Entry(entry.values.clone());
+		copy.ready = true;
+		synchronized (this) {
+			objects.put(to, copy);
+		}
+	}
+
 	private static Object initial(FieldNode field) {
 		Object value = field.value;
 		return switch (Type.getType(field.desc).getSort()) {
