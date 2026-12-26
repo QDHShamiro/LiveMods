@@ -27,6 +27,7 @@ import org.spongepowered.asm.service.MixinService;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.event.SwitchableEvent;
+import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 import dev.qdhshamiro.livemods.engine.util.Json;
 
@@ -35,7 +36,7 @@ import dev.qdhshamiro.livemods.engine.util.Json;
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib");
+	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib");
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final Set<String> CHANGED = ConcurrentHashMap.newKeySet();
 
@@ -46,12 +47,14 @@ public final class Libraries implements SwitchBoard.Part {
 	 * @param after        has to run when they changed
 	 * @param missed       collections and what the library calls on their entries once at the start of the game
 	 * @param missedEvents events that fire once at the start of the game
+	 * @param closed       fields that are true once the library takes nothing more, and what it calls then
 	 */
-	record Library(List<String> lists, String after, List<String> missed, List<String> missedEvents) {
+	record Library(List<String> lists, String after, List<String> missed, List<String> missedEvents, List<String> closed) {
 		Library {
 			lists = lists == null ? List.of() : lists;
 			missed = missed == null ? List.of() : missed;
 			missedEvents = missedEvents == null ? List.of() : missedEvents;
+			closed = closed == null ? List.of() : closed;
 		}
 	}
 
@@ -91,6 +94,28 @@ public final class Libraries implements SwitchBoard.Part {
 	@Override
 	public String name() {
 		return "libraries";
+	}
+
+	@Override
+	public void starting(BitSet gates) throws ReflectiveOperationException {
+		for (Library library : libraries) {
+			for (String path : library.closed()) open(path);
+		}
+	}
+
+	/** Until the new mods have started. */
+	private static void open(String path) throws ReflectiveOperationException {
+		int dot = path.lastIndexOf('.');
+		Place closed = place(path.substring(0, dot));
+		if (closed == null || !(boolean) closed.get()) return;
+		closed.field().set(closed.holder(), false);
+		LiveLoader.afterStart(() -> {
+			try {
+				call(closed.holder(), path.substring(dot + 1));
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(path + " stays open", e);
+			}
+		});
 	}
 
 	@Override

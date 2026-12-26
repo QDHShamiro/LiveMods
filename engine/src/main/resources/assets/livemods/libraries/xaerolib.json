@@ -1,0 +1,8 @@
+{
+	"closed": [
+		"xaero.lib.common.config.channel.register.ConfigChannelRegistry#INSTANCE.frozen.freeze",
+		"xaero.lib.common.packet.PacketHandlerRegistry#INSTANCE.frozen.freeze",
+		"xaero.lib.common.permission.PermissionRegistry#INSTANCE.frozen.freeze",
+		"xaero.lib.common.permission.system.PermissionSystemRegistry#INSTANCE.frozen.freeze"
+	]
+}

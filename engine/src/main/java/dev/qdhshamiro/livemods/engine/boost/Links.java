@@ -94,6 +94,24 @@ public final class Links {
 		return new ConstantCallSite((read ? slots.getter(index) : slots.setter(index)).asType(type));
 	}
 
+	/** A call with which mods look up a field by its name, or use what they have found. */
+	public static CallSite byName(Lookup caller, String name, MethodType type) throws ReflectiveOperationException {
+		return new ConstantCallSite(FieldsByName.link(name, caller.findVirtual(type.parameterType(0), name, type.dropParameterTypes(0, 1))));
+	}
+
+	/**
+	 * The start of a constructor. An object that has not been here is older than the mod.
+	 *
+	 * @param field name and desc of one of the fields that the mod has added
+	 */
+	public static CallSite created(Lookup caller, String name, MethodType type, String owner, String field) throws ReflectiveOperationException {
+		Shape shape = shape(caller, owner);
+		for (Slots slots : shape == null ? List.<Slots>of() : shape.slots) {
+			if (slots.names().contains(field)) return new ConstantCallSite(slots.created().asType(type));
+		}
+		throw new NoSuchFieldError(owner + '.' + field);
+	}
+
 	/**
 	 * A member of a loaded class that is not public. With the mod there from the start it would be, or the code would sit
 	 * in the class itself.
@@ -276,8 +294,11 @@ public final class Links {
 
 	private static final class Implements {
 		private final Class<?> duck;
-		private volatile ClassValue<Boolean> known;
-		private volatile SwitchPoint valid;
+		private volatile Known known;
+
+		/** Many threads ask at the same time, so both change at once. */
+		private record Known(SwitchPoint valid, ClassValue<Boolean> types) {
+		}
 
 		Implements(Class<?> duck) {
 			this.duck = duck;
@@ -285,16 +306,16 @@ public final class Links {
 
 		boolean test(Object thing) {
 			if (thing == null || duck.isInstance(thing)) return thing != null;
-			if (valid == null || valid.hasBeenInvalidated()) {
-				valid = current();
-				known = new ClassValue<>() {
+			Known now = known;
+			if (now == null || now.valid().hasBeenInvalidated()) {
+				known = now = new Known(current(), new ClassValue<>() {
 					@Override
 					protected Boolean computeValue(Class<?> type) {
 						return family(type).stream().map(Shape::of).anyMatch(shape -> shape != null && shape.interfaces.contains(duck.getName().replace('.', '/')));
 					}
-				};
+				});
 			}
-			return known.get(thing.getClass());
+			return now.types().get(thing.getClass());
 		}
 	}
 

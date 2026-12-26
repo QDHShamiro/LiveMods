@@ -21,6 +21,7 @@ final class World {
 	/** Members that a mod wants to use although Java does not know that. */
 	private final Set<String> widened = new HashSet<>();
 	private final Set<String> widenedNames = new HashSet<>();
+	private boolean hasFields;
 
 	static World current() {
 		return current;
@@ -75,6 +76,7 @@ final class World {
 		copy.ducks.addAll(ducks);
 		copy.widened.addAll(widened);
 		copy.widenedNames.addAll(widenedNames);
+		copy.hasFields = hasFields;
 		return copy;
 	}
 
@@ -87,6 +89,12 @@ final class World {
 		added.addAll(shape.methods.keySet());
 		for (Slots slots : shape.slots) added.addAll(slots.names());
 		ducks.addAll(shape.interfaces);
+		hasFields |= !shape.slots.isEmpty();
+	}
+
+	/** Whether any class got new fields. */
+	boolean hasFields() {
+		return hasFields;
 	}
 
 	/**
@@ -161,6 +169,7 @@ final class World {
 		for (String type : mentions.types()) {
 			if (ducks.contains(type) || shapes.containsKey(type)) return true;
 		}
+		if (hasFields && FieldsByName.concerns(mentions)) return true;
 		return !widenedNames.isEmpty() && !Collections.disjoint(mentions.members(), widenedNames);
 	}
 }

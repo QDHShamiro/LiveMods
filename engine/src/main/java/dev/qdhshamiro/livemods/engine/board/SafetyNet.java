@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods.engine.board;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
@@ -12,7 +13,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import net.fabricmc.loader.api.FabricLoader;
 import org.spongepowered.asm.logging.ILogger;
@@ -36,6 +39,7 @@ public final class SafetyNet {
 	private static final long AFTERWARDS = TimeUnit.SECONDS.toNanos(5);
 	/** Further out everything belongs to the big loop of the game, where many mods have hooks. */
 	private static final int NEAR = 6;
+	private static final Pattern CLASS_NAME = Pattern.compile("[\\w$]+(?:[./][\\w$]+)+");
 
 	/** When the player has last moved each mod. */
 	private static final Map<String, Long> CHANGED = new ConcurrentHashMap<>();
@@ -75,15 +79,18 @@ public final class SafetyNet {
 	public static boolean holds(Throwable problem) {
 		synchronized (SwitchBoard.class) {
 			long now = clock.getAsLong();
-			Set<String> guilty = guilty(problem, now);
 			Set<String> off = new LinkedHashSet<>();
 			Set<String> on = new LinkedHashSet<>();
-			for (String mod : guilty) {
-				boolean wasOn = Gates.isOn(mod);
-				(wasOn ? off : on).addAll(SwitchBoard.set(mod, !wasOn).moved());
+			Set<String> guilty = guilty(problem, now);
+			while (!guilty.isEmpty()) {
+				for (String mod : guilty) {
+					boolean wasOn = Gates.isOn(mod);
+					(wasOn ? off : on).addAll(SwitchBoard.set(mod, !wasOn).moved());
+				}
+				// nobody gets a second chance, not even one that cannot be switched
+				List.of(guilty, off, on).forEach(CHANGED.keySet()::removeAll);
+				guilty = off.isEmpty() && on.isEmpty() ? guilty(problem, now) : Set.of();
 			}
-			// nobody gets a second chance, not even one that cannot be switched
-			List.of(guilty, off, on).forEach(CHANGED.keySet()::removeAll);
 			if (off.isEmpty() && on.isEmpty()) {
 				if (!isAfterwards(now)) return false;
 				if (!another) LOG.warn("Another error right after that, it most likely belongs to it", problem);
@@ -105,7 +112,11 @@ public final class SafetyNet {
 
 	private static void report(String text, Throwable problem) {
 		LOG.error(text, problem);
-		news.accept(text);
+		try {
+			news.accept(text);
+		} catch (RuntimeException | LinkageError e) { // the message can run into the same error, the next frame takes care of that
+			LOG.warn("The player does not know it", e);
+		}
 	}
 
 	private static String names(Set<String> mods) {
@@ -113,29 +124,33 @@ public final class SafetyNet {
 	}
 
 	private static Set<String> guilty(Throwable problem, long now) {
-		Deque<StackTraceElement[]> traces = traces(problem);
-		for (StackTraceElement[] trace : traces) {
-			for (StackTraceElement frame : trace) {
-				String mod = ownerOf(frame.getClassName());
-				if (mod != null && CHANGED.containsKey(mod) && Gates.isOn(mod)) return Set.of(mod);
-			}
+		Deque<Throwable> reasons = reasons(problem);
+		for (Throwable reason : reasons) {
+			String mod = classes(reason).map(SafetyNet::ownerOf).filter(each -> each != null && CHANGED.containsKey(each) && Gates.isOn(each)).findFirst().orElse(null);
+			if (mod != null) return Set.of(mod);
 		}
 		if (isAfterwards(now)) return Set.of();
 		long latest = CHANGED.values().stream().mapToLong(Long::longValue).max().orElse(now - FRESH);
 		if (now - latest < FRESH) return CHANGED.entrySet().stream().filter(each -> latest - each.getValue() < TOGETHER).map(Map.Entry::getKey).collect(Collectors.toCollection(LinkedHashSet::new));
-		for (StackTraceElement[] trace : traces) {
-			Set<String> near = withHooks(trace);
+		for (Throwable reason : reasons) {
+			Set<String> near = withHooks(reason.getStackTrace());
 			if (!near.isEmpty()) return near;
 		}
 		return Set.of();
 	}
 
 	/** The first reason is the best one, so it comes first. */
-	private static Deque<StackTraceElement[]> traces(Throwable problem) {
-		Deque<StackTraceElement[]> traces = new ArrayDeque<>();
+	private static Deque<Throwable> reasons(Throwable problem) {
+		Deque<Throwable> reasons = new ArrayDeque<>();
 		Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-		for (Throwable each = problem; each != null && seen.add(each); each = each.getCause()) traces.addFirst(each.getStackTrace());
-		return traces;
+		for (Throwable each = problem; each != null && seen.add(each); each = each.getCause()) reasons.addFirst(each);
+		return reasons;
+	}
+
+	/** Those that ran, the last one first, and then those that the message names. */
+	private static Stream<String> classes(Throwable reason) {
+		Stream<String> named = CLASS_NAME.matcher(String.valueOf(reason.getMessage())).results().map(found -> found.group().replace('/', '.'));
+		return Stream.concat(Arrays.stream(reason.getStackTrace()).map(StackTraceElement::getClassName), named);
 	}
 
 	private static String ownerOf(String className) {

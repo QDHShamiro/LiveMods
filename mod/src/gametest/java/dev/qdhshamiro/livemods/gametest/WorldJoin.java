@@ -20,8 +20,8 @@ import net.fabricmc.loader.api.FabricLoader;
 
 import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.boost.LateMods;
-import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.Installer.Report;
+import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.JarInfo;
 
 /**
@@ -144,7 +144,9 @@ final class WorldJoin {
 		}
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);
-		if (!ToggleTest.isDrawn(context)) notes.add("nothing is drawn any more");
+		// it would not count for the mods after this one either
+		if (context.computeOnClient(client -> client.level == null)) notes.add("the player is not in the world any more");
+		else if (!ToggleTest.isDrawn(context)) notes.add("nothing is drawn any more");
 		JarInfo wanted = JarInfo.read(late);
 		String runs = FabricLoader.getInstance().getModContainer(wanted.id()).map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("none");
 		if (!runs.equals(wanted.version())) notes.add("the game has version " + runs + " and not " + wanted.version());
