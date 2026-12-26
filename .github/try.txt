@@ -1,0 +1,5 @@
+1.21.11 join world xaeros-minimap xaeros-world-map xaeroplus journeymap
+26.4.1 join world xaeros-minimap xaeros-world-map journeymap continuity
+1.21.11 join world flashback
+1.21.11 join world fancymenu continuity
+1.21.11 join world artifacts comforts

@@ -5,6 +5,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodHandles.Lookup;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -111,6 +112,7 @@ final class Reshaper {
 
 	/** Step 1: finds out what the class would look like and what is new. */
 	void merge(LateMixins mixin) throws NotLiveException {
+		ClassNode file = members.raw(shape.loaded.name);
 		members.know(shape.loaded);
 		if (mixins.isEmpty()) { // only here because of what a child gets
 			accept(read(shape.complete, ClassReader.EXPAND_FRAMES));
@@ -119,6 +121,7 @@ final class Reshaper {
 		for (IMixinInfo each : mixins) check(each);
 		Map<String, List<Hook>> untouched = HookRegistry.all();
 		ClassNode node = read(shape.complete, ClassReader.EXPAND_FRAMES);
+		if (file != null) sort(node, file);
 		NotLiveException problem = layer(mixin, node);
 		SortedSet<IMixinInfo> all = mixin.mixinsFor(shape.type.getName());
 		if (all.size() > mixins.size()) {
@@ -139,6 +142,13 @@ final class Reshaper {
 		if (fields != null) shape.prepared.addAll(Rebuild.Step.of(preparation, node.name, Map.of()));
 		for (IMixinInfo each : mixins) shape.late.add(each.getClassName());
 		accept(node);
+	}
+
+	/** Java tells the methods in an order of its own. But a mixin that says nothing but a name means the first one in the file. */
+	private static void sort(ClassNode node, ClassNode file) {
+		Map<String, Integer> places = new HashMap<>();
+		for (MethodNode method : file.methods) places.put(method.name + method.desc, places.size());
+		node.methods.sort(Comparator.comparingInt(method -> places.getOrDefault(method.name + method.desc, places.size())));
 	}
 
 	private ClassNode rebuild(Rebuild rebuild, ClassNode layered, Map<String, List<Hook>> untouched) throws NotLiveException {

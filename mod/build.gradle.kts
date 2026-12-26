@@ -36,6 +36,7 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.21.6") {
         add("HudElementRegistryMixin")
         add("HudRootLayerMixin")
+        add("GuiElementRegistryMixin")
     } else if (isTestable) {
         add("HudAccess")
         add("HudLayersMixin")
@@ -121,6 +122,8 @@ stonecutter {
             replace("renderBackground", "extractBackground")
             replace("renderPanorama", "extractPanorama")
             replace("renderBlurredBackground", "extractBlurredBackground")
+            replace("SpecialGuiElementRegistry", "PictureInPictureRendererRegistry")
+            replace("client.gui.render.state.pip", "client.renderer.state.gui.pip")
             replace("BlockRenderDispatcher", "BlockStateModelSet")
             replace("LiquidBlockRenderer", "FluidRenderer")
             replace(".render(graphics, tick)", ".extractRenderState(graphics, tick)")
