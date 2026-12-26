@@ -6,6 +6,7 @@
     "AbstractNetworkAddonMixin",
     "ConnectScreenMixin",
     "GlobalReceiverRegistryMixin",
+    "IntegratedServerMixin",
     "KeyMappingMixin",
     "MappedRegistryMixin",
     "MinecraftMixin",

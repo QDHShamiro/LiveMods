@@ -28,6 +28,8 @@ final class LateChecks {
 
 	static void run(ClientGameTestContext context) {
 		equal("caught up", new Once(1, 1, 1, 1, true, true, "Late key", true), once(context));
+		//? if >=1.21.6
+		equal("those who draw into menus", 1, Late.renderers);
 		equal("added", Seen.all(true), look(context));
 		equal("things in the inventory", 3, take(context));
 		int chunks = Late.chunks;
