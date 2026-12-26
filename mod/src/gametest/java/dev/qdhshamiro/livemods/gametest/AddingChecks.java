@@ -28,8 +28,8 @@ import dev.qdhshamiro.livemods.engine.library.Library.Place;
 
 /** Puts jars into the folder for mods while the world is open and lets them join, like a player. */
 final class AddingChecks {
-	private static final Path GAME = FabricLoader.getInstance().getGameDir().toAbsolutePath().normalize();
-	private static final Path MODS = GAME.resolve("mods");
+	static final Path GAME = FabricLoader.getInstance().getGameDir().toAbsolutePath().normalize();
+	static final Path MODS = GAME.resolve("mods");
 	private static final String LATE = "livemods-late";
 	private static final String PACK = "livemods-pack";
 	private static final Duration LONG = Duration.ofSeconds(60);
@@ -74,7 +74,7 @@ final class AddingChecks {
 		await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null && client.getResourceManager().getResource(thing).isPresent()));
 	}
 
-	private static Report join(ClientGameTestContext context, Path jar) {
+	static Report join(ClientGameTestContext context, Path jar) {
 		CompletableFuture<Report> report = context.computeOnClient(client -> LiveMods.installer().join(jar));
 		await(context, jar.getFileName().toString(), report::isDone);
 		return report.join();

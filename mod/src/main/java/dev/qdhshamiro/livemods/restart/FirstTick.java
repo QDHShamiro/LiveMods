@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 
 import dev.qdhshamiro.livemods.LiveMods;
+import dev.qdhshamiro.livemods.engine.restart.GameCommand.Place;
 import dev.qdhshamiro.livemods.engine.restart.QuickRestart;
 
 /** When the loading screen is gone all mods are ready, so now they can be off again. */
@@ -25,6 +26,12 @@ public final class FirstTick implements ClientTickEvents.EndTick {
 	public void onEndTick(Minecraft client) {
 		if (done || client.getOverlay() != null) return;
 		done = true;
+		Place place = Place.MENU;
+		try {
+			place = GameRestart.waitForTurn(client);
+		} catch (IOException e) {
+			LOG.warn("The game before this one did not say where to go", e);
+		}
 		Optional<QuickRestart.Result> restart = Optional.empty();
 		List<String> problems = new ArrayList<>();
 		try {
@@ -44,5 +51,6 @@ public final class FirstTick implements ClientTickEvents.EndTick {
 		}
 		LiveMods.installer().clean();
 		LiveMods.desk().started();
+		GameRestart.goTo(client, place);
 	}
 }

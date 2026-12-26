@@ -44,6 +44,11 @@ public interface Game {
 	/** Ends the game and starts it again in the same place. */
 	void restart();
 
+	/** What the button for it says. */
+	default String restartLabel() {
+		return "Restart now";
+	}
+
 	/** @return empty if the game cannot use this kind right now, for example shaders without Iris */
 	List<Pack> packs(Kind kind);
 

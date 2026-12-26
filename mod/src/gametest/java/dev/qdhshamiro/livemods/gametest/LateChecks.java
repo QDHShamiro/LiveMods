@@ -29,12 +29,23 @@ final class LateChecks {
 	static void run(ClientGameTestContext context) {
 		equal("caught up", new Once(1, 1, 1, 1, true, true, "Late key", true), once(context));
 		equal("added", Seen.all(true), look(context));
+		equal("things in the inventory", 3, take(context));
 		int chunks = Late.chunks;
 		AddingChecks.command(context, "livemods off " + Late.ID);
 		equal("switched off", Seen.all(false), look(context));
 		AddingChecks.command(context, "livemods on " + Late.ID);
 		equal("switched on again", Seen.all(true), look(context));
 		equal("not told twice", List.of(1, 1, 1, chunks), List.of(Late.clientStarts, Late.serverStarts, Late.reads, Late.chunks));
+	}
+
+	/** The world and the player have to agree on an item that came late. */
+	private static int take(ClientGameTestContext context) {
+		context.runOnClient(client -> {
+			var world = client.getSingleplayerServer();
+			world.execute(() -> world.getCommands().performPrefixedCommand(world.createCommandSourceStack(), "give @a " + Late.ID + ":thing 3"));
+		});
+		context.waitTicks(20);
+		return context.computeOnClient(client -> client.player.getInventory().countItem(Late.thing));
 	}
 
 	private static Once once(ClientGameTestContext context) {

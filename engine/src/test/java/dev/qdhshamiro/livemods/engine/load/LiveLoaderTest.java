@@ -299,11 +299,17 @@ class LiveLoaderTest {
 	@Order(4)
 	void aBrokenModStaysOff() throws Exception {
 		SwitchBoard.set("mod-a", false);
+		List<String> steps = new ArrayList<>();
+		LiveLoader.afterStart(() -> {
+			throw new IllegalStateException("one step fails");
+		});
+		LiveLoader.afterStart(() -> steps.add("the next one runs"));
 		Joined joined = bring(jar("mod-h", "mod/h", "\"entrypoints\": {\"main\": [\"mod.h.ModH\"]}, \"depends\": {\"mod-a\": \"*\"}"), jar("mod-n", null, "\"depends\": {\"mod-h\": \"*\"}"));
 		assertEquals(Set.of("mod-h", "mod-n"), joined.broken());
 		assertEquals(Set.of(), joined.on());
 		assertEquals(Set.of(), joined.woken());
-		assertEquals(1, joined.problems().size());
+		assertEquals(2, joined.problems().size());
+		assertEquals(List.of("the next one runs"), steps);
 		assertFalse(Gates.isOn("mod-h") || Gates.isOn("mod-n") || Gates.isOn("mod-a"));
 		SwitchBoard.set("mod-a", true);
 	}

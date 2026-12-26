@@ -27,6 +27,14 @@ import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 *///?}
 
+import net.minecraft.core.Registry;
+//? if >=1.19.3
+import net.minecraft.core.registries.BuiltInRegistries;
+//? if >=1.21.2
+import net.minecraft.core.registries.Registries;
+//? if >=1.21.2
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
@@ -42,6 +50,8 @@ public final class Late implements ClientModInitializer {
 	public static final Identifier PICTURE = id("textures/gui/late.png");
 	public static final KeyMapping KEY = new KeyMapping("key.livemods-late", InputConstants.KEY_F8, KeyMapping.Category.MISC);
 
+	/** The game only takes these while it starts. */
+	public static Item thing;
 	public static volatile int clientStarts;
 	public static volatile int serverStarts;
 	public static volatile int joins;
@@ -61,8 +71,19 @@ public final class Late implements ClientModInitializer {
 		//return new Identifier(ID, path);
 	}
 
+	private static Item thing(Identifier name) {
+		//? if >=1.21.2
+		return new Item(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, name)));
+		//? else
+		//return new Item(new Item.Properties());
+	}
+
 	@Override
 	public void onInitializeClient() {
+		//? if >=1.19.3
+		thing = Registry.register(BuiltInRegistries.ITEM, id("thing"), thing(id("thing")));
+		//? else
+		//thing = Registry.register(Registry.ITEM, id("thing"), thing(id("thing")));
 		KeyBindingHelper.registerKeyBinding(KEY);
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> clientStarts++);
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> serverStarts++);

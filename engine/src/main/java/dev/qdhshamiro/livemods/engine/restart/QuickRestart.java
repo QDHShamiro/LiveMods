@@ -17,6 +17,8 @@ public final class QuickRestart {
 	public record Result(boolean rescued, boolean crashed, List<String> problems) {
 	}
 
+	static final String RESULT = "restart-result.txt";
+
 	private final Path game;
 	private final Path folder;
 	private final Path ready;
@@ -27,7 +29,7 @@ public final class QuickRestart {
 		this.game = game.toAbsolutePath();
 		folder = this.game.resolve("livemods");
 		ready = folder.resolve("ready");
-		result = folder.resolve("restart-result.txt");
+		result = folder.resolve(RESULT);
 	}
 
 	/**

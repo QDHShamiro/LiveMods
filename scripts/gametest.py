@@ -75,6 +75,8 @@ def main():
     parser.add_argument("--audit", action="store_true", help="no window, only load all changed classes and list hooks without a switch")
     parser.add_argument("--restart", action="store_true", help="no window, only check that the game can start itself again")
     parser.add_argument("--join", action="store_true", help="no window, load the whole game and then let the mods of --with join it")
+    parser.add_argument("--join-world", action="store_true", help="open a world and then add the mods of --with, like a player")
+    parser.add_argument("--beside", action="store_true", help="only check that the next game loads next to this one and takes over")
     parser.add_argument("--print", action="store_true", help="only show the command")
     args = parser.parse_args()
 
@@ -90,7 +92,7 @@ def main():
     others = {jar for name in args.jars for jar in args.mods.glob(name) if not jar.name.startswith("fabric-api-")}
     late = game / "late"  # not there when the game starts
     shutil.rmtree(late, ignore_errors=True)
-    if args.join:
+    if args.join or args.join_world:
         late.mkdir()
     else:
         shutil.copytree(built / "late", late)
@@ -105,7 +107,7 @@ def main():
     for jar in own:
         shutil.copy2(jar, mods)
     for jar in others:
-        shutil.copy2(jar, late if args.join else mods)
+        shutil.copy2(jar, late if args.join or args.join_world else mods)
     # what the test before has set does not count
     (game / "config" / "iris.properties").unlink(missing_ok=True)
     if args.shader:
@@ -150,6 +152,11 @@ def main():
         command[1:1] = ["-Dlivemods.test.shader=true"]
     if args.only_toggle:
         command[1:1] = ["-Dlivemods.test.only=true"]
+    if args.join_world:
+        command[1:1] = ["-Dlivemods.test.only=true", "-Dlivemods.test.join=true"]
+    if args.beside:
+        (game / "beside-check.txt").unlink(missing_ok=True)
+        command[1:1] = ["-Dlivemods.test.beside=true"]
     if args.audit:
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.audit={report}"]
     if args.restart:
@@ -172,13 +179,14 @@ def main():
             code = f"no end after {args.timeout} s"
     print(f"exit {code} after {time.monotonic() - start:.0f} s, log in {game / 'output.log'}")
     results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
-    if args.restart:
+    if args.restart or args.beside:
         while not report.exists() and time.monotonic() - start < args.timeout:
             time.sleep(0.2)  # the second game is no child of this script
         time.sleep(0.2)
         results = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {"started": False}
         print(f"second game after {time.monotonic() - start:.0f} s:", results)
-        sys.exit(0 if code == 0 and all(results.values()) else 1)
+        # with --beside the test cannot end properly, because the game ends in the middle of it
+        sys.exit(0 if (code == 0 or args.beside) and all(results.values()) else 1)
     if args.join:
         for jar, found in dict(results).items():
             state = "FAIL" if found["broken"] else "wait" if found["problem"] else "ok"
@@ -187,6 +195,11 @@ def main():
             for problem in found["broken"]:
                 print("     ", " ".join(problem.split())[:300])
         sys.exit(0 if code == 0 and results and not any(found["broken"] for found in results.values()) else 1)
+    if args.join_world:
+        for jar, found in dict(results).items():
+            state = "FAIL" if found["crash"] else "wait" if found["problem"] else "ok"
+            print(f"{state:4} {jar}: " + " ".join((found["crash"] or found["problem"] or ", ".join(found["notes"]) or "no errors").split())[:300])
+        sys.exit(0 if code == 0 and results and not any(found["crash"] for found in results.values()) else 1)
     if args.audit:
         for mod, found in dict(results).items():
             state = "FAIL" if found["broken"] else "open" if found["open"] else "ok"

@@ -309,9 +309,9 @@ public final class Changes {
 		return going != null && isRemoved(going);
 	}
 
-	/** Whether this jar came with LiveMods and waits for the next start. */
+	/** Whether this jar came with LiveMods and waits for the next start, or is already there for a second game. */
 	public boolean isExpected(Path jar) {
-		return journal.brought(name(jar));
+		return journal.brought(name(jar)) || journal.pending().containsValue(jar);
 	}
 
 	/** Whether another version takes the place of this mod with the next start. */

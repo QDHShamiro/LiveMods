@@ -21,6 +21,13 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed < "1.21.10" || stonecutter.current.parsed >= "26.4") add("CommandsMixin")
     // Fabric takes keys at any time before that, nothing has to be changed then
     if (stonecutter.current.parsed >= "1.19.4") add("KeyBindingRegistryMixin")
+    if (stonecutter.current.parsed >= "1.19.3") add("HolderAccess")
+    if (stonecutter.current.parsed >= "1.20") add("CreativeTabsAccess")
+    // the next game can load next to this one, 26.3 has no way to hide its window
+    if (stonecutter.current.parsed >= "1.20") add("QuickPlayAccess")
+    if (stonecutter.current.parsed >= "1.20" && !(stonecutter.current.parsed >= "26.3" && stonecutter.current.parsed < "26.4")) add("WindowMixin")
+    if (stonecutter.current.parsed >= "1.20" && stonecutter.current.parsed < "26.3") add("WindowAccess")
+    if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
     add(when {
         stonecutter.current.parsed >= "1.20.3" -> "RenderBuffersAccess"
         stonecutter.current.parsed >= "1.20.2" -> "SectionBuffersMixin"
@@ -51,6 +58,9 @@ val fabricApi = the<FabricApiExtension>()
 
 stonecutter {
     replacements {
+        string(current.parsed < "1.19.3") {
+            replace("unregisteredIntrusiveHolders", "intrusiveHolderCache")
+        }
         string(current.parsed < "1.20.3") {
             replace("SystemToast.SystemToastId.", "SystemToast.SystemToastIds.")
         }
