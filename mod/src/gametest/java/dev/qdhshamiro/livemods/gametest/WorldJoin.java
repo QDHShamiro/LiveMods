@@ -4,11 +4,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.google.gson.GsonBuilder;
@@ -33,6 +35,9 @@ final class WorldJoin {
 	}
 
 	private static final int TICKS = 20;
+	/** Even many textures are there after a part of it. */
+	private static final Duration STILL = Duration.ofSeconds(90);
+	private static final int DEEP = 12;
 	/** Fabric's words for a mod that is not in the game. */
 	private static final String MISSING = "which is missing";
 
@@ -40,6 +45,9 @@ final class WorldJoin {
 	private final LogWatch log;
 	private final Path report;
 	private final Map<String, Result> results = new LinkedHashMap<>();
+	/** The jar that is on its way into the game, and since when. */
+	private volatile String current;
+	private volatile long since;
 
 	WorldJoin(ClientGameTestContext context, LogWatch log, Path report) {
 		this.context = context;
@@ -53,6 +61,9 @@ final class WorldJoin {
 		try (Stream<Path> jars = Files.list(AddingChecks.GAME.resolve("late"))) {
 			jars.sorted().forEach(waiting::add);
 		}
+		Thread watch = new Thread(this::watch, "LiveMods test watch");
+		watch.setDaemon(true);
+		watch.start();
 		Map<String, Result> refused = new LinkedHashMap<>();
 		// a mod that needs another one gets its turn again once more of them are in
 		for (int before = -1; before != waiting.size();) {
@@ -61,8 +72,11 @@ final class WorldJoin {
 				String name = jar.getFileName().toString();
 				// stays like this if the game does not survive it
 				write(name, new Result(null, "the game ended when it was added", List.of()));
+				since = System.nanoTime();
+				current = name;
 				Result result = join(jar);
-				results.remove(name);
+				current = null;
+				remove(name);
 				if (result.problem() == null) {
 					waiting.remove(jar);
 					refused.remove(name);
@@ -73,8 +87,31 @@ final class WorldJoin {
 				}
 			}
 		}
-		results.putAll(refused);
+		refused.forEach(this::put);
 		write();
+	}
+
+	/** Ends a game that stands still and says where, because the test waits for the game and so nobody else could. */
+	private void watch() {
+		try {
+			while (true) {
+				Thread.sleep(1000);
+				String jar = current;
+				if (jar == null || System.nanoTime() - since < STILL.toNanos()) continue;
+				String where = "";
+				for (Map.Entry<Thread, StackTraceElement[]> thread : Thread.getAllStackTraces().entrySet()) {
+					if (thread.getValue().length == 0) continue;
+					System.out.println("\n\"" + thread.getKey().getName() + "\" " + thread.getKey().getState());
+					for (StackTraceElement line : thread.getValue()) System.out.println("\tat " + line);
+					if (thread.getKey().getName().equals("Render thread")) where = Stream.of(thread.getValue()).limit(DEEP).map(StackTraceElement::toString).collect(Collectors.joining(" < "));
+				}
+				write(jar, new Result(null, "the game stood still at " + where, List.of()));
+				System.out.flush();
+				Runtime.getRuntime().halt(1);
+			}
+		} catch (InterruptedException | IOException e) {
+			e.printStackTrace();
+		}
 	}
 
 	private Result join(Path late) throws IOException {
@@ -101,13 +138,21 @@ final class WorldJoin {
 		return new Result(null, null, notes.stream().distinct().toList());
 	}
 
-	private void write(String jar, Result result) throws IOException {
+	private synchronized void put(String jar, Result result) {
+		results.put(jar, result);
+	}
+
+	private synchronized void remove(String jar) {
+		results.remove(jar);
+	}
+
+	private synchronized void write(String jar, Result result) throws IOException {
 		results.put(jar, result);
 		write();
 	}
 
 	/** After each one, so that something is left if one of them ends the game. */
-	private void write() throws IOException {
+	private synchronized void write() throws IOException {
 		Files.writeString(report, new GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(results));
 	}
 }

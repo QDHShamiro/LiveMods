@@ -1,23 +1,33 @@
 name: compat
-# Tries popular mods of Modrinth, see scripts/compat.py. Each computer downloads its own share of them.
+# Tries mods of Modrinth, see scripts/compat.py. A push to mass/** tries the popular ones, a push to try/** those in .github/try.txt.
 on:
-  pull_request:
-    paths: [scripts/compat.py, .github/workflows/compat.yml, engine/src/main/**]
+  push:
+    branches: ["mass/**", "try/**"]
   workflow_dispatch:
 concurrency:
-  group: compat-${{ github.head_ref || github.ref }}
+  group: compat-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      games: ${{ steps.plan.outputs.games }}
+      plays: ${{ steps.plan.outputs.plays }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: python scripts/compat.py plan ${{ startsWith(github.ref_name, 'try/') && '--list .github/try.txt' || '' }} | tee -a $GITHUB_OUTPUT
   build:
     name: build (${{ matrix.minecraft }})
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      fail-fast: false
       matrix:
-        minecraft: [1.21.11, 26.4.1]
+        minecraft: ${{ fromJSON(needs.plan.outputs.games) }}
     env:
       MINECRAFT: ${{ matrix.minecraft }}
     steps:
@@ -35,21 +45,19 @@ jobs:
           name: livemods-${{ matrix.minecraft }}
           path: mod/versions/${{ env.MINECRAFT }}/build/gametest
   play:
-    name: play (${{ matrix.minecraft }}, ${{ matrix.part }})
-    needs: build
+    name: play (${{ matrix.minecraft }}, ${{ matrix.name }})
+    needs: [plan, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        minecraft: [1.21.11, 26.4.1]
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        include:
-          - { minecraft: 1.21.11, java: 21, loader: 0.19.5 }
-          - { minecraft: 26.4.1, java: 25, loader: 0.20.1 }
+        include: ${{ fromJSON(needs.plan.outputs.plays) }}
     env:
       MINECRAFT: ${{ matrix.minecraft }}
       LOADER: ${{ matrix.loader }}
+      WANTED: ${{ matrix.wanted }}
+      KINDS: ${{ matrix.kinds }}
       MODRINTH_META: ${{ github.workspace }}/run/launcher
       ALSOFT_DRIVERS: "null" # there is no sound card
       SDL_VIDEO_FORCE_EGL: "1" # since 26.3, its other way finds no picture format here
@@ -65,27 +73,31 @@ jobs:
           path: mod/versions/${{ env.MINECRAFT }}/build/gametest
       - if: matrix.java >= 25
         run: sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers libegl1 >/dev/null
-      - run: python scripts/compat.py fetch --version $MINECRAFT-$LOADER --count 200 --part ${{ matrix.part }}/10
-      - run: python scripts/launcher.py $MINECRAFT --loader $LOADER
-      - run: xvfb-run -a -s "-screen 0 1280x720x24" python scripts/compat.py run --version $MINECRAFT-$LOADER --java $JAVA_HOME/bin/java
+      - run: |
+          python scripts/launcher.py $MINECRAFT --loader $LOADER &
+          python scripts/compat.py fetch --version $MINECRAFT-$LOADER $WANTED
+          wait -n
+      - run: python scripts/compat.py run --version $MINECRAFT-$LOADER --java $JAVA_HOME/bin/java --together --screens --only $KINDS
+      - if: always()
+        run: python scripts/compat.py show
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: part-${{ matrix.minecraft }}-${{ matrix.part }}
+          name: part-${{ matrix.minecraft }}-${{ matrix.name }}
           path: |
             run/compat/*.json
             run/compat/logs
             run/compat/*/output.log
   table:
     name: table (${{ matrix.minecraft }})
-    needs: play
-    if: always() && needs.play.result != 'skipped'
+    needs: [plan, play]
+    if: always() && needs.play.result != 'skipped' && !startsWith(github.ref_name, 'try/')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        minecraft: [1.21.11, 26.4.1]
+        minecraft: ${{ fromJSON(needs.plan.outputs.games) }}
     env:
       MINECRAFT: ${{ matrix.minecraft }}
     steps:

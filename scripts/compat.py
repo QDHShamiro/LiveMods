@@ -7,10 +7,16 @@
 
 It can be stopped at any time and goes on where it was. All of it is in run/compat, the launcher only lends the game.
 With --part 3/20 a computer only does its share, the table reads the results of all parts from folders in run/compat.
+"fetch --mods sodium iris" takes these mods and not the popular ones, "show" says what was found out about each of them.
+
+GitHub does the same: "plan" tells its computers what to do. A push to a branch below mass/ tries the popular mods, a push
+to one below try/ only those in .github/try.txt. Each line there is one computer: 1.21.11 join world sodium iris
 """
 import argparse
+import concurrent.futures
 import hashlib
 import http.client
+import io
 import json
 import re
 import shutil
@@ -29,6 +35,20 @@ MODS = HERE / "mods"
 INDEX = HERE / "index.json"
 API = "https://api.modrinth.com/v2/"
 FABRIC_API = "P7dR8mSH"
+KINDS = ("toggle", "join", "world")
+OLD, NEW = "0.19.5", "0.20.1"
+# the Java and the loader for each version of Minecraft
+GAMES = {"1.20.1": (17, OLD), "1.21.1": (21, OLD), "1.21.4": (21, OLD), "1.21.8": (21, OLD), "1.21.11": (21, OLD), "26.1.2": (25, OLD), "26.2": (25, NEW),
+         "26.4.1": (25, NEW)}
+POPULAR = ("1.21.11", "26.4.1")
+PARTS = 10
+ENDED = "the game ended when it was added"
+# a mod that came inside of another one
+RUNS = "is running already"
+# what the loader brings itself, or the test
+BUILT_IN = r"minecraft|java|fabricloader|fabric|fabric-api.*|fabric-.*-v\d+|mixinextras|livemods.*"
+# projects with another name than their mod
+NAMES = {"cloth-config2": "cloth-config", "yet_another_config_lib_v3": "yacl", "yet_another_config_lib": "yacl", "player_animation_library": "playeranimationlibrary"}
 
 
 def ask(path, **query):
@@ -65,13 +85,52 @@ def write(path, value):
     part.replace(path)
 
 
-def fetch(minecraft, count, part):
+def plan(options):
+    """What GitHub's computers have to do, as outputs of a step."""
+    if options.list:
+        lines = [line.split() for line in options.list.read_text(encoding="utf-8").splitlines() if line.strip()]
+        plays = [{"minecraft": minecraft, "name": f"{number}", "wanted": "--mods " + " ".join(word for word in words if word not in KINDS),
+                  "kinds": " ".join(kind for kind in KINDS if kind in words) or " ".join(KINDS)} for number, (minecraft, *words) in enumerate(lines, 1)]
+    else:
+        plays = [{"minecraft": minecraft, "name": f"{part}", "wanted": f"--count 200 --part {part}/{PARTS}", "kinds": " ".join(KINDS)}
+                 for part in range(1, PARTS + 1) for minecraft in POPULAR]
+    for play in plays:
+        play["java"], play["loader"] = GAMES[play["minecraft"]]
+    print("games=" + json.dumps(sorted({play["minecraft"] for play in plays})))
+    print("plays=" + json.dumps(plays))
+
+
+def project_of(mod):
+    """The project of a mod that another one needs. Not every author tells Modrinth about that."""
+    if re.fullmatch(BUILT_IN, mod):
+        return None
+    for name in dict.fromkeys((NAMES.get(mod, mod), mod.replace("_", "-"), mod.replace("_", ""), mod.replace("-", ""))):
+        try:
+            return ask(f"project/{name}")["id"]
+        except urllib.error.HTTPError as problem:
+            if problem.code != 404:
+                raise
+    return None
+
+
+def inside(content):
+    """Ids of the mods that a jar brings along."""
+    for name in content.namelist():
+        if re.fullmatch(r"META-INF/jars/[^/]+\.jar", name):
+            with zipfile.ZipFile(io.BytesIO(content.read(name))) as inner:
+                if "fabric.mod.json" in inner.namelist():
+                    mod = json.loads(inner.read("fabric.mod.json"), strict=False)
+                    yield from (mod["id"], *mod.get("provides", []), *inside(inner))
+
+
+def fetch(minecraft, options):
     """Fills the index: project id -> title, mod id, version, jar and the projects it needs."""
-    share, parts = map(int, part.split("/"))
+    share, parts = map(int, options.part.split("/"))
     index = read(INDEX, {})
     facets = [["project_type:mod"], ["categories:fabric"], [f"versions:{minecraft}"], ["client_side:required", "client_side:optional"]]
-    wanted = [hit["project_id"] for offset in range(0, count, 100)
-              for hit in ask("search", facets=facets, index="downloads", limit=min(100, count - offset), offset=offset)["hits"]][share - 1::parts]
+    wanted = [ask(f"project/{name}")["id"] for name in options.mods] or [
+        hit["project_id"] for offset in range(0, options.count, 100)
+        for hit in ask("search", facets=facets, index="downloads", limit=min(100, options.count - offset), offset=offset)["hits"]][share - 1::parts]
     todo = [(project, True) for project in wanted]
     # it may have been stopped between a mod and what that needs
     todo += [(need, False) for entry in index.values() for need in entry["needs"]]
@@ -98,8 +157,10 @@ def fetch(minecraft, count, part):
         needs = [entry["project_id"] for entry in version["dependencies"] if entry["dependency_type"] == "required" and entry["project_id"]]
         with zipfile.ZipFile(jar) as content:
             mod = json.loads(content.read("fabric.mod.json"), strict=False)
+            known = {name for entry in index.values() for name in (entry["mod"], *entry["brings"])} | set(brings := list(inside(content)))
+        needs += [need for need in map(project_of, set(mod.get("depends", {})) - known) if need and need not in needs]
         index[project] = {"title": about["title"], "slug": about["slug"], "mod": mod["id"], "version": version["version_number"],
-                          "jar": jar.name, "needs": needs, "popular": popular}
+                          "jar": jar.name, "needs": needs, "brings": brings + mod.get("provides", []), "popular": popular}
         write(INDEX, index)
         todo += [(need, False) for need in needs]
         print(f"{len(index)}: {about['title']} {version['version_number']}", flush=True)
@@ -125,6 +186,8 @@ def play(index, projects, kind, options):
     if options.java:
         command += ["--java", options.java]
     command += ["--join"] if kind == "join" else ["--join-world"] if kind == "world" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
+    if options.screens and kind != "join":
+        command = ["xvfb-run", "-n", str(98 + KINDS.index(kind)), "-s", "-screen 0 1280x720x24", *command]
     subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return read(folder / "report.json", [] if kind == "toggle" else {}), reason(folder / "output.log")
 
@@ -143,31 +206,44 @@ def reason(log):
 
 def run(options):
     index = read(INDEX, {})
-    for kind in options.only:
-        done = read(HERE / f"{kind}.json", {})
-        waiting = [project for project, entry in index.items() if project not in done]
-        batches = [waiting[start:start + options.batch] for start in range(0, len(waiting), options.batch)]
-        while batches:
-            batch = batches.pop(0)
-            report, why = play(index, batch, kind, options)
-            if kind == "toggle":
-                seen = {entry["mod"]: entry for entry in report}
-                found = {project: seen[index[project]["mod"]] for project in batch if index[project]["mod"] in seen}
-            else:
-                found = {project: report[index[project]["jar"]] for project in batch if index[project]["jar"] in report}
-            done.update(found)
-            rest = [project for project in batch if project not in found]
-            if rest and (HERE / kind / "output.log").exists():
-                (HERE / "logs").mkdir(exist_ok=True)
-                shutil.copy2(HERE / kind / "output.log", HERE / "logs" / f"{kind}-{index[rest[0]]['slug']}-{len(batch)}.log")
-            if len(batch) == 1 and rest:
-                done[rest[0]] = {"crash": why}
-            elif rest:
-                # somewhere in there is the one that ends the game
-                half = (len(rest) + 1) // 2
-                batches[:0] = [part for part in (rest[:half], rest[half:]) if part]
-            write(HERE / f"{kind}.json", done)
-            print(f"{kind}: {len(done)} of {len(index)}, {sum(map(len, batches))} to go", flush=True)
+    # each of them has its own game, so they do not wait for each other
+    with concurrent.futures.ThreadPoolExecutor(len(KINDS) if options.together else 1) as pool:
+        for done in [pool.submit(find, index, kind, options) for kind in options.only]:
+            done.result()
+
+
+def find(index, kind, options):
+    done = read(HERE / f"{kind}.json", {})
+    waiting = [project for project, entry in index.items() if project not in done]
+    batches = [waiting[start:start + options.batch] for start in range(0, len(waiting), options.batch)]
+    while batches:
+        batch = batches.pop(0)
+        start = time.monotonic()
+        report, why = play(index, batch, kind, options)
+        if kind == "toggle":
+            seen = {entry["mod"]: entry for entry in report}
+            found = {project: seen[index[project]["mod"]] for project in batch if index[project]["mod"] in seen}
+        else:
+            found = {project: report[index[project]["jar"]] for project in batch if index[project]["jar"] in report}
+        ended = [entry for entry in found.values() if entry.get("crash") == ENDED]
+        for entry in ended:
+            entry["crash"] = f"{ENDED}: {why}"
+        done.update(found)
+        rest = [project for project in batch if project not in found]
+        guilty = next((project for project, entry in found.items() if entry.get("crash")), rest[0] if rest else None)
+        if guilty and (HERE / kind / "output.log").exists():
+            (HERE / "logs").mkdir(exist_ok=True)
+            shutil.copy2(HERE / kind / "output.log", HERE / "logs" / f"{kind}-{index[guilty]['slug']}-{len(batch)}.log")
+        if len(batch) == 1 and rest:
+            done[rest[0]] = {"crash": why}
+        elif rest and any(entry.get("crash") for entry in found.values()):
+            batches.insert(0, rest)  # the one that ended the game is known
+        elif rest:
+            # somewhere in there is the one that ends the game
+            half = (len(rest) + 1) // 2
+            batches[:0] = [part for part in (rest[:half], rest[half:]) if part]
+        write(HERE / f"{kind}.json", done)
+        print(f"{kind}: {len(done)} of {len(index)}, {sum(map(len, batches))} to go, {time.monotonic() - start:.0f} s", flush=True)
 
 
 def cell(text):
@@ -188,6 +264,7 @@ def turning(found):
 
 def adding(found, world):
     """@param found what the test without a window says, it looks at every changed class"""
+    found, world = ({**result, "problem": None} if RUNS in (result.get("problem") or "") else result for result in (found, world))
     if "crash" in found:
         return "not tested: " + cell(found["crash"])
     if found["broken"]:
@@ -203,10 +280,10 @@ def adding(found, world):
 
 def table(options):
     index = read_all("index.json")
-    results = {kind: read_all(f"{kind}.json") for kind in ("toggle", "join", "world")}
+    results = {kind: read_all(f"{kind}.json") for kind in KINDS}
     rows = []
     for project, entry in sorted(index.items(), key=lambda item: item[1]["title"].lower()):
-        toggled, joined, world = (results[kind].get(project) for kind in ("toggle", "join", "world"))
+        toggled, joined, world = (results[kind].get(project) for kind in KINDS)
         if toggled and joined and world:
             rows.append((entry, turning(toggled), adding(joined, world)))
     live = [sum(row[column].startswith("live") for row in rows) for column in (1, 2)]
@@ -220,25 +297,40 @@ def table(options):
         print(f"| [{cell(entry['title'])}](https://modrinth.com/mod/{entry['slug']}) | {cell(entry['version'])} | {off} | {new} |")
 
 
+def show(options):
+    """One line for each mod, for people who want to repair something."""
+    index = read_all("index.json")
+    results = {kind: read_all(f"{kind}.json") for kind in KINDS}
+    for project, entry in sorted(index.items(), key=lambda item: item[1]["slug"]):
+        toggled, joined, world = (results[kind].get(project) for kind in KINDS)
+        words = [f"off and on: {turning(toggled)}"] if toggled else []
+        fine = {"broken": [], "problem": None, "notes": []}
+        words += [f"adding: {adding(joined or fine, world or fine)}"] if joined or world else []
+        words += [f"start: {cell(note)}" for note in (joined or fine)["notes"][:3]] + [f"world: {cell(note)}" for note in (world or fine)["notes"][:3]]
+        print(f"{entry['slug']} {entry['version']}\n    " + "\n    ".join(words))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("fetch", "run", "table"))
+    parser.add_argument("action", choices=("plan", "fetch", "run", "show", "table"))
     parser.add_argument("--version", default="1.21.11-0.19.5", help="folder in the launcher's versions")
     parser.add_argument("--count", type=int, default=100)
     parser.add_argument("--part", default="1/1", help="like 3/20")
+    parser.add_argument("--mods", nargs="+", default=[], help="names of projects on Modrinth, not the popular ones")
+    parser.add_argument("--list", type=Path, help="a file with mods for plan")
+    parser.add_argument("--together", action="store_true", help="play up to three games at the same time")
+    parser.add_argument("--screens", action="store_true", help="give each game its own screen that nobody sees, needs xvfb")
     parser.add_argument("--batch", type=int, default=12)
     parser.add_argument("--times", type=int, default=5)
     parser.add_argument("--timeout", type=int, default=600)
-    parser.add_argument("--only", nargs="*", choices=("toggle", "join", "world"), default=["toggle", "join", "world"])
+    parser.add_argument("--only", nargs="*", choices=KINDS, default=KINDS)
     parser.add_argument("--java")
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     if options.action == "fetch":
-        fetch(options.version.split("-")[0], options.count, options.part)
-    elif options.action == "run":
-        run(options)
+        fetch(options.version.split("-")[0], options)
     else:
-        table(options)
+        {"plan": plan, "run": run, "show": show, "table": table}[options.action](options)
 
 
 if __name__ == "__main__":
