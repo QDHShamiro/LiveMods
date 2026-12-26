@@ -92,8 +92,11 @@ public final class LateObjects {
 	private static final List<Missed> MISSED = new ArrayList<>();
 	private static Supplier<Stream<?>> owners = Stream::empty;
 
-	/** A hook that waits for its mod to go on. */
+	/** A hook that has not run on objects from before its mod. */
 	record Missed(int gate, Class<?> type, String hook, MethodHandle code) {
+		void run(Object object) throws Throwable {
+			code.invokeWithArguments(arguments(code, object));
+		}
 	}
 
 	/**
@@ -150,14 +153,31 @@ public final class LateObjects {
 		return true;
 	}
 
+	/**
+	 * @param type  internal name of the class with the constructor
+	 * @param isNew whether a class belongs to the new mods
+	 * @return whether the hook fills a field that the mod has for every object. Objects from before the mod can still get it, see {@link Slots}
+	 */
+	static boolean fills(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
+		if (!isAtTheEnd(hook) || !hasAllValues(hook) || replacesParts(type, mixin, hook, isNew)) return false;
+		return writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && !isShadow(mixin, field));
+	}
+
 	/** Others have taken what was in a field of the game long ago, and would go on with that. */
 	private static boolean replacesParts(String type, ClassNode mixin, MethodNode hook, Predicate<String> isNew) {
+		return writes(mixin, hook).stream().anyMatch(field -> field.owner.equals(mixin.name)
+				? isShadow(mixin, field) && !OWN_PARTS.contains(type + '.' + field.name) : !isNew.test(field.owner));
+	}
+
+	/** @return every place where the hook or something else in the mixin that it calls writes a field */
+	private static List<FieldInsnNode> writes(ClassNode mixin, MethodNode hook) {
+		List<FieldInsnNode> found = new ArrayList<>();
 		Set<MethodNode> seen = new HashSet<>(List.of(hook));
 		Deque<MethodNode> open = new ArrayDeque<>(seen);
 		while (!open.isEmpty()) {
 			for (AbstractInsnNode insn : open.pop().instructions) {
 				if (insn instanceof FieldInsnNode field && (field.getOpcode() == Opcodes.PUTFIELD || field.getOpcode() == Opcodes.PUTSTATIC)) {
-					if (field.owner.equals(mixin.name) ? isShadow(mixin, field) && !OWN_PARTS.contains(type + '.' + field.name) : !isNew.test(field.owner)) return true;
+					found.add(field);
 				} else if (insn instanceof MethodInsnNode call && call.owner.equals(mixin.name)) {
 					follow(mixin, call.name, call.desc, seen, open);
 				} else if (insn instanceof InvokeDynamicInsnNode dynamic) {
@@ -167,7 +187,7 @@ public final class LateObjects {
 				}
 			}
 		}
-		return false;
+		return found;
 	}
 
 	private static boolean isShadow(ClassNode mixin, FieldInsnNode wanted) {
@@ -220,7 +240,7 @@ public final class LateObjects {
 				if (hook.type() != type) continue;
 				for (Object object : objects(type)) {
 					try {
-						hook.code().invokeWithArguments(arguments(hook.code(), object));
+						hook.run(object);
 					} catch (Throwable e) {
 						LOG.error("{} failed", hook.hook(), e);
 						if (problem == null) problem = new IllegalStateException(hook.hook() + ": " + e, e);

@@ -10,6 +10,7 @@ import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +32,10 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import org.spongepowered.asm.mixin.transformer.Config;
 import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 import org.spongepowered.asm.mixin.transformer.ext.Extensions;
+import org.spongepowered.asm.mixin.transformer.ext.IClassGenerator;
 import org.spongepowered.asm.mixin.transformer.ext.IExtension;
 import org.spongepowered.asm.mixin.transformer.ext.ITargetClassContext;
+import org.spongepowered.asm.service.ISyntheticClassInfo;
 import org.spongepowered.asm.util.ReEntranceLock;
 
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
@@ -70,6 +73,9 @@ final class LateMixins implements IExtension {
 	private final Method targets;
 	private final Field mixinsOfClass;
 	private final Field fieldsOfClass;
+	private final Map<?, ?> innerClasses;
+	private final Map<?, ?> innerNames;
+	private final Map<?, ?> madeClasses;
 	private int round;
 	private boolean applying;
 	/** Classes that other code has loaded, or is just loading. */
@@ -103,6 +109,11 @@ final class LateMixins implements IExtension {
 		nextMethod = field(mapper.getReturnType(), "nextUniqueMethodIndex");
 		nextField = field(mapper.getReturnType(), "nextUniqueFieldIndex");
 		launcher = field(FabricLauncherBase.class, "launcher");
+		Class<? extends IClassGenerator> inner = Class.forName(PACKAGE + "InnerClassGenerator").asSubclass(IClassGenerator.class);
+		innerClasses = (Map<?, ?>) field(inner, "innerClasses").get(extensions.getGenerator(inner));
+		innerNames = (Map<?, ?>) field(inner, "innerClassNames").get(extensions.getGenerator(inner));
+		Object made = extensions.getSyntheticClassRegistry();
+		madeClasses = (Map<?, ?>) field(made.getClass(), "classes").get(made);
 		extensions.add(this);
 		watch();
 	}
@@ -238,11 +249,21 @@ final class LateMixins implements IExtension {
 				for (Object mixin : (List<?>) list.get(config)) {
 					allMixins.remove(((IMixinInfo) mixin).getClassName());
 					for (Object target : (List<?>) targets.invoke(mixin)) ((Set<?>) mixinsOfClass.get(target)).remove(mixin);
+					forgetInnerClasses(mixin);
 				}
 			}
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	/** A mixin that is read again is another one for Mixin. It would not get the classes inside of it, because the first one has them. */
+	private void forgetInnerClasses(Object mixin) {
+		Set<String> names = innerClasses.values().stream().map(ISyntheticClassInfo.class::cast)
+				.filter(inner -> inner.getMixin() == mixin).map(ISyntheticClassInfo::getName).collect(Collectors.toSet());
+		innerClasses.keySet().removeAll(names);
+		innerNames.values().removeAll(names);
+		madeClasses.keySet().removeAll(names);
 	}
 
 	/** @return the mixins of all mods for this class */
@@ -270,7 +291,7 @@ final class LateMixins implements IExtension {
 	void apply(ClassNode node, SortedSet<IMixinInfo> mixins) throws NotLiveException {
 		applying = true;
 		round++;
-		List<MethodNode> closed = closeAgain(node);
+		Map<MethodNode, Integer> closed = closeAgain(node);
 		try {
 			for (IMixinInfo mixin : mixins) forgetNames(mixin);
 			Object context = newContext.newInstance(environment, extensions, session, node.name.replace('/', '.'), node, mixins);
@@ -281,21 +302,27 @@ final class LateMixins implements IExtension {
 		} catch (ReflectiveOperationException e) {
 			throw new NotLiveException("Mixin does not apply mixins now", e);
 		} finally {
-			for (MethodNode method : closed) method.access = method.access & ~Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED;
+			closed.forEach((method, open) -> method.access = method.access & ~Opcodes.ACC_PRIVATE | open);
 			applying = false;
 		}
 	}
 
-	/** Mixin only finds the private methods of a class if they still say that they are, and {@link OpenGame} has changed that. */
-	private static List<MethodNode> closeAgain(ClassNode node) {
+	/**
+	 * Mixin only finds the private methods of a class if they still say that they are. {@link OpenGame} has changed that,
+	 * and so have mods that joined after Mixin has read the class.
+	 *
+	 * @return how open they were
+	 */
+	private static Map<MethodNode, Integer> closeAgain(ClassNode node) {
 		ClassInfo info = ClassInfo.forName(node.name);
-		List<MethodNode> closed = new ArrayList<>();
+		Map<MethodNode, Integer> closed = new HashMap<>();
 		for (MethodNode method : node.methods) {
-			if (info == null || (method.access & Opcodes.ACC_PROTECTED) == 0) continue;
-			ClassInfo.Method known = info.findMethod(method.name, method.desc, ClassInfo.INCLUDE_ALL);
+			int open = method.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED);
+			if (info == null || open == 0) continue;
+			ClassInfo.Method known = info.findMethod(method.name, method.desc, ClassInfo.INCLUDE_ALL | ClassInfo.INCLUDE_INITIALISERS);
 			if (known == null || !known.isPrivate()) continue;
-			method.access = method.access & ~Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE;
-			closed.add(method);
+			method.access = method.access & ~open | Opcodes.ACC_PRIVATE;
+			closed.put(method, open);
 		}
 		return closed;
 	}

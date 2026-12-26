@@ -132,7 +132,29 @@ public final class Boost {
 
 	/** All of them or none. */
 	static synchronized void replace(Map<Class<?>, byte[]> code) throws UnmodifiableClassException, ClassNotFoundException {
-		instrumentation.redefineClasses(code.entrySet().stream()
-				.map(entry -> new ClassDefinition(entry.getKey(), entry.getValue())).toArray(ClassDefinition[]::new));
+		try {
+			instrumentation.redefineClasses(code.entrySet().stream()
+					.map(entry -> new ClassDefinition(entry.getKey(), entry.getValue())).toArray(ClassDefinition[]::new));
+		} catch (ClassFormatError e) {
+			throw explain(code.values(), e);
+		}
+	}
+
+	/** Java only says what is wrong with a class when it loads one, so it gets each of them again where nobody uses them. */
+	private static ClassFormatError explain(Collection<byte[]> code, ClassFormatError unclear) {
+		for (byte[] each : code) {
+			try {
+				new ClassLoader(Boost.class.getClassLoader()) {
+					void load() {
+						defineClass(null, each, 0, each.length);
+					}
+				}.load();
+			} catch (ClassFormatError e) {
+				return e;
+			} catch (LinkageError e) {
+				// so it can be read
+			}
+		}
+		return unclear;
 	}
 }

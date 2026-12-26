@@ -91,6 +91,19 @@ public final class Links {
 	}
 
 	/**
+	 * The start of a constructor. An object that has not been here is older than the mod.
+	 *
+	 * @param field name and desc of one of the fields that the mod has added
+	 */
+	public static CallSite created(Lookup caller, String name, MethodType type, String owner, String field) throws ReflectiveOperationException {
+		Shape shape = shape(caller, owner);
+		for (Slots slots : shape == null ? List.<Slots>of() : shape.slots) {
+			if (slots.names().contains(field)) return new ConstantCallSite(slots.created().asType(type));
+		}
+		throw new NoSuchFieldError(owner + '.' + field);
+	}
+
+	/**
 	 * A member of a loaded class that is not public. With the mod there from the start it would be, or the code would sit
 	 * in the class itself.
 	 *

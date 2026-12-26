@@ -17,6 +17,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
+import net.fabricmc.loader.api.metadata.ModDependency;
 import net.fabricmc.loader.impl.ModContainerImpl;
 
 /** The first moments of mods that have just joined. A mod that fails stays off, and so does everything that needs it. */
@@ -52,8 +53,8 @@ final class Start {
 		for (String id : ids) wakeWhatItNeeds(id);
 		running = true;
 		try {
-			start("main", ModInitializer.class, ModInitializer::onInitialize);
-			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
+			start("main", "onInitialize", ModInitializer.class, ModInitializer::onInitialize);
+			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", "onInitializeClient", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
 		} finally {
 			finish();
 			running = false;
@@ -92,10 +93,28 @@ final class Start {
 		}
 	}
 
-	private <T> void start(String key, Class<T> type, Consumer<T> initialize) {
+	/** @param method what {@code initialize} calls */
+	private <T> void start(String key, String method, Class<T> type, Consumer<T> initialize) {
+		for (ModContainerImpl mod : mods) attempt(mod.getMetadata().getId(), () -> letLibrariesStart(mod, key, method));
 		for (EntrypointContainer<T> entry : FabricLoader.getInstance().getEntrypointContainers(key, type)) {
 			String id = entry.getProvider().getMetadata().getId();
 			if (ids.contains(id) && !isBroken(id)) attempt(id, () -> initialize.accept(entry.getEntrypoint()));
+		}
+	}
+
+	/** Those that run already. A new one looks for the mods that use it by itself. */
+	private void letLibrariesStart(ModContainerImpl mod, String key, String method) throws Throwable {
+		Set<String> libraries = new LinkedHashSet<>();
+		for (ModDependency each : mod.getMetadata().getDependencies()) {
+			if (each.getKind().isPositive()) FabricLoader.getInstance().getModContainer(each.getModId()).ifPresent(library -> libraries.add(library.getMetadata().getId()));
+		}
+		libraries.removeAll(ids);
+		for (String library : libraries) {
+			for (LibraryCall call : LibraryCall.of((ModContainerImpl) FabricLoader.getInstance().getModContainer(library).orElseThrow(), key, method)) {
+				for (EntrypointContainer<?> entry : FabricLoader.getInstance().getEntrypointContainers(call.key(), call.type())) {
+					if (entry.getProvider() == mod) call.body().invoke(entry.getEntrypoint());
+				}
+			}
 		}
 	}
 
@@ -105,7 +124,7 @@ final class Start {
 	}
 
 	private interface Step {
-		void run() throws Exception;
+		void run() throws Throwable;
 	}
 
 	/** The game goes on, no matter what a mod throws. */
