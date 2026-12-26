@@ -5,6 +5,7 @@ import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -60,31 +61,57 @@ final class LoaderAccess {
 	}
 
 	/**
-	 * From now on the loader knows these mods. Other threads may be going through its list, so it gets a new one.
+	 * From now on the loader knows these mods and no longer the old copies, also not their entrypoints. Other threads may
+	 * be going through its lists, so it gets new ones.
 	 *
-	 * @return forgets them again
+	 * @return puts everything back
 	 */
-	static Runnable register(List<ModContainerImpl> added) throws ReflectiveOperationException {
+	static Runnable register(List<ModContainerImpl> added, List<ModContainerImpl> gone) throws ReflectiveOperationException {
 		Field list = field(FabricLoaderImpl.class, "mods");
 		@SuppressWarnings("unchecked")
 		Map<String, ModContainerImpl> byId = (Map<String, ModContainerImpl>) field(FabricLoaderImpl.class, "modMap").get(LOADER);
 		@SuppressWarnings("unchecked")
 		List<ModContainerImpl> before = (List<ModContainerImpl>) list.get(LOADER);
 		List<ModContainerImpl> after = new ArrayList<>(before);
+		after.removeAll(gone);
 		after.addAll(added);
+		Runnable entries = removeEntrypoints(gone);
 		list.set(LOADER, after);
+		Map<String, ModContainerImpl> names = new HashMap<>(byId);
+		byId.values().removeAll(gone);
 		for (ModContainerImpl mod : added) {
 			byId.put(mod.getMetadata().getId(), mod);
 			mod.getMetadata().getProvides().forEach(name -> byId.put(name, mod));
 		}
 		return () -> {
 			byId.values().removeAll(added);
+			byId.putAll(names);
+			entries.run();
 			try {
 				list.set(LOADER, before);
 			} catch (IllegalAccessException e) {
 				throw new IllegalStateException(e); // it was possible a moment ago
 			}
 		};
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Runnable removeEntrypoints(List<ModContainerImpl> gone) throws ReflectiveOperationException {
+		Object storage = field(FabricLoaderImpl.class, "entrypointStorage").get(LOADER);
+		Map<String, List<Object>> byKey = (Map<String, List<Object>>) field(EntrypointStorage.class, "entryMap").get(storage);
+		Map<String, List<Object>> before = new HashMap<>();
+		for (Map.Entry<String, List<Object>> each : byKey.entrySet()) {
+			List<Object> kept = new ArrayList<>();
+			for (Object entry : each.getValue()) {
+				Method mod = entry.getClass().getDeclaredMethod("getModContainer");
+				mod.setAccessible(true);
+				if (!gone.contains(mod.invoke(entry))) kept.add(entry);
+			}
+			if (kept.size() == each.getValue().size()) continue;
+			before.put(each.getKey(), each.getValue());
+			each.setValue(kept);
+		}
+		return () -> byKey.putAll(before);
 	}
 
 	/** Creates the languages a mod brings along. */

@@ -187,8 +187,37 @@ public final class Installer {
 			Cargo cargo = new Cargo(JarInfo.read(jar));
 			cargo.isDared = isDared;
 			cargo.jars.add(jar);
+			if (runs(cargo.mod) && !isRunning(cargo.mod, jar)) return replace(cargo);
 			return check(cargo, List.of(cargo.mod));
 		});
+	}
+
+	/** A running mod starts over, so that it reads its settings again. */
+	public CompletableFuture<Report> reload(String modId) {
+		return start(() -> {
+			Path jar = changes.jarOf(modId).orElseThrow(() -> new IOException(modId + " has no file of its own"));
+			String name = JarInfo.read(jar).name();
+			step = "Checking " + name;
+			startBoost();
+			NewMods found = changes.lookAgain(List.of(jar));
+			return () -> report(name, changes.reload(found));
+		});
+	}
+
+	/** The jar of another version is in the folder for mods beside the running one. */
+	private Work<Report> replace(Cargo cargo) throws IOException, NotLiveException {
+		step = "Checking " + cargo.mod.name();
+		startBoost();
+		NewMods found = changes.lookAgain(cargo.jars);
+		return () -> report(cargo.mod.name(), changes.replace(found, List.of()));
+	}
+
+	private void startBoost() throws IOException {
+		if (boost.getAsBoolean()) Boost.start(game.resolve("livemods"));
+	}
+
+	private static Report report(String mod, Outcome outcome) {
+		return new Report(mod, outcome, outcome.missing().isEmpty() ? null : failed(outcome.problems()));
 	}
 
 	/** A jar the loader ignores gets its real name back and joins. */
@@ -217,7 +246,7 @@ public final class Installer {
 			if (runs(about)) Files.delete(file); // the source did not know that it is there
 			else fresh.put(file, about);
 		}
-		if (runs(first)) return () -> update(first, List.copyOf(fresh.keySet()));
+		if (runs(first)) return update(first, List.copyOf(fresh.keySet()));
 
 		Cargo cargo = new Cargo(first);
 		Map<String, Path> stored = library.stored();
@@ -235,12 +264,67 @@ public final class Installer {
 		return FabricLoader.getInstance().isModLoaded(mod.id());
 	}
 
-	private Report update(JarInfo mod, List<Path> fresh) throws IOException {
-		String running = FabricLoader.getInstance().getModContainer(mod.id()).orElseThrow().getMetadata().getVersion().getFriendlyString();
-		if (running.equals(mod.version())) throw new IOException(mod.name() + " " + running + " is running already");
+	/** Whether exactly this file runs, or the version in it and no file says whether it is the same. */
+	private boolean isRunning(JarInfo mod, Path jar) throws IOException {
+		Path running = changes.jarOf(mod.id()).orElse(null);
+		if (running != null) return Files.mismatch(running, jar) == -1;
+		return version(mod.id()).equals(mod.version());
+	}
+
+	private static String version(String mod) {
+		return FabricLoader.getInstance().getModContainer(mod).orElseThrow().getMetadata().getVersion().getFriendlyString();
+	}
+
+	/** Another version of a running mod takes its place at once, and with the next start if that cannot be. */
+	private Work<Report> update(JarInfo mod, List<Path> fresh) throws IOException {
+		String running = version(mod.id());
+		if (isRunning(mod, fresh.get(0))) throw new IOException(mod.name() + " " + running + " is running already");
+		if (changes.jarOf(mod.id()).filter(jar -> !changes.movesAtExit().containsKey(jar)).isEmpty()) {
+			throw new IOException(mod.name() + " cannot be replaced, its file is somewhere else or changes already");
+		}
+		step = "Checking " + mod.name();
+		Cargo cargo = new Cargo(mod);
+		List<Move> brought = new ArrayList<>();
+		boolean isFine = false;
+		try {
+			for (Path file : fresh) {
+				brought.add(changes.bring(file));
+				cargo.jars.add(changes.fileOf(brought.get(brought.size() - 1)));
+			}
+			List<JarInfo> about = new ArrayList<>();
+			for (Path jar : cargo.jars) about.add(JarInfo.read(jar));
+			wakeNeeds(cargo, about);
+			startBoost();
+			NewMods found = changes.lookAgain(cargo.jars);
+			isFine = true;
+			return () -> swap(cargo, found, brought, fresh, running);
+		} catch (NotLiveException e) {
+			isFine = true;
+			takeBack(cargo, brought);
+			return () -> updateLater(mod, fresh, running);
+		} finally {
+			if (!isFine) takeBack(cargo, brought);
+		}
+	}
+
+	private Report swap(Cargo cargo, NewMods found, List<Move> brought, List<Path> fresh, String running) throws IOException {
+		try {
+			return report(cargo.mod.name(), changes.replace(found, cargo.moved));
+		} catch (NotLiveException e) {
+			takeBack(cargo, brought);
+			return updateLater(cargo.mod, fresh, running);
+		}
+	}
+
+	private Report updateLater(JarInfo mod, List<Path> fresh, String running) throws IOException {
 		Outcome outcome = changes.update(mod.id(), fresh)
 				.orElseThrow(() -> new IOException(mod.name() + " cannot be replaced, its file is somewhere else or changes already"));
 		return new Report(mod.name(), outcome, "Version " + mod.version() + " takes the place of " + running);
+	}
+
+	private void takeBack(Cargo cargo, List<Move> brought) throws IOException {
+		for (Move move : brought) changes.takeBack(move);
+		goBack(cargo);
 	}
 
 	private Work<Report> check(Cargo cargo, Collection<JarInfo> mods) throws IOException {

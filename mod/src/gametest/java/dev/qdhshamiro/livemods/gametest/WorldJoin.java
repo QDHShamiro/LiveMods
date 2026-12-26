@@ -16,14 +16,17 @@ import java.util.stream.Stream;
 import com.google.gson.GsonBuilder;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.loader.api.FabricLoader;
 
 import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.Installer.Report;
+import dev.qdhshamiro.livemods.engine.library.JarInfo;
 
 /**
  * Adds the mods in the folder {@code late} one after the other while a world is open, like a player. {@link JoinCheck} looks
- * whether a mod fits into the game, this one whether it also starts and the game goes on with it.
+ * whether a mod fits into the game, this one whether it also starts and the game goes on with it. A mod that runs already
+ * in another version is replaced by the one in {@code late}.
  */
 final class WorldJoin {
 	/**
@@ -134,6 +137,9 @@ final class WorldJoin {
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);
 		if (!ToggleTest.isDrawn(context)) notes.add("nothing is drawn any more");
+		JarInfo wanted = JarInfo.read(late);
+		String runs = FabricLoader.getInstance().getModContainer(wanted.id()).map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("none");
+		if (!runs.equals(wanted.version())) notes.add("the game has version " + runs + " and not " + wanted.version());
 		notes.addAll(log.take());
 		return new Result(null, null, notes.stream().distinct().toList());
 	}
