@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods.gametest;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -36,6 +37,18 @@ final class LateChecks {
 		AddingChecks.command(context, "livemods on " + Late.ID);
 		equal("switched on again", Seen.all(true), look(context));
 		equal("not told twice", List.of(1, 1, 1, chunks), List.of(Late.clientStarts, Late.serverStarts, Late.reads, Late.chunks));
+		fail(context, "the game", wanted -> Late.failsGame = wanted);
+		fail(context, "the world", wanted -> Late.failsWorld = wanted);
+	}
+
+	/** The game goes on without the mod, and the player may try it again. */
+	private static void fail(ClientGameTestContext context, String what, Consumer<Boolean> broken) {
+		broken.accept(true);
+		context.waitTicks(10);
+		equal("after an error in " + what, Seen.all(false), look(context));
+		broken.accept(false);
+		AddingChecks.command(context, "livemods on " + Late.ID);
+		equal("on again after an error in " + what, Seen.all(true), look(context));
 	}
 
 	/** The world and the player have to agree on an item that came late. */

@@ -78,7 +78,7 @@ def main():
     parser.add_argument("--join-world", action="store_true", help="open a world and then add the mods of --with, like a player")
     parser.add_argument("--later", nargs="*", default=[], help="with --join-world: jars that are added in the world, * works")
     parser.add_argument("--beside", action="store_true", help="only check that the next game loads next to this one and takes over")
-    parser.add_argument("--rescue", choices=("throw", "halt", "hang"),
+    parser.add_argument("--rescue", choices=("halt", "hang"),
                         help="only check that the game comes back without a mod that breaks it like this")
     parser.add_argument("--print", action="store_true", help="only show the command")
     args = parser.parse_args()

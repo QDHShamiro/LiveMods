@@ -19,6 +19,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 
 import dev.qdhshamiro.livemods.engine.boost.Boost;
+import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.engine.load.Joined;
@@ -34,11 +35,12 @@ import dev.qdhshamiro.livemods.part.MissedCreation;
 public final class JoinCheck implements PreLaunchEntrypoint {
 	/**
 	 * @param problem why it needs a restart, null if it joined
+	 * @param waits   hooks that only work from the next start on
 	 * @param notes   what went wrong at its start
 	 */
-	private record Result(List<String> mods, String problem, double ms, int hooks, List<String> open, List<String> broken, List<String> notes) {
+	private record Result(List<String> mods, String problem, double ms, int hooks, List<String> open, List<String> broken, List<String> waits, List<String> notes) {
 		static Result restart(String problem) {
-			return new Result(List.of(), problem, 0, 0, List.of(), List.of(), List.of());
+			return new Result(List.of(), problem, 0, 0, List.of(), List.of(), List.of(), List.of());
 		}
 	}
 
@@ -112,7 +114,8 @@ public final class JoinCheck implements PreLaunchEntrypoint {
 			List<String> mods = List.copyOf(found.ids());
 			List<String> broken = mods.stream().flatMap(mod -> HookRegistry.of(mod).stream()).map(hook -> hook.target()).distinct().map(Audit::verify).filter(Objects::nonNull).toList();
 			return new Result(mods, null, joined.nanos() / 1e6, mods.stream().mapToInt(mod -> HookRegistry.of(mod).size()).sum(),
-					mods.stream().flatMap(mod -> HookRegistry.open(mod).stream()).map(Object::toString).toList(), broken, joined.problems());
+					mods.stream().flatMap(mod -> HookRegistry.open(mod).stream()).map(Object::toString).toList(), broken,
+					mods.stream().flatMap(mod -> LateMods.skipped(mod).stream()).toList(), joined.problems());
 		} catch (NotLiveException e) {
 			System.out.println("restart: " + jar.getFileName() + ": " + e.getMessage());
 			if (e.getCause() != null) e.getCause().printStackTrace(System.out);

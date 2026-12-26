@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods.engine.boost;
 
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodHandles.Lookup;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
@@ -14,6 +15,8 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 
+import dev.qdhshamiro.livemods.engine.owner.ModOwners;
+
 /**
  * A loaded class of the game that mods joined later. Java lets a loaded class change what its methods do, but not which
  * members it has. So everything new lives next to it: methods in a hidden class with the same rights, fields in {@link Slots}.
@@ -21,6 +24,8 @@ import org.objectweb.asm.tree.ClassNode;
 final class Shape {
 	/** In front of the name of a method whose code had to move. */
 	private static final String OWN = "livemods$own$";
+	/** The method that prepares the added fields of an object. */
+	static final String FIELDS = "livemods$fields";
 
 	/** A method that was added. {@code desc} is what the mod sees, {@code movedDesc} takes the object first. */
 	record Added(String name, String desc, String movedDesc, int access) {
@@ -59,7 +64,11 @@ final class Shape {
 	/** By name and desc of a method that stays closed, the classes of mods that have their own version of it. */
 	final Map<String, Set<String>> replaced = new HashMap<>();
 	/** The hidden class with the added methods. */
-	Lookup code;
+	volatile Lookup code;
+	/** What it is made of. */
+	byte[] hidden;
+	/** The fields that it prepares, null if there are none. */
+	Slots prepares;
 
 	Shape(Class<?> type, byte[] original) {
 		this(type, original, Reshaper.read(original, ClassReader.SKIP_CODE), original);
@@ -124,6 +133,15 @@ final class Shape {
 			if (some.indexOf(name, desc) >= 0) return some;
 		}
 		return null;
+	}
+
+	/** Java checks the hidden class. Nothing uses it yet, unless there was one with the same code. */
+	void define() throws ReflectiveOperationException {
+		Lookup next = MethodHandles.privateLookupIn(type, MethodHandles.lookup()).defineHiddenClass(hidden, false, Lookup.ClassOption.NESTMATE);
+		next.ensureInitialized(next.lookupClass());
+		if (prepares != null) prepares.setup(next.findStatic(next.lookupClass(), FIELDS, MethodType.methodType(void.class, type)));
+		code = next;
+		for (Added added : methods.values()) ModOwners.moved(type.getName(), added.name, added.desc, next.lookupClass().getName(), added.movedDesc);
 	}
 
 	MethodHandle find(Added method) throws ReflectiveOperationException {

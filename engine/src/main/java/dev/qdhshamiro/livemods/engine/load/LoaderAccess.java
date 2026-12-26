@@ -126,7 +126,9 @@ final class LoaderAccess {
 	static void addEntrypoints(ModContainerImpl mod) throws Exception {
 		EntrypointStorage storage = (EntrypointStorage) field(FabricLoaderImpl.class, "entrypointStorage").get(LOADER);
 		for (String key : mod.getMetadata().getEntrypointKeys()) {
-			for (EntrypointMetadata entry : mod.getMetadata().getEntrypoints(key)) storage.add(mod, key, entry, adapters());
+			for (EntrypointMetadata entry : mod.getMetadata().getEntrypoints(key)) {
+				if (!LiveLoader.ONLY_FOR_THE_START.contains(entry.getValue())) storage.add(mod, key, entry, adapters());
+			}
 		}
 	}
 }

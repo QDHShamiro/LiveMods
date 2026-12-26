@@ -26,6 +26,7 @@ import java.util.stream.Stream;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.mixin.FabricUtil;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
@@ -38,6 +39,7 @@ import org.spongepowered.asm.mixin.transformer.ext.Extensions;
 import org.spongepowered.asm.mixin.transformer.ext.IClassGenerator;
 import org.spongepowered.asm.mixin.transformer.ext.IExtension;
 import org.spongepowered.asm.mixin.transformer.ext.ITargetClassContext;
+import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.util.ReEntranceLock;
 
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
@@ -47,6 +49,7 @@ import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 /** Lets Mixin take more mixins after the game has started. Mixin has no public way for that. */
 final class LateMixins implements IExtension {
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final String PACKAGE = "org.spongepowered.asm.mixin.transformer.";
 	private static LateMixins instance;
 
@@ -81,6 +84,8 @@ final class LateMixins implements IExtension {
 	/** Configs of copies that have been replaced, and what is in them. Their mixins go nowhere any more. */
 	private final List<Object> retired = new ArrayList<>();
 	private final Set<String> retiredMixins = new HashSet<>();
+	/** What Mixin has not used at the start and never will. */
+	private final Set<Config> unused = Set.copyOf(Mixins.getConfigs());
 	private int round;
 	private boolean applying;
 	/** Classes that other code has loaded, or is just loading. */
@@ -182,8 +187,22 @@ final class LateMixins implements IExtension {
 		return transformer;
 	}
 
+	/**
+	 * Some mods tell Mixin about their files on their own. After the start Mixin takes them for a mistake, and then no class
+	 * loads any more. So they are taken out before Mixin sees them.
+	 *
+	 * @return their names
+	 */
+	List<String> strays() {
+		List<String> names = Mixins.getConfigs().stream().filter(config -> !unused.contains(config)).map(Config::getName).toList();
+		forget(names);
+		return names;
+	}
+
 	/** Reads the configs. From now on their mixins go into every class that gets loaded. */
 	List<IMixinConfig> add(List<MixinFile> files) throws NotLiveException {
+		List<String> strays = strays();
+		if (!strays.isEmpty()) LOG.warn("Nobody uses {}, they came after the start of the game", strays);
 		Set<String> names = new HashSet<>();
 		for (MixinFile file : files) {
 			if (registered.contains(file.name()) || !names.add(file.name())) throw new NotLiveException("Its file " + file.name() + " was already used since the game started");
@@ -326,7 +345,10 @@ final class LateMixins implements IExtension {
 
 	/** Mixin forgets the files, so that they can join later. */
 	void remove(List<MixinFile> files) {
-		Set<String> names = files.stream().map(MixinFile::name).collect(Collectors.toSet());
+		forget(files.stream().map(MixinFile::name).toList());
+	}
+
+	private void forget(Collection<String> names) {
 		registered.removeAll(names);
 		known.keySet().removeAll(names);
 		Mixins.getConfigs().removeIf(config -> names.contains(config.getName()));

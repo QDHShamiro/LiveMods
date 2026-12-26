@@ -103,6 +103,7 @@ public final class Links {
 	public static CallSite member(Lookup caller, String name, MethodType type, String owner, String desc, int opcode, String from) throws ReflectiveOperationException {
 		Class<?> target = load(caller, owner);
 		Class<?> user = load(caller, from);
+		if (opcode == Opcodes.GETSTATIC || opcode == Opcodes.GETFIELD) Finals.reads(caller.lookupClass(), target, name, desc);
 		MethodType wanted = desc.startsWith("(") ? methodType(desc, target) : null;
 		ReflectiveOperationException problem;
 		try {
@@ -128,7 +129,7 @@ public final class Links {
 			case Opcodes.GETFIELD -> in.findGetter(owner, name, type.returnType());
 			case Opcodes.GETSTATIC -> in.findStaticGetter(owner, name, type.returnType());
 			case Opcodes.PUTFIELD -> findSetter(in, owner, name, type.parameterType(1));
-			case Opcodes.PUTSTATIC -> in.findStaticSetter(owner, name, type.parameterType(0));
+			case Opcodes.PUTSTATIC -> findStaticSetter(in, owner, name, type.parameterType(0));
 			case Opcodes.INVOKESTATIC -> in.findStatic(owner, name, wanted);
 			case Opcodes.INVOKESPECIAL -> in.findSpecial(owner, name, wanted, in.lookupClass());
 			case Opcodes.NEW -> in.findConstructor(owner, wanted);
@@ -141,11 +142,25 @@ public final class Links {
 		try {
 			return in.findSetter(owner, name, type);
 		} catch (IllegalAccessException isFinal) {
+			if (owner.isRecord() && Finals.isReady()) return Finals.setter(owner, name, type, false);
 			Field field = owner.getDeclaredField(name);
-			if (Modifier.isStatic(field.getModifiers())) throw isFinal;
 			field.setAccessible(true);
 			return in.unreflectSetter(field);
 		}
+	}
+
+	private static MethodHandle findStaticSetter(Lookup in, Class<?> owner, String name, Class<?> type) throws ReflectiveOperationException {
+		try {
+			return in.findStaticSetter(owner, name, type);
+		} catch (IllegalAccessException isFinal) {
+			if (!Finals.isReady()) throw isFinal;
+			return Finals.setter(owner.getDeclaredField(name).getDeclaringClass(), name, type, true);
+		}
+	}
+
+	/** Where a statement from the start of a class writes its static field, when it runs once more. */
+	public static CallSite again(Lookup caller, String name, MethodType type, String owner) throws ReflectiveOperationException {
+		return new ConstantCallSite(Finals.again(load(caller, owner), name, type.parameterType(0)));
 	}
 
 	/** A lambda or something similar whose code is an added method. */

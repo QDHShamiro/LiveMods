@@ -89,6 +89,21 @@ final class World {
 		ducks.addAll(shape.interfaces);
 	}
 
+	/**
+	 * Java cannot forget what it has compiled of a hidden class, so the same code goes into a new one.
+	 *
+	 * @param again gets the class whose calls have to find the new one
+	 * @return false if this class is not in use, or from somebody else
+	 */
+	boolean renew(Class<?> hidden, Set<Class<?>> again) throws ReflectiveOperationException {
+		int end = hidden.getName().indexOf(Reshaper.HIDDEN + '/');
+		Shape shape = end < 0 ? null : shapes.get(hidden.getName().substring(0, end).replace('.', '/'));
+		if (shape == null || shape.code.lookupClass() != hidden) return false;
+		shape.define();
+		again.add(shape.type);
+		return true;
+	}
+
 	/** An interface that some objects have although Java does not know it. */
 	boolean isDuck(String name) {
 		return ducks.contains(name);

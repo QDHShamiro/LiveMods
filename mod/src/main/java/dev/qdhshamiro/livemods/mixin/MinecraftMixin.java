@@ -1,5 +1,8 @@
 package dev.qdhshamiro.livemods.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.CrashReport;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.main.GameConfig;
 
@@ -10,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.qdhshamiro.livemods.part.MissedCreation;
 import dev.qdhshamiro.livemods.restart.GameRestart;
+import dev.qdhshamiro.livemods.restart.KeepGoing;
 
 /** Runs before other mods, so that a switched off mod can still save its settings. */
 @Mixin(value = Minecraft.class, priority = 500)
@@ -27,6 +31,21 @@ abstract class MinecraftMixin {
 	@Inject(method = "runTick", at = @At("HEAD"))
 	private void livemods$beat(CallbackInfo info) {
 		GameRestart.rescue().beat();
+	}
+
+	@WrapOperation(method = "run", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;runTick(Z)V"))
+	private void livemods$keepGoing(Minecraft client, boolean advance, Operation<Void> tick) {
+		try {
+			tick.call(client, advance);
+		} catch (RuntimeException | Error problem) {
+			if (!KeepGoing.afterFrame(problem)) throw problem;
+		}
+	}
+
+	/** A thread that builds chunks has an error, and the game would end in the next frame. */
+	@Inject(method = "delayCrash", at = @At("HEAD"), cancellable = true)
+	private void livemods$keepGoing(CrashReport report, CallbackInfo info) {
+		if (KeepGoing.after(report.getException())) info.cancel();
 	}
 
 	/** The player or the game has decided to end. A crash does not come through here. */

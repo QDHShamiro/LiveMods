@@ -20,6 +20,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 //?}
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 //? if >=1.21.9 {
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 //?} else {
@@ -64,7 +65,10 @@ public final class Late implements ClientModInitializer {
 	public static volatile int frames;
 	/** Counted by the mixin in a class that has been in use for long. */
 	public static volatile int mixinTicks;
-	/** For the test of the rescue: what it does wrong some ticks into a world, {@code throw}, {@code halt} or {@code hang}. */
+	/** Whether every tick of the game or of its world fails. */
+	public static volatile boolean failsGame;
+	public static volatile boolean failsWorld;
+	/** For the test of the rescue: what it does wrong some ticks into a world, {@code halt} or {@code hang}. */
 	private static final String BREAK = System.getProperty("livemods.test.break");
 	private static final int BREAK_AFTER = 40;
 	private static int calmTicks;
@@ -87,8 +91,11 @@ public final class Late implements ClientModInitializer {
 		// behind a loading screen the game may stand still much longer
 		if (client.level == null || client.getOverlay() != null || ++calmTicks != BREAK_AFTER) return;
 		if (BREAK.equals("halt")) Runtime.getRuntime().halt(1);
-		if (BREAK.equals("hang")) hang();
-		throw new IllegalStateException("livemods-late breaks the game on purpose");
+		hang();
+	}
+
+	private static void fail(boolean wanted) {
+		if (wanted) throw new IllegalStateException("livemods-late fails on purpose");
 	}
 
 	private static void hang() {
@@ -114,6 +121,8 @@ public final class Late implements ClientModInitializer {
 		ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> chunks++);
 		ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> entities++);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> ticks++);
+		ClientTickEvents.END_CLIENT_TICK.register(client -> fail(failsGame));
+		ServerTickEvents.END_SERVER_TICK.register(server -> fail(failsWorld));
 		if (BREAK != null) ClientTickEvents.END_CLIENT_TICK.register(Late::breakTheGame);
 		//? if <1.21.4
 		//HudRenderCallback.EVENT.register((graphics, tick) -> frames++);

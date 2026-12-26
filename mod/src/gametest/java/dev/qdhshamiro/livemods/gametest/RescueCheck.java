@@ -18,7 +18,7 @@ import dev.qdhshamiro.livemods.LiveMods;
 import dev.qdhshamiro.livemods.engine.restart.Rescue;
 
 /**
- * With {@code -Dlivemods.test.break=throw|halt|hang} the late mod joins a world and then breaks the game. The game that
+ * With {@code -Dlivemods.test.break=halt|hang} the late mod joins a world and then breaks the game. The game that
  * the rescue has started writes down what it found.
  */
 final class RescueCheck {

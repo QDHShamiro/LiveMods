@@ -9,6 +9,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 
 import dev.qdhshamiro.livemods.command.LiveModsCommand;
+import dev.qdhshamiro.livemods.engine.board.SafetyNet;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.compat.IrisShaders;
@@ -86,6 +87,7 @@ public final class LiveMods implements ClientModInitializer {
 		// the session comes late, a mod that joins again wants its keys, packets and commands back
 		List.of(new Libraries(Minecraft::getInstance), new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new HudPart(), new RegistryPart(), new IrisShaders(), new ChunkPart(),
 				new MissedCreation(), new MissedStart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
+		SafetyNet.tell(text -> desk().tell(text));
 		MissedCreation.prepare();
 		LiveModsCommand.register();
 		Entrances.register();

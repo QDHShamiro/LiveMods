@@ -19,6 +19,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
 
 import dev.qdhshamiro.livemods.LiveMods;
+import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.Installer.Report;
 import dev.qdhshamiro.livemods.engine.library.JarInfo;
@@ -32,15 +33,18 @@ final class WorldJoin {
 	/**
 	 * @param problem why it needs a restart, null if it joined
 	 * @param crash   what ended the game, null if it goes on
+	 * @param waits   hooks that only work from the next start on
 	 * @param notes   errors since it joined
 	 */
-	private record Result(String problem, String crash, List<String> notes) {
+	private record Result(String problem, String crash, List<String> waits, List<String> notes) {
 	}
 
 	private static final int TICKS = 20;
 	/** Even many textures are there after a part of it. */
 	private static final Duration STILL = Duration.ofSeconds(90);
 	private static final int DEEP = 12;
+	/** What {@link dev.qdhshamiro.livemods.engine.board.SafetyNet} says about a mod it had to turn off. */
+	private static final String CAUGHT = "made an error and went off again";
 	/** Fabric's words for a mod that is not in the game. */
 	private static final String MISSING = "which is missing";
 
@@ -74,7 +78,7 @@ final class WorldJoin {
 			for (Path jar : List.copyOf(waiting)) {
 				String name = jar.getFileName().toString();
 				// stays like this if the game does not survive it
-				write(name, new Result(null, "the game ended when it was added", List.of()));
+				write(name, new Result(null, "the game ended when it was added", List.of(), List.of()));
 				since = System.nanoTime();
 				current = name;
 				Result result = join(jar);
@@ -108,7 +112,7 @@ final class WorldJoin {
 					for (StackTraceElement line : thread.getValue()) System.out.println("\tat " + line);
 					if (thread.getKey().getName().equals("Render thread")) where = Stream.of(thread.getValue()).limit(DEEP).map(StackTraceElement::toString).collect(Collectors.joining(" < "));
 				}
-				write(jar, new Result(null, "the game stood still at " + where, List.of()));
+				write(jar, new Result(null, "the game stood still at " + where, List.of(), List.of()));
 				System.out.flush();
 				Runtime.getRuntime().halt(1);
 			}
@@ -122,17 +126,21 @@ final class WorldJoin {
 		Path jar = AddingChecks.MODS.resolve(late.getFileName());
 		Files.copy(late, jar, StandardCopyOption.REPLACE_EXISTING);
 		String problem;
+		List<String> waits = new ArrayList<>();
 		List<String> notes = new ArrayList<>();
 		try {
 			Report added = AddingChecks.join(context, jar);
 			problem = added.later();
-			if (added.outcome() != null) notes.addAll(added.outcome().problems());
+			if (added.outcome() != null) {
+				notes.addAll(added.outcome().problems());
+				for (String mod : added.outcome().change().on()) waits.addAll(LateMods.skipped(mod));
+			}
 		} catch (CompletionException e) {
 			problem = Installer.reason(e);
 		}
 		if (problem != null) {
 			Files.deleteIfExists(jar);
-			return new Result(problem, null, notes);
+			return new Result(problem, null, waits, notes);
 		}
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);
@@ -141,7 +149,8 @@ final class WorldJoin {
 		String runs = FabricLoader.getInstance().getModContainer(wanted.id()).map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("none");
 		if (!runs.equals(wanted.version())) notes.add("the game has version " + runs + " and not " + wanted.version());
 		notes.addAll(log.take());
-		return new Result(null, null, notes.stream().distinct().toList());
+		String error = notes.stream().filter(note -> note.contains(CAUGHT)).findFirst().orElse(null);
+		return new Result(error, null, waits, notes.stream().distinct().toList());
 	}
 
 	private synchronized void put(String jar, Result result) {
