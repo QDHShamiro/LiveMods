@@ -31,8 +31,10 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import org.spongepowered.asm.mixin.transformer.Config;
 import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 import org.spongepowered.asm.mixin.transformer.ext.Extensions;
+import org.spongepowered.asm.mixin.transformer.ext.IClassGenerator;
 import org.spongepowered.asm.mixin.transformer.ext.IExtension;
 import org.spongepowered.asm.mixin.transformer.ext.ITargetClassContext;
+import org.spongepowered.asm.service.ISyntheticClassInfo;
 import org.spongepowered.asm.util.ReEntranceLock;
 
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
@@ -70,6 +72,9 @@ final class LateMixins implements IExtension {
 	private final Method targets;
 	private final Field mixinsOfClass;
 	private final Field fieldsOfClass;
+	private final Map<?, ?> innerClasses;
+	private final Map<?, ?> innerNames;
+	private final Map<?, ?> madeClasses;
 	private int round;
 	private boolean applying;
 	/** Classes that other code has loaded, or is just loading. */
@@ -103,6 +108,11 @@ final class LateMixins implements IExtension {
 		nextMethod = field(mapper.getReturnType(), "nextUniqueMethodIndex");
 		nextField = field(mapper.getReturnType(), "nextUniqueFieldIndex");
 		launcher = field(FabricLauncherBase.class, "launcher");
+		Class<? extends IClassGenerator> inner = Class.forName(PACKAGE + "InnerClassGenerator").asSubclass(IClassGenerator.class);
+		innerClasses = (Map<?, ?>) field(inner, "innerClasses").get(extensions.getGenerator(inner));
+		innerNames = (Map<?, ?>) field(inner, "innerClassNames").get(extensions.getGenerator(inner));
+		Object made = extensions.getSyntheticClassRegistry();
+		madeClasses = (Map<?, ?>) field(made.getClass(), "classes").get(made);
 		extensions.add(this);
 		watch();
 	}
@@ -238,11 +248,21 @@ final class LateMixins implements IExtension {
 				for (Object mixin : (List<?>) list.get(config)) {
 					allMixins.remove(((IMixinInfo) mixin).getClassName());
 					for (Object target : (List<?>) targets.invoke(mixin)) ((Set<?>) mixinsOfClass.get(target)).remove(mixin);
+					forgetInnerClasses(mixin);
 				}
 			}
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	/** A mixin that is read again is another one for Mixin. It would not get the classes inside of it, because the first one has them. */
+	private void forgetInnerClasses(Object mixin) {
+		Set<String> names = innerClasses.values().stream().map(ISyntheticClassInfo.class::cast)
+				.filter(inner -> inner.getMixin() == mixin).map(ISyntheticClassInfo::getName).collect(Collectors.toSet());
+		innerClasses.keySet().removeAll(names);
+		innerNames.values().removeAll(names);
+		madeClasses.keySet().removeAll(names);
 	}
 
 	/** @return the mixins of all mods for this class */

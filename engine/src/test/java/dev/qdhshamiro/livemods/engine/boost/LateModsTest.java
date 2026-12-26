@@ -30,6 +30,7 @@ import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import mini.game.Bell;
 import mini.game.Body;
 import mini.game.Cellar;
 import mini.game.Desk;
@@ -445,5 +446,15 @@ class LateModsTest {
 		LateObjects.run(gates);
 		assertEquals(3, oldLobby.log.size(), "only once");
 		assertEquals(List.of("elm", "desk"), new Desk("elm").log);
+	}
+
+	/** Java does not keep the order of the methods in the file. */
+	@Order(11)
+	@Test
+	void aNameAloneMeansTheFirstMethod() throws Exception {
+		Bell bell = new Bell();
+		assertEquals("ding a ding 2", bell.apply("a", 2));
+		join("name-c.mixins.json", "name-c", C);
+		assertEquals("ding a! ding 2", bell.apply("a", 2));
 	}
 }

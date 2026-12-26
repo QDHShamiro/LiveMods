@@ -73,18 +73,29 @@ public final class ResourcePart implements SwitchBoard.Part {
 		ADDED.clear();
 		List<String> files = mods.stream().flatMap(mod -> FabricLoader.getInstance().getModContainer(mod).stream()).flatMap(mod -> assets(mod).stream()).toList();
 		Minecraft client = Minecraft.getInstance();
-		if (LateObjects.isWaiting(PackRepository.class, gates) || files.stream().anyMatch(file -> needsLoading(file, mods))) {
+		ReloadableResourceManager manager = (ReloadableResourceManager) client.getResourceManager();
+		addPacks(manager, mods); // some draw with their own shaders before the loading screen is there
+		boolean needsAll = LateObjects.isWaiting(PackRepository.class, gates) || files.stream().anyMatch(file -> needsLoading(file, mods));
+		if (needsAll || !read(client, manager, listeners)) {
 			client.schedule(client::reloadResourcePacks); // the new mods are on by then and can take part
 			return;
 		}
-		ReloadableResourceManager manager = (ReloadableResourceManager) client.getResourceManager();
-		addPacks(manager, mods);
 		if (files.stream().anyMatch(file -> file.contains("/lang/"))) client.getLanguageManager().onResourceManagerReload(manager);
-		if (listeners.isEmpty()) return;
-		SimpleReloadInstance.of(manager, listeners, Util.backgroundExecutor(), client, CompletableFuture.completedFuture(Unit.INSTANCE)).done().exceptionally(problem -> {
-			LOG.error("New mods could not read their files", problem);
-			return null;
-		});
+	}
+
+	/** @return false if one of them needs what the game itself prepares while it loads */
+	private static boolean read(Minecraft client, ReloadableResourceManager manager, List<PreparableReloadListener> listeners) {
+		if (listeners.isEmpty()) return true;
+		try {
+			SimpleReloadInstance.of(manager, listeners, Util.backgroundExecutor(), client, CompletableFuture.completedFuture(Unit.INSTANCE)).done().exceptionally(problem -> {
+				LOG.error("New mods could not read their files", problem);
+				return null;
+			});
+			return true;
+		} catch (RuntimeException missing) {
+			LOG.info("New mods cannot read their files alone, everything loads again", missing);
+			return false;
+		}
 	}
 
 	/** @return like {@code some_mod/lang/en_us.json} */
