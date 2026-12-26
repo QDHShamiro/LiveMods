@@ -217,6 +217,7 @@ def play(index, projects, kind, options, place):
     if options.screens and kind != "join":
         command = ["xvfb-run", "-n", str(98 + place), "-s", "-screen 0 1280x720x24", *command]
     (folder / "output.log").unlink(missing_ok=True)
+    (folder / "livemods" / "crashed.json").unlink(missing_ok=True)  # else a mod that was there when another one crashed never gets its turn
     subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return read(folder / "report.json", [] if kind == "toggle" else {}), folder / "output.log"
 

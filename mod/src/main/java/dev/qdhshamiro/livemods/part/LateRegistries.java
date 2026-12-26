@@ -2,11 +2,8 @@ package dev.qdhshamiro.livemods.part;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.Registry;
 //? if >=1.19.3
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -19,9 +16,7 @@ import dev.qdhshamiro.livemods.mixin.CreativeTabsAccess;
 
 /** The game takes blocks, items and the like only while it starts. For mods that join later its lists open once more. */
 public final class LateRegistries {
-	private static final int LONGEST_WAIT = 10;
 	private static final Set<Closable> OPEN = new LinkedHashSet<>();
-	private static CountDownLatch done = new CountDownLatch(0);
 
 	/** Such a list. */
 	public interface Closable {
@@ -37,33 +32,9 @@ public final class LateRegistries {
 	public static boolean open(Closable registry) {
 		Minecraft client = Minecraft.getInstance();
 		if (client == null || !LiveLoader.isStarting() || !client.isSameThread()) return false;
-		if (OPEN.isEmpty()) {
-			holdWorld(client.getSingleplayerServer());
-			LiveLoader.afterStart(LateRegistries::close);
-		}
+		if (OPEN.isEmpty()) LiveLoader.afterStart(LateRegistries::close);
 		OPEN.add(registry);
 		return true;
-	}
-
-	/** The world runs in its own thread and must not read a list while it changes. */
-	private static void holdWorld(IntegratedServer world) {
-		if (world == null) return;
-		CountDownLatch held = new CountDownLatch(1);
-		CountDownLatch end = new CountDownLatch(1);
-		done = end;
-		world.execute(() -> {
-			held.countDown();
-			await(end);
-		});
-		await(held);
-	}
-
-	private static void await(CountDownLatch latch) {
-		try {
-			latch.await(LONGEST_WAIT, TimeUnit.SECONDS);
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-		}
 	}
 
 	private static void close() {
@@ -81,7 +52,6 @@ public final class LateRegistries {
 			//?}
 		} finally {
 			OPEN.clear();
-			done.countDown();
 		}
 	}
 

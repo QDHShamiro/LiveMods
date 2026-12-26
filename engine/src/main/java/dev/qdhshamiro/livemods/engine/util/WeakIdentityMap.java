@@ -33,8 +33,18 @@ public final class WeakIdentityMap<V> {
 	private final ReferenceQueue<Object> dead = new ReferenceQueue<>();
 
 	public void put(Object object, V value) {
-		for (Reference<?> gone = dead.poll(); gone != null; gone = dead.poll()) values.remove(gone);
+		removeDead();
 		values.put(new Key(object, dead), value);
+	}
+
+	/** @return what is known about it already, or null if it is this value now */
+	public V putIfAbsent(Object object, V value) {
+		removeDead();
+		return values.putIfAbsent(new Key(object, dead), value);
+	}
+
+	private void removeDead() {
+		for (Reference<?> gone = dead.poll(); gone != null; gone = dead.poll()) values.remove(gone);
 	}
 
 	/** @return null if nothing is known about it */

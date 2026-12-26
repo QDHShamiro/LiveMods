@@ -31,6 +31,7 @@ val versionMixins = buildList {
     // a replaced mod gives back the names it has taken
     if (stonecutter.current.parsed >= "1.20.5") add("PayloadTypeRegistryMixin")
     if (stonecutter.current.parsed >= "1.21.9") add("KeyCategoryAccess")
+    if (stonecutter.current.parsed >= "1.21.9") add("PacketProcessorMixin")
     add(when {
         stonecutter.current.parsed >= "1.20.3" -> "RenderBuffersAccess"
         stonecutter.current.parsed >= "1.20.2" -> "SectionBuffersMixin"
@@ -39,6 +40,7 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.21.6") {
         add("HudElementRegistryMixin")
         add("HudRootLayerMixin")
+        add("GuiElementRegistryMixin")
     } else if (isTestable) {
         add("HudAccess")
         add("HudLayersMixin")
@@ -125,6 +127,8 @@ stonecutter {
             replace("renderBackground", "extractBackground")
             replace("renderPanorama", "extractPanorama")
             replace("renderBlurredBackground", "extractBlurredBackground")
+            replace("SpecialGuiElementRegistry", "PictureInPictureRendererRegistry")
+            replace("client.gui.render.state.pip", "client.renderer.state.gui.pip")
             replace("BlockRenderDispatcher", "BlockStateModelSet")
             replace("LiquidBlockRenderer", "FluidRenderer")
             replace(".render(graphics, tick)", ".extractRenderState(graphics, tick)")

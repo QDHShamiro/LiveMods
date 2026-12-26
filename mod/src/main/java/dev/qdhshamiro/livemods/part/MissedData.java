@@ -20,7 +20,7 @@ public final class MissedData extends LatePart {
 	void tell(Minecraft client, BitSet mods) {
 		IntegratedServer world = client.getSingleplayerServer();
 		if (world == null || mods.stream().mapToObj(Gates::nameOf).noneMatch(MissedData::hasData)) return;
-		world.execute(() -> world.getCommands().performPrefixedCommand(world.createCommandSourceStack().withSuppressedOutput(), "reload"));
+		MissedStart.tellLater(world, () -> world.getCommands().performPrefixedCommand(world.createCommandSourceStack().withSuppressedOutput(), "reload"));
 	}
 
 	private static boolean hasData(String mod) {

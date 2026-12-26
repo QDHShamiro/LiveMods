@@ -94,6 +94,24 @@ public final class Links {
 		return new ConstantCallSite((read ? slots.getter(index) : slots.setter(index)).asType(type));
 	}
 
+	/** A call with which mods look up a field by its name, or use what they have found. */
+	public static CallSite byName(Lookup caller, String name, MethodType type) throws ReflectiveOperationException {
+		return new ConstantCallSite(FieldsByName.link(name, caller.findVirtual(type.parameterType(0), name, type.dropParameterTypes(0, 1))));
+	}
+
+	/**
+	 * The start of a constructor. An object that has not been here is older than the mod.
+	 *
+	 * @param field name and desc of one of the fields that the mod has added
+	 */
+	public static CallSite created(Lookup caller, String name, MethodType type, String owner, String field) throws ReflectiveOperationException {
+		Shape shape = shape(caller, owner);
+		for (Slots slots : shape == null ? List.<Slots>of() : shape.slots) {
+			if (slots.names().contains(field)) return new ConstantCallSite(slots.created().asType(type));
+		}
+		throw new NoSuchFieldError(owner + '.' + field);
+	}
+
 	/**
 	 * A member of a loaded class that is not public. With the mod there from the start it would be, or the code would sit
 	 * in the class itself.
@@ -276,8 +294,11 @@ public final class Links {
 
 	private static final class Implements {
 		private final Class<?> duck;
-		private volatile ClassValue<Boolean> known;
-		private volatile SwitchPoint valid;
+		private volatile Known known;
+
+		/** Many threads ask at the same time, so both change at once. */
+		private record Known(SwitchPoint valid, ClassValue<Boolean> types) {
+		}
 
 		Implements(Class<?> duck) {
 			this.duck = duck;
@@ -285,16 +306,16 @@ public final class Links {
 
 		boolean test(Object thing) {
 			if (thing == null || duck.isInstance(thing)) return thing != null;
-			if (valid == null || valid.hasBeenInvalidated()) {
-				valid = current();
-				known = new ClassValue<>() {
+			Known now = known;
+			if (now == null || now.valid().hasBeenInvalidated()) {
+				known = now = new Known(current(), new ClassValue<>() {
 					@Override
 					protected Boolean computeValue(Class<?> type) {
 						return family(type).stream().map(Shape::of).anyMatch(shape -> shape != null && shape.interfaces.contains(duck.getName().replace('.', '/')));
 					}
-				};
+				});
 			}
-			return known.get(thing.getClass());
+			return now.types().get(thing.getClass());
 		}
 	}
 
@@ -383,7 +404,10 @@ public final class Links {
 				MethodHandle own = declared(parent, name, plain);
 				if (own != null) return own;
 			}
-			if (owner.isAssignableFrom(type)) return caller.findVirtual(owner, name, plain);
+			if (owner.isAssignableFrom(type)) {
+				MethodHandle found = fromInterface(type, plain);
+				return found == null ? caller.findVirtual(owner, name, plain) : found;
+			}
 			MethodHandle found = defaultFor(type, plain.insertParameterTypes(0, Object.class));
 			if (found == null) throw new NoSuchMethodException(owner.getName() + '.' + name + desc);
 			return found;
@@ -398,6 +422,22 @@ public final class Links {
 			} catch (ReflectiveOperationException e) {
 				return null;
 			}
+		}
+
+		/** Mods also add methods to interfaces of the game. One that builds on another has the last word. */
+		private MethodHandle fromInterface(Class<?> type, MethodType plain) throws ReflectiveOperationException {
+			Class<?> best = null;
+			MethodHandle found = null;
+			for (Class<?> each : family(type)) {
+				if (!each.isInterface() || best != null && !best.isAssignableFrom(each)) continue;
+				Shape shape = Shape.of(each);
+				Shape.Added added = shape == null ? null : shape.added(name, desc);
+				MethodHandle own = added != null && added.isVirtual() ? shape.find(added) : declared(each, name, plain);
+				if (own == null) continue;
+				best = each;
+				found = own;
+			}
+			return found;
 		}
 
 		/** @return the default method of the most precise interface that mods gave to this class, or null */

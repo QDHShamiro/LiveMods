@@ -27,6 +27,10 @@ public final class SwitchBoard {
 	public interface Part {
 		String name();
 
+		/** New mods came into the running game and have their first moment next. */
+		default void starting(BitSet gates) throws ReflectiveOperationException {
+		}
+
 		/** New mods have just had their first moment in the running game. They are still off and go on next. */
 		default void joined(BitSet gates) throws ReflectiveOperationException {
 		}
@@ -54,6 +58,10 @@ public final class SwitchBoard {
 
 	private interface Step {
 		void run() throws ReflectiveOperationException;
+	}
+
+	private interface News {
+		void tell(Part part, BitSet gates) throws ReflectiveOperationException;
 	}
 
 	private SwitchBoard() {
@@ -118,14 +126,27 @@ public final class SwitchBoard {
 	}
 
 	/**
+	 * New mods came into the running game and start next.
+	 *
+	 * @return what went wrong, empty if everything worked
+	 */
+	public static List<String> starting(Set<String> mods) {
+		return tell(mods, Part::starting);
+	}
+
+	/**
 	 * New mods came into the running game and are about to go on.
 	 *
 	 * @return what went wrong, empty if everything worked
 	 */
-	public static synchronized List<String> joined(Set<String> mods) {
+	public static List<String> joined(Set<String> mods) {
+		return tell(mods, Part::joined);
+	}
+
+	private static synchronized List<String> tell(Set<String> mods, News news) {
 		List<String> problems = new ArrayList<>();
 		BitSet gates = gatesOf(mods);
-		PARTS.forEach(part -> attempt(part.name(), problems, () -> part.joined(gates)));
+		PARTS.forEach(part -> attempt(part.name(), problems, () -> news.tell(part, gates)));
 		return problems;
 	}
 

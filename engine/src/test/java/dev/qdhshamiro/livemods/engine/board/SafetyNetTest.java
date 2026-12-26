@@ -130,4 +130,26 @@ class SafetyNetTest {
 		assertTrue(Gates.isOn(MOD));
 		assertTrue(told.isEmpty());
 	}
+
+	/** The game itself fails, only the message says whose class it was. */
+	@Test
+	void theMessageCanNameTheMod() {
+		offAndOn();
+		wait(600);
+		Throwable error = new ClassCastException("class some.Game cannot be cast to class mod.a.ModA (both are in the unnamed module of loader 'knot')");
+		error.setStackTrace(at("some.Game", "tick").getStackTrace());
+		assertTrue(SafetyNet.holds(error));
+		assertFalse(Gates.isOn(MOD));
+	}
+
+	/** Writing on the screen can run into the same error. */
+	@Test
+	void goesOnWhenThePlayerCannotBeTold() {
+		SafetyNet.tell(text -> {
+			throw new IllegalStateException("broken");
+		});
+		offAndOn();
+		assertTrue(SafetyNet.holds(at("some.Game", "tick")));
+		assertFalse(Gates.isOn(MOD));
+	}
 }

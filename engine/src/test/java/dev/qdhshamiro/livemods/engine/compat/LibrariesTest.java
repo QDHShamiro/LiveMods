@@ -2,17 +2,25 @@ package dev.qdhshamiro.livemods.engine.compat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
+import org.junit.jupiter.api.io.TempDir;
 
 import dev.architectury.event.Event;
 import dev.architectury.event.EventFactory;
@@ -21,10 +29,12 @@ import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import mini.game.Listener;
 import fuzs.puzzleslib.fabric.api.event.v1.FabricLifecycleEvents;
 import mod.a.ModA;
 import mod.b.ModB;
+import mod.p.ModP;
 
 class LibrariesTest {
 	private static final String A = "mod-a";
@@ -35,8 +45,9 @@ class LibrariesTest {
 
 	private static final String LIBRARY = Library.class.getName() + "#INSTANCE";
 	private static final Libraries TESTED = new Libraries(List.of(
-			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null),
-			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"))), () -> LOG);
+			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null),
+			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"), List.of(Names.class.getName() + "#INSTANCE.closed.close", "mod.p.ModP$Names#INSTANCE.closed.close"),
+					List.of(Settings.class.getName() + "#INSTANCE.all.read"))), () -> LOG);
 
 	/** Keeps its callbacks like MaLiLib. */
 	static final class Library {
@@ -54,6 +65,47 @@ class LibrariesTest {
 			List<String> log = new ArrayList<>();
 			listeners.forEach(listener -> listener.hear(log));
 			return log;
+		}
+	}
+
+	/** Mods only write into it at the start of the game, as with XaeroLib. */
+	public static final class Names {
+		static final Names INSTANCE = new Names();
+		private final List<String> all = new ArrayList<>();
+		private boolean closed;
+
+		/** How a mod starts. */
+		public static void start() {
+			INSTANCE.add("late");
+		}
+
+		private void add(String name) {
+			if (closed) throw new IllegalStateException("too late for " + name);
+			all.add(name);
+		}
+
+		public void close() {
+			closed = true;
+		}
+	}
+
+	/** Reads the settings of all mods once at the start of the game, as with Iceberg. */
+	public static final class Settings {
+		static final Settings INSTANCE = new Settings();
+		private final Map<String, Object> all = new LinkedHashMap<>(Map.of("early", new StringBuilder("early")));
+		private final List<String> read = new ArrayList<>();
+
+		/** How a mod starts. */
+		public static void start() {
+			INSTANCE.all.put("late", new StringBuilder("late"));
+		}
+
+		/** How a mod without settings starts. */
+		public static void startWithout() {
+		}
+
+		public void read(StringBuilder one, Path folder) {
+			read.add(one + " in " + folder.getFileName());
 		}
 	}
 
@@ -150,6 +202,44 @@ class LibrariesTest {
 		FabricLifecycleEvents.LOAD_COMPLETE.register(ModA.worker(() -> LOG.add("a knows from Puzzles Lib")));
 		assertEquals(List.of(), SwitchBoard.joined(Set.of(A)));
 		assertEquals(List.of("a starts", "a started", "a knows from Puzzles Lib"), LOG);
+	}
+
+	@Test
+	void closedListsOpenForNewMods(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
+		Names names = Names.INSTANCE;
+		names.close();
+		join(game, "late-name", Names.class.getName() + "::start");
+		assertEquals(List.of("late"), names.all);
+		assertThrows(IllegalStateException.class, () -> names.add("later"));
+	}
+
+	@Test
+	void settingsOfNewModsAreRead(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
+		join(game, "late-setting", Settings.class.getName() + "::start");
+		assertEquals(List.of("late in config"), Settings.INSTANCE.read);
+		join(game, "without-settings", Settings.class.getName() + "::startWithout");
+		assertEquals(List.of("late in config"), Settings.INSTANCE.read);
+	}
+
+	@Test
+	void aNewLibraryStartsByItself(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
+		join(game, "mod-p", "mod.p.ModP", "mod/p/ModP.class", "mod/p/ModP$Names.class");
+		assertEquals(List.of("library", "names"), ModP.STEPS);
+	}
+
+	private static void join(Path game, String id, String start, String... classes) throws Exception {
+		Path jar = game.resolve(id + ".jar");
+		try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
+			out.putNextEntry(new ZipEntry("fabric.mod.json"));
+			String about = "{\"schemaVersion\": 1, \"id\": \"" + id + "\", \"version\": \"1.0.0\", \"entrypoints\": {\"main\": [\"" + start + "\"]}}";
+			out.write(about.getBytes(StandardCharsets.UTF_8));
+			for (String name : classes) {
+				out.putNextEntry(new ZipEntry(name));
+				out.write(Files.readAllBytes(Path.of(System.getProperty("mini.live")).resolve(name)));
+			}
+		}
+		LiveLoader loader = new LiveLoader(game);
+		assertEquals(List.of(), loader.join(loader.look(List.of(jar))).problems());
 	}
 
 	private static List<String> heard(Event<Listener> event) {
