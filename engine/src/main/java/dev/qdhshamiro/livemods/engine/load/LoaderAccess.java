@@ -62,11 +62,12 @@ final class LoaderAccess {
 
 	/**
 	 * From now on the loader knows these mods and no longer the old copies, also not their entrypoints. Other threads may
-	 * be going through its lists, so it gets new ones.
+	 * be going through its lists, so it gets new ones. Those in {@code beside} leave the list too, but what they have
+	 * started stays, so their entrypoints do.
 	 *
 	 * @return puts everything back
 	 */
-	static Runnable register(List<ModContainerImpl> added, List<ModContainerImpl> gone) throws ReflectiveOperationException {
+	static Runnable register(List<ModContainerImpl> added, List<ModContainerImpl> gone, List<ModContainerImpl> beside) throws ReflectiveOperationException {
 		Field list = field(FabricLoaderImpl.class, "mods");
 		@SuppressWarnings("unchecked")
 		Map<String, ModContainerImpl> byId = (Map<String, ModContainerImpl>) field(FabricLoaderImpl.class, "modMap").get(LOADER);
@@ -74,11 +75,13 @@ final class LoaderAccess {
 		List<ModContainerImpl> before = (List<ModContainerImpl>) list.get(LOADER);
 		List<ModContainerImpl> after = new ArrayList<>(before);
 		after.removeAll(gone);
+		after.removeAll(beside);
 		after.addAll(added);
 		Runnable entries = removeEntrypoints(gone);
 		list.set(LOADER, after);
 		Map<String, ModContainerImpl> names = new HashMap<>(byId);
 		byId.values().removeAll(gone);
+		byId.values().removeAll(beside);
 		for (ModContainerImpl mod : added) {
 			byId.put(mod.getMetadata().getId(), mod);
 			mod.getMetadata().getProvides().forEach(name -> byId.put(name, mod));

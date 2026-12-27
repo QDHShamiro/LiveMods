@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,6 +42,7 @@ import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.transformers.MixinClassWriter;
 import org.spongepowered.asm.util.asm.MarkerNode;
 
+import dev.qdhshamiro.livemods.engine.gate.GateExtension;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
@@ -80,6 +82,8 @@ final class Reshaper {
 	private final Map<String, List<String>> opening = new HashMap<>();
 	private final Map<String, Missed> opened = new HashMap<>();
 	private MissedOpening.Order openingOrder;
+	/** For the class that starts the game, see {@link MissedMain}. */
+	private final Map<MethodNode, MissedStart.Hook> first = new LinkedHashMap<>();
 	/** What the new mods do when the class starts, null if there is nothing to do. */
 	private MissedStart start;
 	/** What prepares the added fields of an object, null if there is nothing to do. */
@@ -243,6 +247,7 @@ final class Reshaper {
 			openingOrder = MissedOpening.order(shape.type, node, opened::containsKey);
 		}
 		if (start != null) start.look(node, hooks(node));
+		if (MissedMain.isStartOfGame(shape.loaded.name)) openFirst(node);
 		for (FieldNode field : node.fields) {
 			if (Members.field(shape.loaded, field.name, field.desc) == null && shape.slotsWith(field.name, field.desc) == null) added.add(field);
 		}
@@ -267,6 +272,15 @@ final class Reshaper {
 					&& Members.method(node, method.name, method.desc) == null) throw new NotLiveException("It removes " + method.name + " from " + name());
 		}
 		shape.complete = write(node);
+	}
+
+	/** The mods are still off when these run, and main never will again. */
+	private void openFirst(ClassNode node) {
+		Map<String, MissedStart.Hook> hooks = hooks(node);
+		for (MethodNode hook : MissedMain.atHead(node, hooks::containsKey)) {
+			GateExtension.open(hook);
+			first.put(hook, hooks.get(hook.name + hook.desc));
+		}
 	}
 
 	private String name() {
@@ -687,6 +701,16 @@ final class Reshaper {
 		if (openingOrder == null) return hooks;
 		for (String each : openingOrder.early()) hooks.add(opening(opened.get(each), true));
 		for (String each : openingOrder.late()) hooks.add(opening(opened.get(each), false));
+		return hooks;
+	}
+
+	/** @return what has to run before the new mods start, because main has run without them */
+	List<MissedMain.Hook> first() throws ReflectiveOperationException {
+		List<MissedMain.Hook> hooks = new ArrayList<>();
+		for (var each : first.entrySet()) {
+			MethodNode code = each.getKey();
+			hooks.add(new MissedMain.Hook(each.getValue(), name(), shape.find(shape.added(code.name, code.desc))));
+		}
 		return hooks;
 	}
 

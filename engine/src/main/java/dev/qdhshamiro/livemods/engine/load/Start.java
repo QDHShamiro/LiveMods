@@ -14,6 +14,7 @@ import org.spongepowered.asm.service.MixinService;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
 import dev.qdhshamiro.livemods.engine.boost.LateMods;
+import dev.qdhshamiro.livemods.engine.boost.MissedMain;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
@@ -65,6 +66,7 @@ final class Start {
 		for (String id : ids) wakeWhatItNeeds(id);
 		try {
 			start("preLaunch", "onPreLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
+			MissedMain.run();
 			start("main", "onInitialize", ModInitializer.class, ModInitializer::onInitialize);
 			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", "onInitializeClient", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
 		} finally {
@@ -112,7 +114,8 @@ final class Start {
 		for (ModContainerImpl mod : mods) attempt(mod.getMetadata().getId(), () -> letLibrariesStart(mod, key, method));
 		for (EntrypointContainer<T> entry : FabricLoader.getInstance().getEntrypointContainers(key, type)) {
 			String id = entry.getProvider().getMetadata().getId();
-			if (!ids.contains(id) || isBroken(id)) continue;
+			// an older copy of a library has the same id and has started long ago
+			if (!mods.contains(entry.getProvider()) || isBroken(id)) continue;
 			attempt(id, () -> {
 				initialize.accept(entry.getEntrypoint());
 				LateMods.joinStrays(id, LoaderAccess.mixinVersion((ModContainerImpl) entry.getProvider()), jars);

@@ -41,7 +41,8 @@ import com.google.gson.JsonPrimitive;
 
 /**
  * Writes a jar again with other names for all its classes, {@code a/b/C} becomes {@code a/b/C$lm2}. Java never lets go of
- * a class, so this is how a mod that runs can come a second time. The classes stay in their packages.
+ * a class, so this is how a mod that runs can come a second time. The classes stay in their packages. It can also leave
+ * the names of the jar alone and only follow classes of others that have moved.
  */
 final class Renamer extends Remapper {
 	private static final String FILE = "fabric.mod.json";
@@ -55,26 +56,55 @@ final class Renamer extends Remapper {
 	/** By internal name. */
 	private final Map<String, String> classes = new HashMap<>();
 	private final String mark;
+	/** Whether the classes of the jar that is being written get new names. Those of a jar around a renamed one keep theirs. */
+	private boolean isOwn;
+	/** Whether any jar gets new names, or only the calls move. */
+	private final boolean renames;
+	private boolean hasChanged;
 	/** What the mixins add to the classes of the game, by mixin. The old copy may have left fields of the same name there. */
 	private final Map<String, Set<String>> added = new HashMap<>();
 
-	private Renamer(Set<String> names, int number) {
+	private Renamer(Set<String> names, int number, Map<String, String> moved) {
 		super(Opcodes.ASM9);
 		mark = "$lm" + number;
+		renames = !names.isEmpty();
+		classes.putAll(moved);
 		for (String name : names) classes.put(name, marked(name, names));
 	}
 
 	/**
 	 * @param to     does not exist yet
 	 * @param number another one for each copy of the same mod
+	 * @param isOwn  whether the classes of the jar itself get new names, not only those of jars inside
 	 * @param too    which of the jars inside get other names as well. The others stay as they are
+	 * @param moved  classes of other mods that have other names already
+	 * @return the classes of this jar and what they are called now
 	 */
-	static void rename(Path from, Path to, int number, Predicate<byte[]> too) throws IOException {
-		Jar jar = Jar.read(Files.readAllBytes(from), too);
+	static Map<String, String> rename(Path from, Path to, int number, boolean isOwn, Predicate<byte[]> too, Map<String, String> moved) throws IOException {
+		Jar jar = Jar.read(Files.readAllBytes(from), isOwn, too);
 		Set<String> names = new HashSet<>();
 		jar.collect(names);
+		Renamer renamer = new Renamer(names, number, moved);
+		renamer.write(jar, from, to);
+		Map<String, String> own = new HashMap<>();
+		names.forEach(name -> own.put(name, renamer.classes.get(name)));
+		return own;
+	}
+
+	/**
+	 * Lets a jar and those inside call the classes under their new names.
+	 *
+	 * @return whether it calls any of them. If not, the written jar is of no use
+	 */
+	static boolean point(Path from, Path to, Map<String, String> moved) throws IOException {
+		Renamer renamer = new Renamer(Set.of(), 0, moved);
+		renamer.write(Jar.read(Files.readAllBytes(from), false, inner -> true), from, to);
+		return renamer.hasChanged;
+	}
+
+	private void write(Jar jar, Path from, Path to) throws IOException {
 		try {
-			Files.write(to, new Renamer(names, number).write(jar));
+			Files.write(to, write(jar));
 		} catch (JsonParseException | IllegalStateException | IllegalArgumentException e) {
 			throw new IOException(from.getFileName() + " cannot be renamed", e);
 		}
@@ -89,22 +119,27 @@ final class Renamer extends Remapper {
 		return name + mark;
 	}
 
-	/** A jar in memory. Those inside that get new names too are read, all others are just files. */
-	private record Jar(Map<String, byte[]> files, Map<String, Jar> inner) {
-		static Jar read(byte[] content, Predicate<byte[]> too) throws IOException {
-			Jar jar = new Jar(new LinkedHashMap<>(), new HashMap<>());
+	/**
+	 * A jar in memory. Those inside that get new names too, or hold one that does, are read, all others are just files.
+	 */
+	private record Jar(Map<String, byte[]> files, Map<String, Jar> inner, boolean isOwn) {
+		static Jar read(byte[] content, boolean isOwn, Predicate<byte[]> too) throws IOException {
+			Jar jar = new Jar(new LinkedHashMap<>(), new HashMap<>(), isOwn);
 			try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(content))) {
 				for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
 					byte[] file = zip.readAllBytes();
 					jar.files.put(entry.getName(), file);
-					if (entry.getName().endsWith(".jar") && too.test(file)) jar.inner.put(entry.getName(), read(file, too));
+					if (!entry.getName().endsWith(".jar")) continue;
+					boolean isRenamed = too.test(file);
+					Jar found = read(file, isRenamed, too);
+					if (isRenamed || !found.inner.isEmpty()) jar.inner.put(entry.getName(), found);
 				}
 			}
 			return jar;
 		}
 
 		void collect(Set<String> names) {
-			for (String file : files.keySet()) {
+			for (String file : isOwn ? files.keySet() : Set.<String>of()) {
 				String name = VERSIONED.matcher(file).replaceFirst("");
 				if (name.endsWith(CLASS) && !name.endsWith("-info" + CLASS)) names.add(name.substring(0, name.length() - CLASS.length()));
 			}
@@ -115,6 +150,7 @@ final class Renamer extends Remapper {
 	private byte[] write(Jar jar) throws IOException {
 		Map<String, byte[]> files = new LinkedHashMap<>(jar.files);
 		for (var each : jar.inner.entrySet()) files.put(each.getKey(), write(each.getValue()));
+		isOwn = renames && jar.isOwn;
 		Map<String, String> moved = describe(files);
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
@@ -188,7 +224,7 @@ final class Renamer extends Remapper {
 				String full = (home + mixins.get(i).getAsString()).replace('.', '/');
 				mixins.set(i, new JsonPrimitive(map(full).replace('/', '.').substring(home.length())));
 				byte[] code = files.get(full + CLASS);
-				if (code != null) added.put(full, ownFields(code));
+				if (code != null && isOwn) added.put(full, ownFields(code));
 			}
 		}
 		if (config.get("refmap") instanceof JsonPrimitive refmap && files.containsKey(refmap.getAsString())) {
@@ -201,6 +237,7 @@ final class Renamer extends Remapper {
 	}
 
 	private String marked(String file) {
+		if (!isOwn) return file;
 		String end = ".json";
 		return file.endsWith(end) ? file.substring(0, file.length() - end.length()) + '.' + mark.substring(1) + end : file + '.' + mark.substring(1);
 	}
@@ -260,10 +297,11 @@ final class Renamer extends Remapper {
 
 	private byte[] renamed(byte[] code) {
 		ClassWriter writer = new ClassWriter(0);
-		new ClassReader(code).accept(new ClassRemapper(writer, this) {
+		ClassReader reader = new ClassReader(code);
+		reader.accept(new ClassRemapper(writer, this) {
 			@Override
 			public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
-				if ((access & Opcodes.ACC_NATIVE) != 0) throw new IllegalStateException("the native code of " + name + " only knows the name the class has");
+				if ((access & Opcodes.ACC_NATIVE) != 0 && classes.containsKey(reader.getClassName())) throw new IllegalStateException("the native code of " + name + " only knows the name the class has");
 				return super.visitMethod(access, name, desc, signature, exceptions);
 			}
 		}, 0);
@@ -272,7 +310,10 @@ final class Renamer extends Remapper {
 
 	@Override
 	public String map(String name) {
-		return classes.getOrDefault(name, name);
+		String known = classes.get(name);
+		if (known == null) return name;
+		hasChanged = true;
+		return known;
 	}
 
 	@Override
@@ -297,14 +338,12 @@ final class Renamer extends Remapper {
 	 */
 	private String text(String text) {
 		if (text.indexOf('/') >= 0 || text.indexOf('.') >= 0) {
-			String known = classes.get(text);
-			if (known != null) return known;
-			known = text.indexOf('/') < 0 ? classes.get(text.replace('.', '/')) : null;
-			if (known != null) return known.replace('/', '.');
+			if (classes.containsKey(text)) return map(text);
+			if (text.indexOf('/') < 0 && classes.containsKey(text.replace('.', '/'))) return map(text.replace('.', '/')).replace('/', '.');
 			if (text.endsWith(CLASS)) {
 				int start = text.startsWith("/") ? 1 : 0;
-				known = classes.get(text.substring(start, text.length() - CLASS.length()));
-				if (known != null) return text.substring(0, start) + known + CLASS;
+				String name = text.substring(start, text.length() - CLASS.length());
+				if (classes.containsKey(name)) return text.substring(0, start) + map(name) + CLASS;
 			}
 		}
 		if (text.indexOf(';') < 0) return text;

@@ -24,7 +24,13 @@ final class LogWatch extends AbstractAppender implements AutoCloseable {
 	public void append(LogEvent event) {
 		if (!event.getLevel().isMoreSpecificThan(Level.ERROR)) return;
 		Throwable thrown = event.getThrown();
-		errors.add(event.getLoggerName() + ": " + event.getMessage().getFormattedMessage() + (thrown == null ? "" : " | " + thrown));
+		errors.add(event.getLoggerName() + ": " + event.getMessage().getFormattedMessage() + (thrown == null ? "" : " | " + like(thrown)));
+	}
+
+	/** Like the log writes it, so that it can be compared with what a game has complained about before. */
+	private static String like(Throwable thrown) {
+		String message = thrown.getLocalizedMessage();
+		return thrown.getClass().getName() + (message == null ? "" : ": " + message.lines().findFirst().orElse(""));
 	}
 
 	/** Errors since the last call. */

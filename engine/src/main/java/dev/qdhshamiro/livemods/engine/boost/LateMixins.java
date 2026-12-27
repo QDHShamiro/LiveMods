@@ -39,13 +39,14 @@ import org.spongepowered.asm.mixin.transformer.ext.Extensions;
 import org.spongepowered.asm.mixin.transformer.ext.IClassGenerator;
 import org.spongepowered.asm.mixin.transformer.ext.IExtension;
 import org.spongepowered.asm.mixin.transformer.ext.ITargetClassContext;
+import org.spongepowered.asm.service.IClassTracker;
+import org.spongepowered.asm.service.IMixinService;
 import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.util.ReEntranceLock;
 
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.boot.OpenGame;
-import net.fabricmc.loader.impl.launch.FabricLauncher;
-import net.fabricmc.loader.impl.launch.FabricLauncherBase;
+import dev.qdhshamiro.livemods.engine.boot.Relay;
 
 /** Lets Mixin take more mixins after the game has started. Mixin has no public way for that. */
 final class LateMixins implements IExtension {
@@ -68,7 +69,12 @@ final class LateMixins implements IExtension {
 	private final Method mapper;
 	private final Field nextMethod;
 	private final Field nextField;
-	private final Field launcher;
+	/** Where Mixin keeps its service, and each file the one it was made with. */
+	private final Object services;
+	private final Field service;
+	private final Field serviceOfConfig;
+	private final IMixinService blind;
+	private volatile boolean isBlind;
 	private final Collection<?> pending;
 	private final Set<?> registered;
 	private final Map<?, ?> known;
@@ -121,7 +127,10 @@ final class LateMixins implements IExtension {
 		mapper = open(ClassInfo.class.getDeclaredMethod("getMethodMapper"));
 		nextMethod = field(mapper.getReturnType(), "nextUniqueMethodIndex");
 		nextField = field(mapper.getReturnType(), "nextUniqueFieldIndex");
-		launcher = field(FabricLauncherBase.class, "launcher");
+		services = field(MixinService.class, "instance").get(null);
+		service = field(MixinService.class, "service");
+		serviceOfConfig = field(config, "service");
+		blind = blind((IMixinService) service.get(services));
 		Object generator = extensions.getGenerator(Class.forName(PACKAGE + "InnerClassGenerator").asSubclass(IClassGenerator.class));
 		copies = (Map<?, ?>) field(generator.getClass(), "innerClasses").get(generator);
 		extensions.add(this);
@@ -133,10 +142,10 @@ final class LateMixins implements IExtension {
 		Object loader = OpenGame.loader();
 		Field field = OpenGame.transformer(loader);
 		Object current = field.get(loader);
-		field.set(loader, Proxy.newProxyInstance(IMixinTransformer.class.getClassLoader(), new Class<?>[] {IMixinTransformer.class}, (proxy, method, arguments) -> {
+		field.set(loader, new Relay(current, (name, work) -> {
 			synchronized (transformer) {
-				Object result = call(current, method, arguments);
-				if (method.getName().equals("transformClassBytes")) passed.add(((String) arguments[0]).replace('.', '/'));
+				Object result = work.get();
+				if (name != null) passed.add(name.replace('.', '/'));
 				return result;
 			}
 		}));
@@ -201,7 +210,11 @@ final class LateMixins implements IExtension {
 		return names;
 	}
 
-	/** Reads the configs, if they are not only paused. From now on their mixins go into every class that gets loaded. */
+	/**
+	 * Reads the configs, if they are not only paused. From now on their mixins go into every class that gets loaded.
+	 *
+	 * @param files gets those that a plugin of one of them hands to Mixin while it is read
+	 */
 	List<IMixinConfig> add(List<MixinFile> files) throws NotLiveException {
 		List<String> strays = strays();
 		if (!strays.isEmpty()) LOG.warn("Nobody uses {}, they came after the start of the game", strays);
@@ -216,11 +229,11 @@ final class LateMixins implements IExtension {
 				Mixins.addConfiguration(file.name());
 				IMixinConfig config = Mixins.getConfigs().stream().filter(each -> each.getName().equals(file.name())).findFirst().map(Config::getConfig)
 						.orElseThrow(() -> new NotLiveException("Its file " + file.name() + " cannot be read"));
-				config.decorate(FabricUtil.KEY_MOD_ID, file.modId());
-				config.decorate(FabricUtil.KEY_COMPATIBILITY, file.compatibility());
+				decorate(config, file);
 				added.add(config);
 			}
 			prepare();
+			addFromPlugins(files, added);
 			if (!configs.containsAll(added)) throw new NotLiveException("Its mixins do not fit this version of the game");
 			for (IMixinConfig config : added) adoptCopies(config);
 			return added;
@@ -233,19 +246,57 @@ final class LateMixins implements IExtension {
 		}
 	}
 
+	private static void decorate(IMixinConfig config, MixinFile file) {
+		config.decorate(FabricUtil.KEY_MOD_ID, file.modId());
+		config.decorate(FabricUtil.KEY_COMPATIBILITY, file.compatibility());
+	}
+
+	/**
+	 * A plugin may give Mixin more files while Mixin asks it about its own. Mixin would read them at the next class that
+	 * loads, too late for those that are loaded. They count as files of the first mod.
+	 */
+	private void addFromPlugins(List<MixinFile> files, List<IMixinConfig> added) throws NotLiveException {
+		if (files.isEmpty()) return;
+		MixinFile first = files.get(0);
+		for (boolean isMore = true; isMore;) {
+			Set<String> names = names(files);
+			List<Config> more = Mixins.getConfigs().stream().filter(config -> !unused.contains(config) && !names.contains(config.getName())).toList();
+			for (Config config : more) {
+				decorate(config.getConfig(), first);
+				added.add(config.getConfig());
+				files.add(new MixinFile(config.getName(), first.modId(), first.compatibility()));
+			}
+			isMore = !more.isEmpty();
+			if (isMore) prepare();
+		}
+	}
+
+	/** The service of Mixin, but no class is loaded while new mixins are read. */
+	private IMixinService blind(IMixinService real) {
+		IClassTracker tracker = real.getClassTracker();
+		Object unaware = Proxy.newProxyInstance(IClassTracker.class.getClassLoader(), new Class<?>[] {IClassTracker.class},
+				(proxy, method, arguments) -> isBlind && method.getName().equals("isClassLoaded") ? false : call(tracker, method, arguments));
+		return (IMixinService) Proxy.newProxyInstance(IMixinService.class.getClassLoader(), new Class<?>[] {IMixinService.class},
+				(proxy, method, arguments) -> method.getName().equals("getClassTracker") ? unaware : call(real, method, arguments));
+	}
+
 	/** Mixin refuses mixins for classes that are loaded. Those are what {@link Reshaper} is for, so nobody tells Mixin. */
 	private void prepare() throws NotLiveException {
 		try {
-			FabricLauncher real = (FabricLauncher) launcher.get(null);
-			launcher.set(null, Proxy.newProxyInstance(FabricLauncher.class.getClassLoader(), new Class<?>[] {FabricLauncher.class}, (proxy, method, arguments) -> {
-				return method.getName().equals("isClassLoaded") ? false : call(real, method, arguments);
-			}));
+			Object real = service.get(services);
+			for (Config config : Mixins.getConfigs()) {
+				if (!unused.contains(config)) serviceOfConfig.set(config.getConfig(), blind);
+			}
+			// files that a plugin adds now get it from here
+			service.set(services, blind);
+			isBlind = true;
 			busy.push(); // some mods have a class that decides about their mixins, and loading it must not start all of this again
 			try {
 				select.invoke(processor, environment);
 			} finally {
 				busy.pop();
-				launcher.set(null, real);
+				isBlind = false;
+				service.set(services, real);
 			}
 		} catch (InvocationTargetException e) {
 			throw new NotLiveException("Its mixins do not fit this version of the game", e.getCause());

@@ -20,6 +20,8 @@ import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 /** Turns mods off and on. Belongs to the main thread of the game, between two ticks. */
 public final class SwitchBoard {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
+	/** From this many nanoseconds on the player notices a step of switching, the log says which one it was. */
+	private static final long NOTICED = 50_000_000;
 	private static final List<Part> PARTS = new CopyOnWriteArrayList<>();
 	private static ModGraph graph;
 
@@ -119,7 +121,7 @@ public final class SwitchBoard {
 		List<String> problems = new ArrayList<>();
 		long start = System.nanoTime();
 		if (!mods.isEmpty()) {
-			SafetyNet.changed(mods);
+			attempt("the safety net", problems, () -> SafetyNet.changed(mods));
 			BitSet gates = gatesOf(mods);
 			if (!on) PARTS.forEach(part -> attempt(part.name(), problems, () -> part.beforeOff(gates)));
 			mods.forEach(mod -> Gates.set(mod, on));
@@ -209,11 +211,14 @@ public final class SwitchBoard {
 
 	/** One broken mod must not keep the others from switching. */
 	private static void attempt(String name, List<String> problems, Step step) {
+		long start = System.nanoTime();
 		try {
 			step.run();
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			LOG.error("Switching {} failed", name, e);
 			problems.add(name + ": " + e);
 		}
+		long took = System.nanoTime() - start;
+		if (took >= NOTICED) LOG.info("Switching {} took {} ms", name, took / 1_000_000);
 	}
 }
