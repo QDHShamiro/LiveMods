@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,6 +21,8 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.Version;
+import net.fabricmc.loader.api.VersionParsingException;
 
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
@@ -158,8 +161,32 @@ public final class Installer {
 				step = "Downloading " + release.file() + (basket.releases().size() == 1 ? "" : " (" + (files.size() + 1) + " of " + basket.releases().size() + ")");
 				files.add(fetch.get(release, folder));
 			}
+			addUnlisted(source, files);
 			return arrange(files);
 		});
+	}
+
+	/** Some mods need more than their authors have told the source. Their files say so. */
+	private void addUnlisted(Source source, List<Path> files) throws IOException {
+		Set<String> there = new HashSet<>(library.stored().keySet());
+		for (Path file : files) there.addAll(JarInfo.names(file));
+		for (int i = 0; i < files.size(); i++) {
+			for (String need : JarInfo.read(files.get(i)).needs()) {
+				if (there.contains(need) || FabricLoader.getInstance().isModLoaded(need)) continue;
+				Optional<Release> found = source.named(need, version);
+				if (found.isEmpty()) continue;
+				step = "Downloading " + found.get().file();
+				Path file = fetch.get(found.get(), folder);
+				Set<String> names = JarInfo.names(file);
+				// a project with the name of a mod may hold something else
+				if (names.contains(need)) {
+					files.add(file);
+					there.addAll(names);
+				} else {
+					Files.delete(file);
+				}
+			}
+		}
 	}
 
 	/** Takes a copy of a jar from anywhere, for example one that was dropped onto the window. */
@@ -243,7 +270,8 @@ public final class Installer {
 		Map<Path, JarInfo> fresh = new LinkedHashMap<>(Map.of(files.get(0), first));
 		for (Path file : files.subList(1, files.size())) {
 			JarInfo about = JarInfo.read(file);
-			if (runs(about)) Files.delete(file); // the source did not know that it is there
+			// the source did not know that it is there. A newer one still comes, the new mod may need it
+			if (runs(about) && !isNewer(about)) Files.delete(file);
 			else fresh.put(file, about);
 		}
 		if (runs(first)) return update(first, List.copyOf(fresh.keySet()));
@@ -258,6 +286,14 @@ public final class Installer {
 			cargo.ours.add(jar);
 		}
 		return check(cargo, fresh.values());
+	}
+
+	private static boolean isNewer(JarInfo mod) {
+		try {
+			return Version.parse(mod.version()).compareTo(FabricLoader.getInstance().getModContainer(mod.id()).orElseThrow().getMetadata().getVersion()) > 0;
+		} catch (VersionParsingException e) {
+			return false;
+		}
 	}
 
 	private static boolean runs(JarInfo mod) {

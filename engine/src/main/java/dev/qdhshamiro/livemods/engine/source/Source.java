@@ -21,4 +21,13 @@ public interface Source {
 
 	/** @return empty if nothing there runs with this version of Minecraft */
 	Optional<Release> release(Release.Need need, String game) throws IOException;
+
+	/**
+	 * Not every author tells what a mod needs, then only its id is known. What comes back may hold another mod.
+	 *
+	 * @return the best release of a project with the name of the mod, empty if there is none
+	 */
+	default Optional<Release> named(String mod, String game) throws IOException {
+		return Optional.empty();
+	}
 }

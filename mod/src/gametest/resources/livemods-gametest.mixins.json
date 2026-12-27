@@ -2,7 +2,7 @@
   "required": true,
   "package": "dev.qdhshamiro.livemods.gametest.mixin",
   "compatibilityLevel": "JAVA_${java}",
-  "client": ["GameCanvasMixin"],
+  "client": ["GameCanvasMixin", "OptionsMixin"],
   "injectors": {
     "defaultRequire": 1
   }

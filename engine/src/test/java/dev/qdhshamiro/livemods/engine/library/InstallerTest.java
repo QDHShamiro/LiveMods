@@ -86,6 +86,11 @@ class InstallerTest {
 		public Optional<Release> release(Need need, String game) {
 			return Optional.ofNullable(releases.get(need.project()));
 		}
+
+		@Override
+		public Optional<Release> named(String mod, String game) {
+			return Optional.ofNullable(releases.get(mod));
+		}
 	}
 
 	@TempDir(cleanup = CleanupMode.NEVER)
@@ -153,6 +158,24 @@ class InstallerTest {
 		changes.undo();
 		assertEquals(2, changes.movesAtExit().size());
 		assertFalse(Gates.isOn("i-main"));
+	}
+
+	@Test
+	void findsWhatTheAuthorDidNotList() throws IOException {
+		shop.put("i-unlisted", mod("i-unlisted", "1", needs("i-deeper")));
+		shop.put("i-deeper", mod("i-deeper", "1", ""));
+		Release wanted = shop.put("quiet", mod("i-quiet", "1", needs("i-unlisted")));
+		assertNull(installer.install(shop, wanted).join().later());
+		assertTrue(Gates.isOn("i-quiet") && Gates.isOn("i-unlisted") && Gates.isOn("i-deeper"));
+		assertEquals(List.of("i-deeper.jar", "i-unlisted.jar", "quiet.jar"), files());
+	}
+
+	@Test
+	void takesNoStrangerThatOnlyHasTheName() throws IOException {
+		shop.put("i-wanted", mod("i-stranger", "1", ""));
+		Release wanted = shop.put("fooled", mod("i-fooled", "1", needs("i-wanted")));
+		assertTrue(problem(installer.install(shop, wanted)).contains("i-wanted"));
+		assertEquals(List.of(), files());
 	}
 
 	@Test

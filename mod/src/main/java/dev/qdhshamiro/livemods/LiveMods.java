@@ -89,9 +89,10 @@ public final class LiveMods implements ClientModInitializer {
 		desk = new Desk(game, settings, library, changes, installer, new Profiles(game.folder()));
 		menu = new Menu(desk);
 		// what is first here holds the world while others open lists for new mods, and hooks ask for attributes right away.
-		// The session comes late, a mod that joins again wants its keys, packets and commands back
-		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new HudPart(),
-				new RegistryPart(), new IrisShaders(), new MissedCreation(), new MissedStart(), new ChunkPart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
+		// The session comes late, a mod that joins again wants its keys, packets and commands back.
+		// Commands come after the missed start, some mods cannot register theirs before they have heard that the game loaded
+		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new ResourcePart(), new KeyPart(), new PacketPart(), new HudPart(),
+				new RegistryPart(), new IrisShaders(), new MissedCreation(), new MissedStart(), new CommandPart(), new ChunkPart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
 		SafetyNet.tell(text -> desk().tell(text));
 		MissedCreation.prepare();
 		LateMods.whenReplaced(LateRegistries::replace);

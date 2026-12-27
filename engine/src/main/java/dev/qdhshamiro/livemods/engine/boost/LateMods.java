@@ -48,7 +48,7 @@ public final class LateMods {
 	private final List<Reshaper> all = new ArrayList<>();
 
 	private LateMods(List<MixinFile> mixinFiles, NewFiles files, LateTweaks tweaks, Set<String> leaving) throws NotLiveException, IOException {
-		this.mixinFiles = mixinFiles;
+		this.mixinFiles = new ArrayList<>(mixinFiles); // a plugin may name more
 		this.files = files;
 		this.tweaks = tweaks;
 		targets = files.targets(mixinFiles);
@@ -304,7 +304,9 @@ public final class LateMods {
 		for (Reshaper each : all) each.start();
 		List<LateObjects.Missed> missed = new ArrayList<>();
 		List<MissedOpening.Hook> opening = new ArrayList<>();
+		List<MissedMain.Hook> first = new ArrayList<>();
 		for (Reshaper each : all) {
+			first.addAll(each.first());
 			missed.addAll(each.missed());
 			opening.addAll(each.opening());
 		}
@@ -313,5 +315,6 @@ public final class LateMods {
 		for (Reshaper each : all) each.finish();
 		LateObjects.add(missed);
 		MissedOpening.add(opening);
+		MissedMain.add(first);
 	}
 }

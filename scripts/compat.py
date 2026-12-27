@@ -53,6 +53,10 @@ RUNS = "is running already"
 # the test prints it before it turns the first mod off
 TOUCHED = "LiveMods test: from here on mods go off and on"
 # what the loader brings itself, or the test
+# the same broken pack.mcmeta is reported for every section that the game reads from it
+METADATA = r"(Couldn't load \S+) \w+ (metadata)"
+# the two checks of the game against drawing from another thread, which one stops the thread depends on the moment
+OFF_THREAD = r"Close the existing render pass before performing additional commands|Rendersystem called from wrong thread"
 BUILT_IN = r"minecraft|java|fabricloader|fabric|fabric-api.*|fabric-.*-v\d+|mixinextras|livemods.*"
 # projects with another name than their mod
 NAMES = {"cloth-config2": "cloth-config", "yet_another_config_lib_v3": "yacl", "yet_another_config_lib": "yacl", "player_animation_library": "playeranimationlibrary"}
@@ -253,7 +257,10 @@ def complaint(lines):
     other = rf"\b({'|'.join(ASKED)})-\d+\b|0x[0-9a-f]+|@[0-9a-f]{{4,}}|\d+"  # each game has a folder of its own
     words = [re.sub(other, "#", " ".join(line.split()))[:300] for line in lines if re.search(r"[^\W\d_]", line)]
     error = next((line for line in words[1:] if re.match(r"[\w$]+(\.[\w$#]+)+(:|$)", line)), None)
-    return " | ".join(filter(None, (*words[:1], error)))
+    first = [re.sub(METADATA, r"\1 \2", line) for line in words[:1]]
+    if error and first and "Uncaught exception in thread" in first[0]:
+        error = re.sub(OFF_THREAD, "drawing from another thread", error)
+    return " | ".join(filter(None, (*first, error)))
 
 
 def complaints(log):
