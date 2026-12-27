@@ -51,6 +51,8 @@ final class Shape {
 	final List<Slots> slots = new ArrayList<>();
 	/** Internal names of the interfaces it would implement by now. */
 	final Set<String> interfaces = new HashSet<>();
+	/** Name and desc of what those have. */
+	final Set<String> duckMethods = new HashSet<>();
 	/** Class names of the mixins that joined later. */
 	final Set<String> late = new HashSet<>();
 	/** What prepares the fields of those mods in a constructor. */
@@ -88,6 +90,7 @@ final class Shape {
 		Shape next = new Shape(type, original, loaded, complete);
 		next.slots.addAll(slots);
 		next.interfaces.addAll(interfaces);
+		next.duckMethods.addAll(duckMethods);
 		next.late.addAll(late);
 		next.prepared.addAll(prepared);
 		next.difference = difference;

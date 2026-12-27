@@ -1,0 +1,15 @@
+{
+	"closed": [
+		"com.supermartijn642.core.registry.RegistrationHandler#hasBeenRegistered",
+		"com.supermartijn642.core.registry.ClientRegistrationHandler#haveRenderersBeenRegistered",
+		"com.supermartijn642.core.registry.ClientRegistrationHandler#haveModelsBeenRegistered"
+	],
+	"finished": {
+		"com.supermartijn642.core.CoreLib#creativeGroupsInitialized": "com.supermartijn642.core.CoreLib#itemsPerCreativeGroup"
+	},
+	"again": [
+		{"after": "preLaunch", "call": "com.supermartijn642.core.registry.RegistryEntryAcceptor$Handler#gatherAnnotatedFields", "always": true},
+		{"after": "main", "call": "com.supermartijn642.core.registry.RegistrationHandler#registerInternal", "news": "com.supermartijn642.core.registry.RegistrationHandler#REGISTRATION_HELPER_MAP"},
+		{"after": "client", "call": "com.supermartijn642.core.registry.ClientRegistrationHandler#registerRenderersInternal", "news": "com.supermartijn642.core.registry.ClientRegistrationHandler#REGISTRATION_HELPER_MAP"}
+	]
+}

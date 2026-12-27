@@ -69,6 +69,7 @@ import mini.game.Stage;
 import mini.game.Street;
 import mini.game.Ticket;
 import mini.game.Tool;
+import mini.game.Tourist;
 import mini.game.Wheat;
 import mod.a.Guests;
 import mod.c.ByName;
@@ -655,7 +656,8 @@ class LateModsTest {
 	void tellsWhoCameBeforeTheMod() throws Exception {
 		Guest guest = new Guest(1);
 		Guest other = new Guest(2);
-		LateObjects.knowPassing(Guest.class);
+		Tourist tourist = new Tourist();
+		LateObjects.knowPassing(Guest.class, Tourist.class);
 		join("guest-c.mixins.json", "guest-c", C);
 		BitSet gates = new BitSet();
 		gates.set(Gates.gateOf("guest-c"));
@@ -666,6 +668,8 @@ class LateModsTest {
 		missed.accept(oldLobby);
 		missed.accept(guest);
 		assertEquals(List.of("1 nights", "greeted"), guest.log);
+		missed.accept(tourist);
+		assertEquals("happy tourist", tourist.tell());
 		LateObjects.missed(gates).accept(other);
 		assertEquals(List.of("2 nights"), other.log, "only the first one gets them");
 		assertEquals(List.of("3 nights", "greeted", "pays 15"), new Guest(3).log);

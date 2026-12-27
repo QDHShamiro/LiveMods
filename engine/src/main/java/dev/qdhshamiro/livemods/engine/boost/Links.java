@@ -454,11 +454,11 @@ public final class Links {
 			return found;
 		}
 
-		/** @return the default method of the most precise interface that mods gave to this class, or null */
+		/** @return the default method of the most precise interface that mods gave to this class or to an interface it has, or null */
 		private MethodHandle defaultFor(Class<?> type, MethodType wanted) throws ReflectiveOperationException {
 			Class<?> best = null;
 			MethodHandle found = null;
-			for (Class<?> parent = type; parent != null; parent = parent.getSuperclass()) {
+			for (Class<?> parent : family(type)) {
 				Shape shape = Shape.of(parent);
 				if (shape == null) continue;
 				for (String each : shape.interfaces) {

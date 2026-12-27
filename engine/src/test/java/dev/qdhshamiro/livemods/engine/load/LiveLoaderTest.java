@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.engine.load;
 
+import mod.l.Host;
 import mod.l.Visitor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,6 +37,8 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.boost.Boost;
+import dev.qdhshamiro.livemods.engine.boost.LateObjects;
+import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
 import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
@@ -43,6 +46,9 @@ import mini.game.Attic;
 import mini.game.Cellar;
 import mini.game.Chest;
 import mini.game.Crate;
+import mini.game.Crown;
+import mini.game.Depot;
+import mini.game.Buffet;
 import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Safe;
@@ -317,6 +323,22 @@ class LiveLoaderTest {
 		assertEquals(plain, cellar.describe());
 	}
 
+	/** The game fills its lists long before, and the mod is still off while it starts. */
+	@Test
+	@Order(7)
+	void hooksInTheStartOfTheGameRunBeforeTheMod() throws Exception {
+		MissedBoot.know(Depot.class);
+		LateObjects.knowLast(Buffet.class);
+		Depot.start();
+		assertEquals(List.of("soup"), Buffet.DISHES);
+		assertEquals("none", Crown.WORN.label());
+		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "NamedMixin\", \"PlatformMixin\", \"RackMixin\", \"BuffetMixin")),
+				"fabric.mod.json", text(about("mod-t", "\"entrypoints\": {\"main\": [\"mod.t.ModT\"]}, \"mixins\": [\"mod-t.mixins.json\"]"))));
+		assertEquals(List.of(), bring(jar).problems());
+		assertEquals(List.of("saw", "drill", "fabric", "gold"), Depot.TOOLS);
+		assertEquals(List.of("soup", "cake"), Buffet.DISHES, "the class starts after the mod");
+	}
+
 	/** The library has started long ago, and only then it starts the mods that use it. */
 	@Test
 	@Order(3)
@@ -327,6 +349,21 @@ class LiveLoaderTest {
 		assertEquals(List.of("arrived", "started"), Visitor.STEPS);
 		assertEquals(List.of(), bring(jar("mod-w", null, uses.replace("\"main\": [\"mod.l.Visitor\"], ", ""))).problems());
 		assertEquals(List.of("arrived", "started", "arrived"), Visitor.STEPS, "the first one is not started again");
+	}
+
+	/** It goes through the mods by itself and does something with them afterwards. */
+	@Test
+	@Order(4)
+	void aLibraryLoopsOverWhoComesLater() throws Throwable {
+		Visitor.STEPS.clear();
+		assertEquals(List.of(), bring(jar("mod-host", "mod/l", "\"entrypoints\": {\"main\": [\"mod.l.Host\"]}")).problems());
+		assertEquals(List.of("opened", "washed cups"), Visitor.STEPS);
+		Visitor.STEPS.clear();
+		assertEquals(List.of(), bring(jar("mod-heard", null, "\"depends\": {\"mod-host\": \"*\"}, \"entrypoints\": {\"mod-host\": [\"mod.l.Visitor\"]}")).problems());
+		assertEquals(List.of("mod-heard", "arrived"), Visitor.STEPS);
+		LibraryRest.of(Host.class, "onInitialize").invokeExact();
+		assertEquals(List.of("mod-heard", "arrived", "washed cups"), Visitor.STEPS);
+		assertThrows(NoSuchMethodException.class, () -> LibraryRest.of(Visitor.class, "onInitialize"));
 	}
 
 	/** Their library has already built its code for all components. */

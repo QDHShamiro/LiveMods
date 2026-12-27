@@ -1,0 +1,6 @@
+{
+	"again": [
+		{"after": "main", "call": "glitchcore.fabric.core.GlitchCoreFabric#postRegisterEvents", "news": "glitchcore.event.EventManager#listeners"},
+		{"after": "client", "call": "glitchcore.fabric.core.GlitchCoreFabricClient#onInitializeClient", "rest": true, "news": "glitchcore.event.EventManager#listeners"}
+	]
+}

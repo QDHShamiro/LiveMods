@@ -102,7 +102,7 @@ public final class MissedStart extends LatePart {
 
 	/** In the middle of a tick the hooks of a mod would run in a world that nobody has told it about. */
 	@Override
-	void expect(Minecraft client) {
+	void expect(Minecraft client, BitSet mods) {
 		HeldWorld.hold(client, LONGEST_TICK);
 	}
 
@@ -116,6 +116,7 @@ public final class MissedStart extends LatePart {
 		//? if >=1.21.4 <1.21.6
 		//Listeners.of(HudLayerRegistrationCallback.EVENT, mods).register(new LayeredDrawerWrapperImpl(((HudAccess) client.gui).livemods$layers()));
 		clientStarted(client, mods);
+		firstTick(client, mods);
 		tellTags(client, mods);
 		if (client.level == null) return;
 		missed.accept(client.level);
@@ -144,6 +145,14 @@ public final class MissedStart extends LatePart {
 		withoutWorld(client, () -> Listeners.of(ClientLifecycleEvents.CLIENT_STARTED, mods).onClientStarted(client));
 	}
 
+	/** The game ticks many times before a world opens, and some mods get ready in the first of these ticks. */
+	private static void firstTick(Minecraft client, BitSet mods) {
+		withoutWorld(client, () -> {
+			Listeners.of(ClientTickEvents.START_CLIENT_TICK, mods).onStartTick(client);
+			Listeners.of(ClientTickEvents.END_CLIENT_TICK, mods).onEndTick(client);
+		});
+	}
+
 	/** Lets something run as if the player had not joined yet. */
 	private static void withoutWorld(Minecraft client, Runnable action) {
 		ClientLevel level = client.level;
@@ -170,6 +179,7 @@ public final class MissedStart extends LatePart {
 	//?}
 
 	private static void tell(MinecraftServer server, BitSet mods, Consumer<Object> missed, MissedOpening opening) {
+		missed.accept(server.getScoreboard());
 		Listeners.of(ServerLifecycleEvents.SERVER_STARTING, mods).onServerStarting(server);
 		for (ServerLevel level : server.getAllLevels()) {
 			missed.accept(level);

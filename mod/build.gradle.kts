@@ -27,6 +27,10 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.20" && !(stonecutter.current.parsed >= "26.3" && stonecutter.current.parsed < "26.4")) add("WindowMixin")
     if (stonecutter.current.parsed >= "1.20" && stonecutter.current.parsed < "26.3") add("WindowAccess")
     if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
+    if (stonecutter.current.parsed >= "1.21.2") {
+        add("RegistryAccessAccess")
+        add("RegistryLoaderMixin")
+    }
     // a new mod draws with its own shaders before the next loading screen
     if (stonecutter.current.parsed >= "1.21.2") {
         add("ShaderManagerAccess")
@@ -62,6 +66,7 @@ val apiParts = buildList {
     add(if (stonecutter.current.parsed >= "26.1") "fabric-key-mapping-api-v1" else "fabric-key-binding-api-v1")
     if (stonecutter.current.parsed < "1.21.11") add("fabric-resource-loader-v0")
     if (stonecutter.current.parsed >= "1.21.9") add("fabric-resource-loader-v1")
+    if (stonecutter.current.parsed >= "1.21.2") add("fabric-registry-sync-v0")
 }
 
 /** The names in the game can be read since 26.1. Before, everything has to be translated. */

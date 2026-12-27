@@ -36,6 +36,7 @@ import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.util.Annotations;
 
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
+import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * Runs right after Mixin has merged all mixins into a class and puts a switch in front of every place where a mod
@@ -134,9 +135,19 @@ public final class GateExtension implements IExtension {
 			String modId = FabricUtil.getModId(mixin.getConfig());
 			if (isExempt(modId)) continue;
 			ModOwners.merged(node.name.replace('/', '.'), method.name, method.desc, Gates.gateOf(modId));
+			if (isOwn(node, modId)) continue;
 			weave(node, before, mixins, mixin, modId, method, callers);
 		}
 		GatedRedirectInfo.forget(node);
+	}
+
+	/**
+	 * Some mods write the part of a class that is only for Fabric as a mixin into it. The mod needs it while it starts, and
+	 * nobody else calls it while the mod is off.
+	 */
+	private static boolean isOwn(ClassNode node, String modId) {
+		if (node.name.startsWith("net/minecraft/") || node.name.startsWith("com/mojang/")) return false;
+		return FabricLoader.getInstance().getModContainer(modId).flatMap(mod -> mod.findPath(node.name + ".class")).isPresent();
 	}
 
 	@Override
