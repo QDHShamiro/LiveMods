@@ -36,6 +36,7 @@ import dev.qdhshamiro.livemods.part.MissedCreation;
 import dev.qdhshamiro.livemods.part.MissedData;
 import dev.qdhshamiro.livemods.part.MissedStart;
 import dev.qdhshamiro.livemods.part.MissedWorld;
+import dev.qdhshamiro.livemods.part.MovingPictures;
 import dev.qdhshamiro.livemods.part.PacketPart;
 import dev.qdhshamiro.livemods.part.RegistryPart;
 import dev.qdhshamiro.livemods.part.ResourcePart;
@@ -90,8 +91,8 @@ public final class LiveMods implements ClientModInitializer {
 		menu = new Menu(desk);
 		// what is first here holds the world while others open lists for new mods, and hooks ask for attributes right away.
 		// The session comes late, a mod that joins again wants its keys, packets and commands back
-		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new HudPart(),
-				new RegistryPart(), new IrisShaders(), new MissedCreation(), new MissedStart(), new ChunkPart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
+		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new ResourcePart(), new MovingPictures(), new KeyPart(), new PacketPart(), new CommandPart(), new HudPart(),
+				new RegistryPart(), new MissedCreation(), new IrisShaders(), new MissedStart(), new ChunkPart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
 		SafetyNet.tell(text -> desk().tell(text));
 		MissedCreation.prepare();
 		LateMods.whenReplaced(LateRegistries::replace);

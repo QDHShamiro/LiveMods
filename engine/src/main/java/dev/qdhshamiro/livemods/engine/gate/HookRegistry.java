@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /** Every hook seen so far. Classes load lazily, so the list grows while the game runs. */
@@ -23,6 +24,29 @@ public final class HookRegistry {
 
 	static void add(Hook hook) {
 		byMod.computeIfAbsent(hook.modId(), id -> Collections.synchronizedList(new ArrayList<>())).add(hook);
+	}
+
+	/** Whether nobody knows for one of the hooks in this class which method of the game calls it. */
+	static boolean hasLost(String target) {
+		for (List<Hook> hooks : byMod.values()) {
+			synchronized (hooks) {
+				if (hooks.stream().anyMatch(hook -> isLost(hook, target))) return true;
+			}
+		}
+		return false;
+	}
+
+	/** @param into finds the methods of the game that call the one with this name and descriptor */
+	static void find(String target, Function<String, List<String>> into) {
+		for (List<Hook> hooks : byMod.values()) {
+			synchronized (hooks) {
+				hooks.replaceAll(hook -> !isLost(hook, target) ? hook : new Hook(hook.id(), hook.modId(), hook.mixin(), target, hook.method(), into.apply(hook.method()), hook.kind(), hook.outcome(), hook.note()));
+			}
+		}
+	}
+
+	private static boolean isLost(Hook hook, String target) {
+		return hook.into().isEmpty() && hook.target().equals(target);
 	}
 
 	/** The hooks are now known by another name of their mod. */

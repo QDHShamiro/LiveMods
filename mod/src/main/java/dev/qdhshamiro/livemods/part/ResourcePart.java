@@ -59,6 +59,7 @@ public final class ResourcePart implements SwitchBoard.Part {
 			+ "|textures/(block|item|painting|particle|mob_effect|trims|gui/sprites|map/decorations|environment/celestial"
 			+ "|entity/(banner|bed|bell|chest|conduit|decorated_pot|shield|shulker|signs))/.*");
 	private static final List<Added> ADDED = new ArrayList<>();
+	private static CompletableFuture<Void> next;
 
 	private record Added(PreparableReloadListener listener, int gate) {
 		/** Not if its mod has failed at its start. It can also come from a library that has been on for long. */
@@ -80,8 +81,7 @@ public final class ResourcePart implements SwitchBoard.Part {
 	@Override
 	public void joined(BitSet gates) {
 		Set<String> mods = gates.stream().mapToObj(Gates::nameOf).collect(Collectors.toSet());
-		List<PreparableReloadListener> listeners = ADDED.stream().filter(added -> added.isWanted(gates)).map(Added::listener).toList();
-		ADDED.clear();
+		List<PreparableReloadListener> listeners = takeAdded(gates);
 		List<String> files = mods.stream().flatMap(mod -> FabricLoader.getInstance().getModContainer(mod).stream()).flatMap(mod -> assets(mod).stream()).toList();
 		Minecraft client = Minecraft.getInstance();
 		ReloadableResourceManager manager = (ReloadableResourceManager) client.getResourceManager();
@@ -90,10 +90,37 @@ public final class ResourcePart implements SwitchBoard.Part {
 		boolean needsAll = LateObjects.isWaiting(PackRepository.class, gates) || files.stream().anyMatch(file -> needsLoading(file, mods));
 		Runnable then = () -> MissedStart.tellTags(client, gates);
 		if (needsAll || !read(client, manager, listeners, then)) {
-			client.schedule(() -> client.reloadResourcePacks().thenRunAsync(then, client)); // the new mods are on by then and can take part
+			load(client).thenRunAsync(then, client); // the new mods are on by then and can take part
 			return;
 		}
 		if (files.stream().anyMatch(file -> file.contains("/lang/"))) client.getLanguageManager().onResourceManagerReload(manager);
+	}
+
+	/** Everything loads again in a moment. Who asks for it until then gets the same one. */
+	static CompletableFuture<Void> load(Minecraft client) {
+		if (next != null) return next;
+		CompletableFuture<Void> loaded = new CompletableFuture<>();
+		next = loaded;
+		client.schedule(() -> {
+			next = null;
+			client.reloadResourcePacks().whenComplete((nothing, problem) -> {
+				if (problem == null) loaded.complete(null);
+				else loaded.completeExceptionally(problem);
+			});
+		});
+		return loaded;
+	}
+
+	/** New mods can still add something that reads files after they have joined. */
+	static void readNew(BitSet gates) {
+		Minecraft client = Minecraft.getInstance();
+		if (!read(client, (ReloadableResourceManager) client.getResourceManager(), takeAdded(gates), () -> { })) load(client);
+	}
+
+	private static List<PreparableReloadListener> takeAdded(BitSet gates) {
+		List<PreparableReloadListener> listeners = ADDED.stream().filter(added -> added.isWanted(gates)).map(Added::listener).toList();
+		ADDED.clear();
+		return listeners;
 	}
 
 	/** @return false if one of them needs what the game itself prepares while it loads */

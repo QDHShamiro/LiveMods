@@ -145,6 +145,7 @@ def main():
         str(args.java), f"-Xmx{args.ram}", "-cp", os.pathsep.join(map(str, classpath)),
         f"-Djava.library.path={natives}", f"-Djna.tmpdir={natives}",
         f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}", f"-Dio.netty.native.workdir={natives}",
+        "-XX:+UnlockDiagnosticVMOptions", "-XX:+ShowHiddenFrames",  # most of what LiveMods makes is in hidden classes
         "-Dfabric.client.gametest=true", "-Dlivemods.trace=true",
         "-Dhttps.proxyHost=127.0.0.1", "-Dhttps.proxyPort=1",  # a test does not talk to Modrinth
         f"-Dlivemods.test.mods={','.join(args.toggle)}", f"-Dlivemods.test.times={args.times}", f"-Dlivemods.test.report={report}",

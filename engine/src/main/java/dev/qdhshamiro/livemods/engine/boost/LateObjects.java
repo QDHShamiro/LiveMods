@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -68,12 +69,18 @@ public final class LateObjects {
 	private static final Set<Class<?>> TYPES = new LinkedHashSet<>();
 	/** Types whose objects come and go but are there for long. A parent comes before its children. */
 	private static final Set<Class<?>> PASSING = new LinkedHashSet<>();
+	/** Classes with a method that the game only calls once, and what that is called. */
+	private static final Map<Class<?>, String> CALLS = new HashMap<>();
 	private static final Map<String, Supplier<?>> VALUES = new HashMap<>();
 	private static final List<Missed> MISSED = new ArrayList<>();
 	private static Supplier<Stream<?>> owners = Stream::empty;
 
-	/** A hook that has not run on objects from before its mod. */
-	record Missed(int gate, Class<?> type, String hook, MethodHandle code, List<Field> kept) {
+	/**
+	 * A hook that has not run on objects from before its mod.
+	 *
+	 * @param turn hooks with a lower one come first, see {@link Turns}
+	 */
+	record Missed(int gate, Class<?> type, int turn, String hook, MethodHandle code, List<Field> kept) {
 		void run(Object object) throws Throwable {
 			List<Object> values = arguments(code, object, null);
 			int first = values.size() - kept.size();
@@ -104,6 +111,11 @@ public final class LateObjects {
 		PASSING.addAll(List.of(types));
 	}
 
+	/** Tells which of the types from {@link #know} has no objects but a static method that the game only calls once, at the start. */
+	public static void knowCall(Class<?> type, String method) {
+		CALLS.put(type, method);
+	}
+
 	/** Tells what a hook gets if it asks for something of this type. */
 	public static <T> void value(Class<T> type, Supplier<? extends T> value) {
 		VALUES.put(Type.getDescriptor(type), value);
@@ -130,6 +142,23 @@ public final class LateObjects {
 		return isInConstructor(hook) && hasAllValues(hook, kept);
 	}
 
+	/** @return the method that the game will not call again, or null */
+	static String calledOnce(Class<?> type) {
+		return CALLS.get(type);
+	}
+
+	/** Whether the hook is only in this method, and can do its work without what that got. */
+	static boolean canWaitForCall(MethodNode hook, String name) {
+		if (!isPlain(hook) || !readsOnly(hook, LateObjects::isKnown)) return false;
+		List<String> methods = Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true);
+		return !methods.isEmpty() && methods.stream().allMatch(method -> method.equals(name) || method.startsWith(name + '('));
+	}
+
+	/** Whether the game only calls this method when it creates an object, or only once at all. */
+	static boolean isOnlyAtTheStart(Class<?> type, MethodNode method) {
+		return method.name.equals("<init>") || method.name.equals(CALLS.get(type));
+	}
+
 	static boolean isOver(ClassNode mixin, MethodNode hook) {
 		return OVER.contains(name(mixin, hook));
 	}
@@ -146,13 +175,13 @@ public final class LateObjects {
 	}
 
 	private static boolean isInConstructor(MethodNode hook) {
-		if (!isPlain(hook)) return false;
-		List<String> methods = Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true);
-		return !methods.isEmpty() && methods.stream().allMatch(method -> method.startsWith("<init>"));
+		List<String> methods = isPlain(hook) ? Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true) : WrappedCall.places(hook);
+		return methods != null && !methods.isEmpty() && methods.stream().allMatch(method -> method.startsWith("<init>"));
 	}
 
 	/** Nothing of the constructor comes after it. */
 	private static boolean isAtTheEnd(MethodNode hook) {
+		if (!isPlain(hook)) return false;
 		for (AnnotationNode at : Annotations.<AnnotationNode>getValue(Annotations.getVisible(hook, Inject.class), "at", true)) {
 			String place = Annotations.getValue(at, "value");
 			if (!"RETURN".equals(place) && !"TAIL".equals(place) || Annotations.getValue(at, "shift") != null) return false;
@@ -206,6 +235,58 @@ public final class LateObjects {
 		if (method != null && seen.add(method)) open.add(method);
 	}
 
+	/**
+	 * Finds out when the game would have called the hooks in a class. One hook can need what another one has made, also in
+	 * a class that creates the objects of the others and has a hook before that.
+	 */
+	static final class Turns {
+		private final Class<?> type;
+		private final boolean isPassing;
+		/** The newest object that is there, or -1. */
+		private int last;
+		private boolean isCreator;
+
+		/** @param constructor of the class, or another method that the game calls once */
+		Turns(Class<?> type, MethodNode constructor) {
+			this.type = type;
+			isPassing = !TYPES.contains(type);
+			for (AbstractInsnNode insn : constructor.instructions) {
+				int created = created(insn);
+				if (created < 0) continue;
+				isCreator = true;
+				last = created - 1;
+				break;
+			}
+		}
+
+		/** Goes on to the next instruction. */
+		void pass(AbstractInsnNode insn) {
+			last = Math.max(last, created(insn));
+		}
+
+		/** Where two hooks could have the same turn, the one of the object that was created before is the first. */
+		int now() {
+			return isCreator ? 2 * last + 1 : 2 * index(isPassing ? PASSING : TYPES, Type.getInternalName(type));
+		}
+
+		private int created(AbstractInsnNode insn) {
+			if (isPassing || !(insn instanceof MethodInsnNode call) || call.owner.equals(Type.getInternalName(type))) return -1;
+			if (call.name.equals("<init>")) return index(TYPES, call.owner);
+			Type result = Type.getReturnType(call.desc);
+			// one of the big objects only hands on what is there already
+			return result.getSort() != Type.OBJECT || index(TYPES, call.owner) >= 0 ? -1 : index(TYPES, result.getInternalName());
+		}
+
+		private static int index(Set<Class<?>> types, String name) {
+			int index = 0;
+			for (Class<?> type : types) {
+				if (Type.getInternalName(type).equals(name)) return index;
+				index++;
+			}
+			return -1;
+		}
+	}
+
 	/** What the game gave to the constructor is mostly gone. That is only fine if the hook does not look at it. */
 	private static boolean hasAllValues(MethodNode hook, List<KeptField> kept) {
 		return unknown(hook, LateObjects::isKnown).stream().allMatch(index -> kept.get(index) != null);
@@ -219,14 +300,15 @@ public final class LateObjects {
 	/** @return which arguments the hook looks at without anybody knowing them */
 	private static List<Integer> unknown(MethodNode hook, Predicate<String> isKnown) {
 		Set<Integer> read = new HashSet<>();
+		List<VarInsnNode> handedOn = WrappedCall.handedOn(hook);
 		for (AbstractInsnNode insn : hook.instructions) {
-			if (insn instanceof VarInsnNode local) read.add(local.var);
+			if (insn instanceof VarInsnNode local && (handedOn == null || !handedOn.contains(local))) read.add(local.var);
 		}
 		List<Integer> unknown = new ArrayList<>();
 		int slot = (hook.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1;
 		int index = 0;
 		for (Type argument : Type.getArgumentTypes(hook.desc)) {
-			if (read.contains(slot) && !argument.getDescriptor().equals(CALLBACK) && !isKnown.test(argument.getDescriptor())) unknown.add(index);
+			if (read.contains(slot) && !argument.getDescriptor().equals(CALLBACK) && !WrappedCall.isOperation(argument.getDescriptor()) && !isKnown.test(argument.getDescriptor())) unknown.add(index);
 			slot += argument.getSize();
 			index++;
 		}
@@ -255,7 +337,8 @@ public final class LateObjects {
 		Finals.hold();
 		try {
 			MissedStart.runLater(gates);
-			run(take(TYPES, gates), LateObjects::objects);
+			// a static method has no object
+			run(take(TYPES, gates), type -> CALLS.containsKey(type) ? Collections.singletonList(null) : objects(type));
 		} finally {
 			Finals.release();
 		}
@@ -272,7 +355,7 @@ public final class LateObjects {
 	}
 
 	private static List<Missed> take(Set<Class<?>> types, BitSet gates) {
-		List<Missed> hooks = types.stream().flatMap(type -> MISSED.stream().filter(hook -> hook.type() == type && gates.get(hook.gate()))).toList();
+		List<Missed> hooks = MISSED.stream().filter(hook -> types.contains(hook.type()) && gates.get(hook.gate())).sorted(Comparator.comparingInt(Missed::turn)).toList();
 		MISSED.removeAll(hooks);
 		return hooks;
 	}
@@ -299,6 +382,7 @@ public final class LateObjects {
 		for (Class<?> type : code.type().parameterList()) {
 			if (values.isEmpty() && type.isInstance(object)) values.add(object);
 			else if (type == CallbackInfo.class) values.add(new CallbackInfo("<init>", false));
+			else if (WrappedCall.isOperation(type.descriptorString())) values.add(WrappedCall.done(type));
 			else if (type.isInstance(known)) values.add(known);
 			else if (VALUES.containsKey(Type.getDescriptor(type))) values.add(VALUES.get(Type.getDescriptor(type)).get());
 			else if (type.isPrimitive()) values.add(Array.get(Array.newInstance(type, 1), 0));

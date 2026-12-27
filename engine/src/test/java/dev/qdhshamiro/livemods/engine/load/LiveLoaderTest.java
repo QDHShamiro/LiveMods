@@ -373,6 +373,29 @@ class LiveLoaderTest {
 		SwitchBoard.set("mod-a", true);
 	}
 
+	/** Some of what a mod does at the start of the game only runs when it is on, and the game has to take that, too. */
+	@Test
+	@Order(4)
+	void startsOnceMoreForWhatComesLater() {
+		List<String> steps = new ArrayList<>();
+		LiveLoader.whileStarting(() -> {
+			LiveLoader.afterStart(() -> steps.add("closed " + LiveLoader.isStarting()));
+			LiveLoader.whileStarting(() -> steps.add("inside " + LiveLoader.isStarting()));
+			steps.add("open " + LiveLoader.isStarting());
+		});
+		assertEquals(List.of("inside true", "open true", "closed true"), steps);
+		assertFalse(LiveLoader.isStarting());
+
+		IllegalStateException problem = assertThrows(IllegalStateException.class, () -> LiveLoader.whileStarting(() -> LiveLoader.afterStart(() -> {
+			throw new IllegalStateException("not closed");
+		})));
+		assertTrue(problem.getMessage().contains("not closed"));
+		assertThrows(ArithmeticException.class, () -> LiveLoader.whileStarting(() -> {
+			throw new ArithmeticException();
+		}));
+		assertFalse(LiveLoader.isStarting());
+	}
+
 	@Test
 	@Order(5)
 	void joinsWithBoostAfterItWasRefused() throws Exception {

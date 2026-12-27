@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.lang.invoke.MethodHandle;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -46,6 +47,8 @@ import mini.game.Alley;
 import mini.game.Bell;
 import mini.game.Body;
 import mini.game.BookShelf;
+import mini.game.Bridge;
+import mini.game.Castle;
 import mini.game.Cellar;
 import mini.game.Desk;
 import mini.game.Farmer;
@@ -68,7 +71,10 @@ import mini.game.Shelf;
 import mini.game.Stage;
 import mini.game.Street;
 import mini.game.Ticket;
+import mini.game.Taste;
+import mini.game.Teapot;
 import mini.game.Tool;
+import mini.game.Tower;
 import mini.game.Wheat;
 import mod.a.Guests;
 import mod.c.ByName;
@@ -89,6 +95,7 @@ class LateModsTest {
 	private static Game oldGame;
 	private static Porch oldPorch;
 	private static Lobby oldLobby;
+	private static Castle oldCastle;
 
 	private static List<Path> paths(String property) {
 		return Stream.of(System.getProperty(property).split(File.pathSeparator)).map(Path::of).toList();
@@ -121,7 +128,10 @@ class LateModsTest {
 		untouched(old);
 		Boost.start(folder);
 		oldLobby = new Lobby(" main ", new Desk("oak"), 3);
-		LateObjects.know(() -> Stream.of(oldLobby, null), Desk.class, Lobby.class);
+		oldCastle = new Castle();
+		Bridge.lower(2);
+		LateObjects.know(() -> Stream.of(oldLobby, null, oldCastle), Desk.class, Lobby.class, Tower.class, Castle.class, Bridge.class);
+		LateObjects.knowCall(Bridge.class, "lower");
 		LateObjects.value(String.class, () -> "later");
 		LateObjects.OVER.add("mod.c.mixin.once.LobbyMixin.over");
 		assertTrue(Boost.isOn());
@@ -542,6 +552,19 @@ class LateModsTest {
 		assertEquals(List.of("elm", "desk"), new Desk("elm").log);
 	}
 
+	/** One of these objects creates another one, and each hook can need what the one before has made. */
+	@Order(10)
+	@Test
+	void finishesThemInTheOrderOfTheGame() throws Exception {
+		join("castle-c.mixins.json", "castle-c", C);
+		BitSet gates = new BitSet();
+		gates.set(Gates.gateOf("castle-c"));
+		assertEquals(List.of("walls", "tower", "flag", "bridge"), Castle.LOG);
+		LateObjects.run(gates);
+		assertEquals(List.of("c plans", "c builds", "c salutes", "c is done", "c lowers"), Castle.LOG.subList(4, Castle.LOG.size()), "nobody knows the chains any more");
+		assertEquals(Set.of("Bridge.loweredWith", "Castle.higher", "Castle.onlyOneFlag"), Set.copyOf(LateMods.skipped("castle-c")));
+	}
+
 	@Order(11)
 	@Test
 	void innerClassesReachTheirClass() throws Exception {
@@ -737,6 +760,45 @@ class LateModsTest {
 		assertEquals("ivy", ivy.describe(), "the name is too short for the mod, so there is no label");
 		assertEquals("3 seeds, 1, pot 4, eds, sown", new Plant(3).describe());
 		assertEquals("grass, 2, pot 6, s, null", new Plant().describe());
+	}
+
+	/** The constructor of the child puts it into a field of the parent. */
+	@Order(17)
+	@Test
+	void findsWhatAParentHasKept() throws Exception {
+		Teapot old = new Teapot("mint");
+		join("tea-c.mixins.json", "tea-c", C);
+		assertEquals("a pot of mint, MINT", old.describe());
+		assertEquals("a pot of sage, SAGE", new Teapot("sage").describe());
+	}
+
+	/** The mixin is an enum, and a file of the mod says which constants it has. */
+	@Order(17)
+	@Test
+	void givesAnEnumNewConstants() throws Exception {
+		Taste sweet = Taste.valueOf("SWEET");
+		assertEquals("like a lemon", Taste.tell(Taste.SOUR));
+		assertEquals("It adds a value to Taste, which only works at the start", assertThrows(NotLiveException.class, () -> joinTaste("HOT")).getMessage());
+		assertEquals("[SWEET, SOUR]", Arrays.toString(Taste.values()));
+
+		joinTaste("BITTER");
+		assertEquals("[SWEET, SOUR, BITTER, SALTY]", Arrays.toString(Taste.values()));
+		assertSame(sweet, Taste.SWEET);
+		assertSame(sweet, Taste.values()[0]);
+		Taste salty = Taste.valueOf("SALTY");
+		assertSame(salty, Taste.values()[3]);
+		assertEquals(3, salty.ordinal());
+		assertEquals(2, salty.sugar());
+		assertEquals(4, EnumSet.allOf(Taste.class).size());
+		assertEquals("like something else", Taste.tell(salty));
+	}
+
+	private static void joinTaste(String constant) throws NotLiveException {
+		AlwaysOn.MODS.joins("taste-c");
+		LateTweaks tweaks = new LateTweaks();
+		String names = FabricLauncherBase.getLauncher().getMappingConfiguration().getRuntimeNamespace();
+		tweaks.read(("classTweaker\tv2\t" + names + "\nextend-enum mini/game/Taste " + constant).getBytes(StandardCharsets.UTF_8), names);
+		LateMods.join(List.of(new MixinFile("taste-c.mixins.json", "taste-c", FabricUtil.COMPATIBILITY_LATEST)), C, tweaks);
 	}
 
 	/** What a constructor got is gone if the object has not kept it. Then only the hooks that need it are off. */

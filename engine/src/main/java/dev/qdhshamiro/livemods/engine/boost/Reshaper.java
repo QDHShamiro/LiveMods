@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -91,7 +92,11 @@ final class Reshaper {
 	/** See {@link #asLoaded()}. */
 	private ClassNode asLoaded;
 
-	private record Missed(String name, String desc, String mod) {
+	/** @param turn see {@link LateObjects.Missed} */
+	private record Missed(String name, String desc, String mod, int turn) {
+		Missed at(int turn) {
+			return new Missed(name, desc, mod, turn);
+		}
 	}
 
 	/** @param isNew whether a class belongs to the new mods */
@@ -325,6 +330,11 @@ final class Reshaper {
 		ClassNode node = mixin.getClassNode(ClassReader.SKIP_DEBUG);
 		for (MethodNode method : node.methods) {
 			if (MissedOpening.canRun(shape.type, method)) note(opening, mixin, method);
+			String once = LateObjects.calledOnce(shape.type);
+			if (once != null && mentions(method, once)) {
+				if (LateObjects.canWaitForCall(method, once)) note(tooLate, mixin, method);
+				else skipped.add(new MissedStart.Hook(modOf(mixin), method.name));
+			}
 			if (!mentions(method, "<init>") || LateObjects.isOver(node, method)) continue;
 			if (LateObjects.isThereForGood(shape.type)) {
 				if (LateObjects.canWait(method, kept(method.desc))) {
@@ -381,7 +391,25 @@ final class Reshaper {
 		List<MissedStart.Hook> lost = find(node, tooLate, hooks);
 		if (LateObjects.isThereForGood(shape.type)) skipped.addAll(lost);
 		for (MethodNode constructor : node.methods) {
-			if (constructor.name.equals("<init>")) hooksIn(node, constructor, hooks).forEach(name -> missed.add(hooks.remove(name)));
+			if (!LateObjects.isOnlyAtTheStart(shape.type, constructor)) continue;
+			LateObjects.Turns turns = new LateObjects.Turns(shape.type, constructor);
+			for (AbstractInsnNode insn : constructor.instructions) {
+				turns.pass(insn);
+				called(node, insn, name -> {
+					Missed hook = hooks.remove(name);
+					if (hook != null) missed.add(hook.at(turns.now()));
+				});
+			}
+		}
+	}
+
+	/** @param found gets name and desc. Of several hooks around the same call, each one is handed to the one further out */
+	private static void called(ClassNode node, AbstractInsnNode insn, Consumer<String> found) {
+		if (insn instanceof MethodInsnNode call && call.owner.equals(node.name)) found.accept(call.name + call.desc);
+		if (!(insn instanceof InvokeDynamicInsnNode dynamic)) return;
+		for (Object value : dynamic.bsmArgs) {
+			if (!(value instanceof Handle handle) || !handle.getOwner().equals(node.name) || !handle.getName().startsWith("mixinextras$bridge$")) continue;
+			for (AbstractInsnNode inner : Members.method(node, handle.getName(), handle.getDesc()).instructions) called(node, inner, found);
 		}
 	}
 
@@ -446,7 +474,7 @@ final class Reshaper {
 				String hook = mixin.getClassName().equals(Rebuild.mixinOf(method.visibleAnnotations)) ? Names.hook(method.name, names) : null;
 				if (!mine.contains(hook)) continue;
 				found.add(hook);
-				hooks.put(method.name + method.desc, new Missed(method.name, method.desc, modOf(mixin)));
+				hooks.put(method.name + method.desc, new Missed(method.name, method.desc, modOf(mixin), 0));
 			}
 			for (String name : mine) {
 				if (!found.contains(name)) lost.add(new MissedStart.Hook(modOf(mixin), name));
@@ -699,7 +727,7 @@ final class Reshaper {
 		for (Missed each : names) {
 			List<Field> kept = new ArrayList<>();
 			for (KeptField field : kept(each.desc)) kept.add(field == null ? null : field.open(shape.type));
-			hooks.add(new LateObjects.Missed(Gates.gateOf(each.mod), shape.type, name() + '.' + each.name, shape.find(shape.added(each.name, each.desc)), kept));
+			hooks.add(new LateObjects.Missed(Gates.gateOf(each.mod), shape.type, each.turn, name() + '.' + each.name, shape.find(shape.added(each.name, each.desc)), kept));
 		}
 		return hooks;
 	}

@@ -107,6 +107,16 @@ public final class LiveLoader {
 		Start.after(step);
 	}
 
+	/**
+	 * For what new mods do later, but would have done at the start of the game: the game takes what they bring in this step
+	 * like in their first moment.
+	 *
+	 * @throws IllegalStateException if something did not end well
+	 */
+	public static void whileStarting(Runnable step) {
+		Start.during(step);
+	}
+
 	/** Deletes the copies of the last time. Only for the start of the game, before anybody joins. */
 	public void clean() {
 		if (!Files.isDirectory(copies)) return;

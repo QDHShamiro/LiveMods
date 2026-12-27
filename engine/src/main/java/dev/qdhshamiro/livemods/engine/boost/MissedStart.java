@@ -58,6 +58,8 @@ final class MissedStart {
 		final boolean isNew;
 		final String type;
 		final Set<Hook> hooks = new LinkedHashSet<>();
+		/** Whether it makes new constants of an enum, and the list of all of them once more. */
+		boolean isExtension;
 		boolean isSkipped;
 		boolean isLater;
 		MethodHandle handle;
@@ -72,7 +74,7 @@ final class MissedStart {
 
 		/** A mod cannot do without the fields it brings. */
 		boolean isNeeded() {
-			return isNew && hooks.isEmpty();
+			return isExtension || isNew && hooks.isEmpty();
 		}
 
 		boolean areOn(BitSet gates) {
@@ -117,7 +119,7 @@ final class MissedStart {
 	 * @param complete the class with all mods
 	 * @param hooks    those of the new mods by name and desc
 	 */
-	void look(ClassNode complete, Map<String, Hook> hooks) {
+	void look(ClassNode complete, Map<String, Hook> hooks) throws NotLiveException {
 		this.hooks = hooks;
 		ClassNode game = null;
 		Set<Hook> found = new LinkedHashSet<>();
@@ -127,6 +129,8 @@ final class MissedStart {
 			if (step.isNew) continue;
 			if (game == null) game = Reshaper.read(shape.original, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
 			step.isSkipped = hasToStay(step.code, game);
+			step.isExtension = addsConstants(step.code);
+			if (step.isExtension && step.isSkipped) throw tooLateFor(owner);
 		}
 		MethodNode start = Members.method(complete, METHOD, "()V");
 		if (start != null) lost.addAll(hooksIn(start));
@@ -149,6 +153,24 @@ final class MissedStart {
 			if (field.desc.equals('L' + owner + ';') || isWrittenLater(field, game)) return true;
 		}
 		return false;
+	}
+
+	/** @throws NotLiveException if another new mod has done so before. Its constants would be made once more */
+	private boolean addsConstants(MethodNode code) throws NotLiveException {
+		if ((shape.loaded.access & Opcodes.ACC_ENUM) == 0) return false;
+		boolean adds = false;
+		for (AbstractInsnNode insn : code.instructions) {
+			if (!(insn instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.PUTSTATIC || !field.owner.equals(owner) || !field.desc.equals('L' + owner + ';')) continue;
+			if (Members.field(shape.loaded, field.name, field.desc) != null) continue;
+			if (shape.slotsWith(field.name, field.desc) != null) throw tooLateFor(owner);
+			adds = true;
+		}
+		return adds;
+	}
+
+	/** @param type an enum */
+	static NotLiveException tooLateFor(String type) {
+		return new NotLiveException("It adds a value to " + CodeChanger.shortName(type) + ", which only works at the start");
 	}
 
 	private boolean isOwnWrite(AbstractInsnNode insn) {

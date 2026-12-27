@@ -209,8 +209,10 @@ public final class SwitchBoard {
 
 	/** One broken mod must not keep the others from switching. */
 	private static void attempt(String name, List<String> problems, Step step) {
+		long temporary = System.nanoTime();
 		try {
 			step.run();
+			if (System.nanoTime() - temporary > 20_000_000) LOG.info("TIMING {} {} ms", name, (System.nanoTime() - temporary) / 1_000_000);
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			LOG.error("Switching {} failed", name, e);
 			problems.add(name + ": " + e);

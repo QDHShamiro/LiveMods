@@ -159,6 +159,7 @@ class GateTest {
 		assertEquals(List.of("busy()Ljava/lang/String;"), only(A, "busy()").into());
 		assertEquals(List.of("damage(I)I"), only(A, "$doubleDamage").into());
 		assertEquals(List.of("redirectedStatic(Ljava/lang/String;)Ljava/lang/String;"), only(A, "$callStatic").into());
+		assertEquals(List.of("wrappedField()I"), only(A, "$wrapField").into());
 	}
 
 	private static Hook only(String modId, String method) {
