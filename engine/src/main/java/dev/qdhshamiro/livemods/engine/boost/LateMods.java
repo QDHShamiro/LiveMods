@@ -23,6 +23,7 @@ import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import dev.qdhshamiro.livemods.engine.gate.Taken;
 
 /** Adds the mixins of new mods while the game runs, all of them or none. */
 public final class LateMods {
@@ -49,6 +50,7 @@ public final class LateMods {
 
 	private LateMods(List<MixinFile> mixinFiles, NewFiles files, LateTweaks tweaks, Set<String> leaving) throws NotLiveException, IOException {
 		this.mixinFiles = mixinFiles;
+		for (MixinFile file : mixinFiles) Taken.joins(file.modId());
 		this.files = files;
 		this.tweaks = tweaks;
 		targets = files.targets(mixinFiles);

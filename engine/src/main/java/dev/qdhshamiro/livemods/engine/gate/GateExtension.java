@@ -192,7 +192,7 @@ public final class GateExtension implements IExtension {
 	private static Plan plan(ClassNode node, Vanilla before, Map<String, IMixinInfo> mixins, IMixinInfo mixin,
 			String modId, MethodNode method) {
 		HandlerOrigin origin = HandlerOrigin.of(mixin, method);
-		if (origin != null) return planInjector(node, method, origin);
+		if (origin != null) return planInjector(node, method, origin, modId);
 		if (method.instructions.size() == 0) return null;
 
 		MethodNode original = before.methods.get(method.name + method.desc);
@@ -200,9 +200,22 @@ public final class GateExtension implements IExtension {
 		return planOverride(node, before, method);
 	}
 
-	private static Plan planInjector(ClassNode node, MethodNode method, HandlerOrigin origin) {
+	private static Plan planInjector(ClassNode node, MethodNode method, HandlerOrigin origin, String modId) {
 		Plan plan = planSwitch(node, method, origin);
 		if (plan == null || !origin.targetsConstructor() || !Emptied.by(node, method, origin.kind(), field -> isGame(node, field))) return plan;
+		if (Taken.isLate(modId)) {
+			if (Emptied.keep(node, method, Gates.gateOf(modId), field -> isGame(node, field))) {
+				boolean isOfClass = (method.access & Opcodes.ACC_STATIC) != 0;
+				return isOfClass ? plan : new Plan(plan.kind, Hook.Outcome.TAKEN, plan.whenOff, "takes something away from the game");
+			}
+			// the game made what it needs in other objects already, so a mod that is late lets it do so in all of them
+			if (plan.whenOff != null) {
+				method.instructions = plan.whenOff;
+				method.tryCatchBlocks.clear();
+				method.localVariables = null;
+				return new Plan(plan.kind, Hook.Outcome.GATED, null, "");
+			}
+		}
 		// if the mod is off by now, the game keeps what it has
 		return new Plan(plan.kind, Hook.Outcome.STUCK, plan.outcome == Hook.Outcome.KEPT ? GateWriter.returnVoid() : plan.whenOff, "takes something away from the game");
 	}
@@ -325,7 +338,21 @@ public final class GateExtension implements IExtension {
 				return Plan.gated(Kind.OVERRIDE, GateWriter.returnCall(method, Opcodes.INVOKESPECIAL, name, method.name, desc, true));
 			}
 		}
+		if (inherited == null && hasDefault(parent, method.name, desc)) {
+			return Plan.gated(Kind.OVERRIDE, GateWriter.returnCall(method, Opcodes.INVOKESPECIAL, node.superName, method.name, desc, false));
+		}
 		return inherited == null ? null : Plan.open(Kind.OVERRIDE, "the superclass has no code for it");
+	}
+
+	/** Whether the class gets the method from an interface of its own or of a parent. */
+	private static boolean hasDefault(ClassInfo type, String name, String desc) {
+		for (ClassInfo each = type; each != null; each = each.getSuperClass()) {
+			for (String parent : each.getInterfaces()) {
+				ClassInfo.Method standard = defaultMethod(ClassInfo.forName(parent), name, desc);
+				if (standard != null && !standard.isAbstract()) return true;
+			}
+		}
+		return false;
 	}
 
 	private static ClassInfo.Method defaultMethod(ClassInfo type, String name, String desc) {

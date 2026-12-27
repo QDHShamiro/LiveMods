@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.quick",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["SackMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

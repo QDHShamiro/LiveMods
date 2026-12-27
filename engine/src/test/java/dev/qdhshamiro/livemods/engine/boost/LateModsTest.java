@@ -56,6 +56,7 @@ import mini.game.Hut;
 import mini.game.Item;
 import mini.game.Kettle;
 import mini.game.Kitchen;
+import mini.game.Lamp;
 import mini.game.Lobby;
 import mini.game.Menu;
 import mini.game.Moss;
@@ -63,8 +64,10 @@ import mini.game.Named;
 import mini.game.Plant;
 import mini.game.Porch;
 import mini.game.Room;
+import mini.game.Sack;
 import mini.game.Shed;
 import mini.game.Shelf;
+import mini.game.Spice;
 import mini.game.Stage;
 import mini.game.Street;
 import mini.game.Ticket;
@@ -783,5 +786,92 @@ class LateModsTest {
 		} finally {
 			Gates.set("fit-d", true);
 		}
+	}
+
+	/** Two mods, one after the other, that bring values for the same enum. The second one also says so in its class tweaker. */
+	@Order(20)
+	@Test
+	void addsValuesToAnEnum() throws Exception {
+		Spice salt = Spice.SALT;
+		assertEquals(2, Spice.count());
+		assertEquals("salty", salt.taste());
+		join("value-c.mixins.json", "value-c", C);
+		Spice chili = Spice.valueOf("CHILI");
+		assertEquals(List.of(salt, Spice.PEPPER, chili), List.of(Spice.values()));
+		assertEquals(2, chili.ordinal());
+		assertEquals(9, chili.heat());
+		assertEquals("strange", chili.taste());
+		assertEquals(3, Spice.count());
+		assertSame(chili, Spice.find("CHILI"));
+
+		String file = "classTweaker\tv2\tofficial\nextend-enum\tmini/game/Spice\t";
+		LateTweaks wrong = new LateTweaks();
+		wrong.read((file + "GARLIC\n").getBytes(), "official");
+		NotLiveException problem = assertThrows(NotLiveException.class, () -> LateMods.join(valuesOfD(), D, wrong));
+		assertTrue(problem.getMessage().contains("adds a value"), problem.getMessage());
+		assertEquals(3, Spice.values().length);
+
+		LateTweaks right = new LateTweaks();
+		right.read((file + "MINT\n").getBytes(), "official");
+		LateMods.join(valuesOfD(), D, right);
+		assertSame(chili, Spice.valueOf("CHILI"));
+		assertEquals("[SALT, PEPPER, CHILI, MINT, CURRY]", List.of(Spice.values()).toString());
+		assertEquals(4, Spice.valueOf("CURRY").ordinal());
+		assertEquals(5, Spice.find("CURRY").heat());
+		assertEquals(5, Spice.count());
+		assertSame(salt, Spice.find("SALT"));
+	}
+
+	private static List<MixinFile> valuesOfD() {
+		AlwaysOn.MODS.joins("value-d");
+		return List.of(new MixinFile("value-d.mixins.json", "value-d", FabricUtil.COMPATIBILITY_LATEST));
+	}
+
+	/** Java cannot learn to look for them, but the game asks in its own code. */
+	@Order(21)
+	@Test
+	void hasFasterVersionsOfWhatJavaBrings() throws Exception {
+		Sack sack = new Sack("bread", "salt", "rope");
+		assertEquals("[bread, salt, rope]", sack.label());
+		assertTrue(sack.drop("rope"));
+		join("quick-c.mixins.json", "quick-c", C);
+		assertEquals("sack of 2", sack.label());
+		assertTrue(sack.drop("salt"));
+		assertEquals("[bread, quick]", String.valueOf((Object) sack));
+		Gates.set("quick-c", false);
+		try {
+			assertEquals("[bread, quick]", sack.label());
+			assertTrue(sack.drop("quick"));
+			assertEquals("[bread]", sack.label());
+		} finally {
+			Gates.set("quick-c", true);
+		}
+	}
+
+	/** What such a mod empties is kept, and the game has it whenever the mod is off. */
+	@Order(22)
+	@Test
+	void givesBackWhatAModTakesAway() throws Exception {
+		Lamp old = new Lamp();
+		join("take-c.mixins.json", "take-c", C);
+		assertFalse(HookRegistry.isStuck("take-c"));
+		assertTrue(HookRegistry.keepsWorld("take-c"));
+		assertFalse(HookRegistry.keepsWorld("quick-c"));
+		Lamp lamp = new Lamp();
+		assertEquals("electric", old.shine());
+		assertEquals("electric", lamp.shine());
+		assertTrue(old.isFull());
+		assertFalse(lamp.isFull());
+
+		Gates.set("take-c", false);
+		assertEquals("oil wick 3", old.shine());
+		assertEquals("oil wick 3", lamp.shine());
+		Lamp next = new Lamp();
+		assertEquals("oil wick 3", next.shine());
+
+		Gates.set("take-c", true);
+		assertEquals("electric", next.shine());
+		assertTrue(next.isFull());
+		assertFalse(lamp.isFull());
 	}
 }

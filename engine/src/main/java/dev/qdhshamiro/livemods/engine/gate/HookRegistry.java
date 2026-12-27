@@ -75,6 +75,11 @@ public final class HookRegistry {
 		return of(modId).stream().anyMatch(hook -> hook.outcome() == Hook.Outcome.STUCK);
 	}
 
+	/** Whether this mod keeps things of the world in place of the game, so that both only know the same in a world that opens anew. */
+	public static boolean keepsWorld(String modId) {
+		return of(modId).stream().anyMatch(hook -> hook.outcome() == Hook.Outcome.TAKEN);
+	}
+
 	/** How often code of this mod ran behind its gates, counted only with {@code -Dlivemods.trace=true}. */
 	public static long runs(String modId) {
 		return of(modId).stream().filter(hook -> hook.outcome() != Hook.Outcome.KEPT).mapToLong(hook -> Gates.runs(hook.id())).sum();

@@ -57,6 +57,13 @@ final class Reshaper {
 			MethodType.methodType(CallSite.class, Lookup.class, String.class, MethodType.class, String.class, String.class).toMethodDescriptorString(), false);
 	private static final Handle CREATED = new Handle(Opcodes.H_INVOKESTATIC, Type.getInternalName(Links.class), "created",
 			MethodType.methodType(CallSite.class, Lookup.class, String.class, MethodType.class, String.class, String.class).toMethodDescriptorString(), false);
+	/**
+	 * What Java writes for everything. An own version of a class may only be faster or read better, so where the game asks
+	 * for it by the name of the class, it gets that one, and Java itself goes on with its own.
+	 */
+	private static final Set<String> SHORTCUTS = Set.of("toString()Ljava/lang/String;", "removeIf(Ljava/util/function/Predicate;)Z",
+			"forEach(Ljava/util/function/Consumer;)V", "spliterator()Ljava/util/Spliterator;", "stream()Ljava/util/stream/Stream;",
+			"parallelStream()Ljava/util/stream/Stream;", "toArray()[Ljava/lang/Object;", "toArray([Ljava/lang/Object;)[Ljava/lang/Object;");
 	private static final int NOT_FORWARDED = Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE;
 	private static final int ADDED = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC;
 
@@ -490,6 +497,7 @@ final class Reshaper {
 		// every child that Java makes objects of has to have its own anyway
 		if (inherited.has(Opcodes.ACC_ABSTRACT) && (shape.loaded.access & Opcodes.ACC_ABSTRACT) != 0) return;
 		ClassNode parent = inherited.owner();
+		if (parent.name.startsWith("java/") && SHORTCUTS.contains(method.name + method.desc)) return;
 		boolean isInterface = (parent.access & Opcodes.ACC_INTERFACE) != 0;
 		if (parent.name.startsWith("java/") || inherited.has(NOT_FORWARDED) || !inherited.has(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)
 				|| isInterface && !isOnlyIn(parent.name, shape.loaded.name, method.name, method.desc)) throw tooLateFor(method.name);
