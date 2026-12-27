@@ -44,6 +44,7 @@ import org.spongepowered.asm.util.ReEntranceLock;
 
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.boot.OpenGame;
+import dev.qdhshamiro.livemods.engine.boot.Relay;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
@@ -133,10 +134,10 @@ final class LateMixins implements IExtension {
 		Object loader = OpenGame.loader();
 		Field field = OpenGame.transformer(loader);
 		Object current = field.get(loader);
-		field.set(loader, Proxy.newProxyInstance(IMixinTransformer.class.getClassLoader(), new Class<?>[] {IMixinTransformer.class}, (proxy, method, arguments) -> {
+		field.set(loader, new Relay(current, (name, work) -> {
 			synchronized (transformer) {
-				Object result = call(current, method, arguments);
-				if (method.getName().equals("transformClassBytes")) passed.add(((String) arguments[0]).replace('.', '/'));
+				Object result = work.get();
+				if (name != null) passed.add(name.replace('.', '/'));
 				return result;
 			}
 		}));
@@ -201,7 +202,11 @@ final class LateMixins implements IExtension {
 		return names;
 	}
 
-	/** Reads the configs, if they are not only paused. From now on their mixins go into every class that gets loaded. */
+	/**
+	 * Reads the configs, if they are not only paused. From now on their mixins go into every class that gets loaded.
+	 *
+	 * @param files gets those that a plugin of one of them hands to Mixin while it is read
+	 */
 	List<IMixinConfig> add(List<MixinFile> files) throws NotLiveException {
 		List<String> strays = strays();
 		if (!strays.isEmpty()) LOG.warn("Nobody uses {}, they came after the start of the game", strays);
@@ -216,11 +221,11 @@ final class LateMixins implements IExtension {
 				Mixins.addConfiguration(file.name());
 				IMixinConfig config = Mixins.getConfigs().stream().filter(each -> each.getName().equals(file.name())).findFirst().map(Config::getConfig)
 						.orElseThrow(() -> new NotLiveException("Its file " + file.name() + " cannot be read"));
-				config.decorate(FabricUtil.KEY_MOD_ID, file.modId());
-				config.decorate(FabricUtil.KEY_COMPATIBILITY, file.compatibility());
+				decorate(config, file);
 				added.add(config);
 			}
 			prepare();
+			addFromPlugins(files, added);
 			if (!configs.containsAll(added)) throw new NotLiveException("Its mixins do not fit this version of the game");
 			for (IMixinConfig config : added) adoptCopies(config);
 			return added;
@@ -230,6 +235,31 @@ final class LateMixins implements IExtension {
 		} catch (NotLiveException e) {
 			remove(files);
 			throw e;
+		}
+	}
+
+	private static void decorate(IMixinConfig config, MixinFile file) {
+		config.decorate(FabricUtil.KEY_MOD_ID, file.modId());
+		config.decorate(FabricUtil.KEY_COMPATIBILITY, file.compatibility());
+	}
+
+	/**
+	 * A plugin may give Mixin more files while Mixin asks it about its own. Mixin would read them at the next class that
+	 * loads, too late for those that are loaded. They count as files of the first mod.
+	 */
+	private void addFromPlugins(List<MixinFile> files, List<IMixinConfig> added) throws NotLiveException {
+		if (files.isEmpty()) return;
+		MixinFile first = files.get(0);
+		for (boolean isMore = true; isMore;) {
+			Set<String> names = names(files);
+			List<Config> more = Mixins.getConfigs().stream().filter(config -> !unused.contains(config) && !names.contains(config.getName())).toList();
+			for (Config config : more) {
+				decorate(config.getConfig(), first);
+				added.add(config.getConfig());
+				files.add(new MixinFile(config.getName(), first.modId(), first.compatibility()));
+			}
+			isMore = !more.isEmpty();
+			if (isMore) prepare();
 		}
 	}
 

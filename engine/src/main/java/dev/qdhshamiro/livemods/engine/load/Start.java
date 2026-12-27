@@ -112,7 +112,8 @@ final class Start {
 		for (ModContainerImpl mod : mods) attempt(mod.getMetadata().getId(), () -> letLibrariesStart(mod, key, method));
 		for (EntrypointContainer<T> entry : FabricLoader.getInstance().getEntrypointContainers(key, type)) {
 			String id = entry.getProvider().getMetadata().getId();
-			if (!ids.contains(id) || isBroken(id)) continue;
+			// an older copy of a library has the same id and has started long ago
+			if (!mods.contains(entry.getProvider()) || isBroken(id)) continue;
 			attempt(id, () -> {
 				initialize.accept(entry.getEntrypoint());
 				LateMods.joinStrays(id, LoaderAccess.mixinVersion((ModContainerImpl) entry.getProvider()), jars);
