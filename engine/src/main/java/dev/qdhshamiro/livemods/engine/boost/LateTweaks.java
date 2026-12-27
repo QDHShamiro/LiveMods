@@ -53,6 +53,7 @@ public final class LateTweaks {
 	private final Set<Member> members = new HashSet<>();
 	private final Set<Member> fixed = new HashSet<>();
 	private final Map<String, Set<String>> interfaces = new HashMap<>();
+	private final Map<String, Set<String>> constants = new HashMap<>();
 
 	/** @param text the whole file */
 	public void read(byte[] text, String namespace) throws NotLiveException {
@@ -87,7 +88,7 @@ public final class LateTweaks {
 		LATE.putAll(flags);
 		for (String target : wanted.getTargets()) {
 			if (!isLoaded(target)) continue;
-			if (!wanted.getEnumExtensions(target).isEmpty()) throw new NotLiveException("It adds a value to " + CodeChanger.shortName(target) + ", which only works at the start");
+			for (var added : wanted.getEnumExtensions(target)) constants.computeIfAbsent(target, any -> new HashSet<>()).add(added.getAddedConstant());
 			for (var added : wanted.getInjectedInterfaces(target)) {
 				if (!game.isImplemented(target, added.getInterfaceName())) interfaces.computeIfAbsent(target, any -> new HashSet<>()).add(added.getInterfaceName());
 			}
@@ -197,6 +198,13 @@ public final class LateTweaks {
 				if (shape == null || !shape.interfaces.contains(type)) {
 					throw new NotLiveException("It makes " + CodeChanger.shortName(each.getKey()) + " a " + CodeChanger.shortName(type) + ", which only works at the start");
 				}
+			}
+		}
+		// here is only that they exist, a mixin has to make them
+		for (var each : constants.entrySet()) {
+			Shape shape = world.shape(each.getKey());
+			for (String name : each.getValue()) {
+				if (shape == null || shape.slotsWith(name, 'L' + each.getKey() + ';') == null) throw MissedStart.tooLateFor(each.getKey());
 			}
 		}
 	}

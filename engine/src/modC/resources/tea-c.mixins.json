@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.tea",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["TeapotMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

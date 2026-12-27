@@ -17,6 +17,7 @@
     "ResourceLoaderMixin",
     "ResourceManagerAccess",
     "ScreenMixin",
+    "TextureAtlasMixin",
     "${versionMixins}"
   ],
   "injectors": {

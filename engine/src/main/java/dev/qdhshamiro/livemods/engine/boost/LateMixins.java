@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.logging.ILogger;
@@ -444,6 +445,7 @@ final class LateMixins implements IExtension {
 			for (IMixinInfo mixin : mixins) forgetNames(mixin);
 			Object context = newContext.newInstance(environment, extensions, session, node.name.replace('/', '.'), node, mixins);
 			applyMixins.invoke(context);
+			if ((node.access & Opcodes.ACC_ENUM) != 0) countAgain(node);
 			for (Object problem : (List<?>) suppressed.invoke(context)) throw new NotLiveException(misfit(node), (Throwable) problem);
 		} catch (InvocationTargetException e) {
 			throw new NotLiveException(misfit(node), e.getCause());
@@ -453,6 +455,16 @@ final class LateMixins implements IExtension {
 			closed.forEach((method, open) -> method.access = method.access & ~Opcodes.ACC_PRIVATE | open);
 			applying = false;
 		}
+	}
+
+	/** Mixin gives new constants to an enum without telling the list of instructions how many it got. */
+	private static void countAgain(ClassNode node) {
+		MethodNode start = Members.method(node, MissedStart.METHOD, "()V");
+		if (start == null) return;
+		List<AbstractInsnNode> code = new ArrayList<>();
+		for (AbstractInsnNode insn = start.instructions.getFirst(); insn != null; insn = insn.getNext()) code.add(insn);
+		start.instructions.clear();
+		code.forEach(start.instructions::add);
 	}
 
 	/**

@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Where a constructor puts something that it gets. Hooks that run later for an object find it there.
  *
- * @param owner internal name of the class that has the field
+ * @param owner internal name of the class that has the field or got it from a parent
  */
 record KeptField(String owner, String name, String desc) {
 	private static final String CALLBACK = Type.getDescriptor(CallbackInfo.class);
@@ -96,8 +96,13 @@ record KeptField(String owner, String name, String desc) {
 	Field open(Class<?> type) throws ReflectiveOperationException {
 		Class<?> parent = type;
 		while (!parent.getName().equals(owner.replace('/', '.'))) parent = parent.getSuperclass();
-		Field field = parent.getDeclaredField(name);
-		field.setAccessible(true);
-		return field;
+		for (; parent != null; parent = parent.getSuperclass()) {
+			for (Field field : parent.getDeclaredFields()) {
+				if (!field.getName().equals(name) || !Type.getDescriptor(field.getType()).equals(desc)) continue;
+				field.setAccessible(true);
+				return field;
+			}
+		}
+		throw new NoSuchFieldException(owner + '.' + name);
 	}
 }

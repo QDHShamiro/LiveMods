@@ -83,19 +83,42 @@ final class Start {
 		return new Joined(on, broken, woken, System.nanoTime() - nanos, List.copyOf(problems));
 	}
 
-	/** What was opened first is the last to close. */
 	void close() {
 		if (!running) return;
+		String mine = String.join(", ", ids);
+		for (Throwable problem : end()) problems.add(mine + ": " + problem);
+	}
+
+	/** Lets the game take what new mods bring in this step as well. */
+	static void during(Runnable step) {
+		if (running) {
+			step.run();
+			return;
+		}
+		List<Throwable> failures;
+		running = true;
+		try {
+			step.run();
+		} finally {
+			failures = end();
+		}
+		if (!failures.isEmpty()) throw new IllegalStateException(failures.get(0));
+	}
+
+	/** What was opened first is the last to close. */
+	private static List<Throwable> end() {
+		List<Throwable> failures = new ArrayList<>();
 		for (int i = AFTER.size() - 1; i >= 0; i--) {
 			try {
 				AFTER.get(i).run();
 			} catch (RuntimeException | LinkageError e) {
-				LOG.error("The start of {} did not end well", ids, e);
-				problems.add(String.join(", ", ids) + ": " + e);
+				LOG.error("The start of a new mod did not end well", e);
+				failures.add(e);
 			}
 		}
 		AFTER.clear();
 		running = false;
+		return failures;
 	}
 
 	private void wakeWhatItNeeds(String id) {

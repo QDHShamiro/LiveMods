@@ -28,9 +28,11 @@ import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.level.Level;
 
 import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import dev.qdhshamiro.livemods.engine.boost.LateObjects;
 import dev.qdhshamiro.livemods.engine.boost.MissedOpening;
+import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 
 /** The big parts of the game were created without the new mods. What those wanted to do then, they do now. */
 public final class MissedCreation extends LatePart {
@@ -56,8 +58,9 @@ public final class MissedCreation extends LatePart {
 
 	/** Has to run before the first mod joins. Without a game, like in a test, nothing is there to be finished. */
 	public static void prepare() {
-		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, Window.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
+		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, Window.class, RenderSystem.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
 				SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
+		LateObjects.knowCall(RenderSystem.class, "initRenderer");
 		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class); // MissedStart tells them
 		MissedOpening.know(Minecraft.class, ClientLevel.class, ClientLevel.class);
 		MissedOpening.know(PlayerList.class, ServerPlayer.class, Connection.class, ServerPlayer.class);
@@ -79,6 +82,11 @@ public final class MissedCreation extends LatePart {
 
 	@Override
 	void tell(Minecraft client, BitSet mods) {
-		LateObjects.run(mods);
+		try {
+			LiveLoader.whileStarting(() -> LateObjects.run(mods));
+		} finally {
+			KeyPart.addNew();
+			ResourcePart.readNew(mods);
+		}
 	}
 }
