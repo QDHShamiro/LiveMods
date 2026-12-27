@@ -14,6 +14,7 @@ import org.spongepowered.asm.service.MixinService;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
 import dev.qdhshamiro.livemods.engine.boost.LateMods;
+import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
@@ -65,6 +66,7 @@ final class Start {
 		for (String id : ids) wakeWhatItNeeds(id);
 		try {
 			start("preLaunch", "onPreLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
+			MissedBoot.run(ids);
 			start("main", "onInitialize", ModInitializer.class, ModInitializer::onInitialize);
 			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", "onInitializeClient", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
 		} finally {

@@ -304,14 +304,17 @@ public final class LateMods {
 		for (Reshaper each : all) each.start();
 		List<LateObjects.Missed> missed = new ArrayList<>();
 		List<MissedOpening.Hook> opening = new ArrayList<>();
+		List<MissedBoot.Hook> boot = new ArrayList<>();
 		for (Reshaper each : all) {
 			missed.addAll(each.missed());
 			opening.addAll(each.opening());
+			boot.addAll(each.boot());
 		}
 		if (!all.isEmpty()) Boost.replace(Reshaper.results(all));
 		Finals.release();
 		for (Reshaper each : all) each.finish();
 		LateObjects.add(missed);
 		MissedOpening.add(opening);
+		MissedBoot.add(boot);
 	}
 }

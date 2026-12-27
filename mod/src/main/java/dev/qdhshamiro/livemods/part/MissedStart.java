@@ -102,7 +102,7 @@ public final class MissedStart extends LatePart {
 
 	/** In the middle of a tick the hooks of a mod would run in a world that nobody has told it about. */
 	@Override
-	void expect(Minecraft client) {
+	void expect(Minecraft client, BitSet mods) {
 		HeldWorld.hold(client, LONGEST_TICK);
 	}
 

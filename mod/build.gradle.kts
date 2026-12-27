@@ -27,6 +27,10 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.20" && !(stonecutter.current.parsed >= "26.3" && stonecutter.current.parsed < "26.4")) add("WindowMixin")
     if (stonecutter.current.parsed >= "1.20" && stonecutter.current.parsed < "26.3") add("WindowAccess")
     if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
+    if (stonecutter.current.parsed >= "1.21.2") {
+        add("RegistryAccessAccess")
+        add("RegistryLoaderMixin")
+    }
     // a new mod draws with its own shaders before the next loading screen
     if (stonecutter.current.parsed >= "1.21.2") {
         add("ShaderManagerAccess")

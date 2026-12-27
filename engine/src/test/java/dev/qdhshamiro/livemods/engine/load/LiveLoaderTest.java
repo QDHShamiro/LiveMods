@@ -36,6 +36,7 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.boost.Boost;
+import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
 import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
@@ -44,6 +45,7 @@ import mini.game.Cellar;
 import mini.game.Chest;
 import mini.game.Crate;
 import mini.game.Porch;
+import mini.game.Depot;
 import mini.game.Room;
 import mini.game.Safe;
 import mod.e.ModE;
@@ -315,6 +317,18 @@ class LiveLoaderTest {
 		assertEquals("painted " + plain, cellar.describe());
 		SwitchBoard.set("mod-p", false);
 		assertEquals(plain, cellar.describe());
+	}
+
+	/** The game fills its lists long before, and the mod is still off while it starts. */
+	@Test
+	@Order(7)
+	void hooksInTheStartOfTheGameRunBeforeTheMod() throws Exception {
+		MissedBoot.know(Depot.class);
+		Depot.start();
+		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "PlatformMixin\", \"RackMixin")),
+				"fabric.mod.json", text(about("mod-t", "\"entrypoints\": {\"main\": [\"mod.t.ModT\"]}, \"mixins\": [\"mod-t.mixins.json\"]"))));
+		assertEquals(List.of(), bring(jar).problems());
+		assertEquals(List.of("saw", "drill", "fabric"), Depot.TOOLS);
 	}
 
 	/** The library has started long ago, and only then it starts the mods that use it. */
