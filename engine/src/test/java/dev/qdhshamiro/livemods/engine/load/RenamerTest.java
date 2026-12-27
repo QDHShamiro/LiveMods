@@ -98,7 +98,7 @@ class RenamerTest {
 		Path from = Files.write(temp.resolve("x.jar"), jar(files));
 		Path to = temp.resolve("y.jar");
 
-		Renamer.rename(from, to, 7, inner -> false);
+		Renamer.rename(from, to, 7, true, inner -> false, Map.of());
 		Map<String, byte[]> renamed = files(Files.readAllBytes(to));
 
 		assertEquals(List.of("a.b.C$lm7", "a/b/C$lm7$Inner", "La/b/C$lm7;", "a.b.C is not only a name"), strings(renamed.get("a/b/C$lm7.class")));
@@ -114,7 +114,7 @@ class RenamerTest {
 		assertArrayEquals(library, renamed.get("META-INF/jars/lib.jar"), "shared with what runs");
 		assertArrayEquals(files.get("assets/x/a.txt"), renamed.get("assets/x/a.txt"));
 
-		Renamer.rename(from, to, 8, inner -> true);
+		Renamer.rename(from, to, 8, true, inner -> true, Map.of());
 		assertTrue(files(files(Files.readAllBytes(to)).get("META-INF/jars/lib.jar")).containsKey("lib/Tool$lm8.class"));
 	}
 
@@ -125,6 +125,6 @@ class RenamerTest {
 		code.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "a/Sound", null, "java/lang/Object", null);
 		code.visitMethod(Opcodes.ACC_STATIC | Opcodes.ACC_NATIVE, "play", "()V", null, null).visitEnd();
 		Path from = Files.write(temp.resolve("n.jar"), jar(Map.of("a/Sound.class", code.toByteArray())));
-		assertThrows(IOException.class, () -> Renamer.rename(from, temp.resolve("m.jar"), 2, inner -> false));
+		assertThrows(IOException.class, () -> Renamer.rename(from, temp.resolve("m.jar"), 2, true, inner -> false, Map.of()));
 	}
 }

@@ -10,6 +10,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
@@ -71,6 +72,13 @@ class SourcesTest {
 		assertTrue(internet.last().address().getRawQuery().contains("query=lite%20%26%20matica"));
 		assertEquals("[[\"project_type:mod\"],[\"categories:fabric\"],[\"versions:1.21.11\"],[\"client_side!=unsupported\"]]", internet.last().value("facets").replace("\\u003d", "="));
 		assertEquals("20", internet.last().value("offset"));
+	}
+
+	@Test
+	void looksForAProjectWithTheNameOfAMod() throws IOException {
+		internet.json("v2/project/some-lib/version", "[" + version("some-lib", "1.0", "release", "01", "") + "]");
+		assertEquals("some-lib", modrinth.named("some_lib", GAME).orElseThrow().project());
+		assertEquals(Optional.empty(), modrinth.named("nothing", GAME));
 	}
 
 	@Test

@@ -48,7 +48,11 @@ import mini.game.Room;
 import mini.game.Safe;
 import mod.e.ModE;
 import mod.f.Shelf;
+import mod.carrier.Carrier;
 import mod.g.ModG;
+import mod.late.Late;
+import mod.runner.Runner;
+import mod.user.User;
 import mod.m.ModM;
 import mod.open.Robber;
 import net.fabricmc.api.ModInitializer;
@@ -509,19 +513,68 @@ class LiveLoaderTest {
 		onlyRuns("2.0.0", title);
 	}
 
+	private static Path lib(String version) throws IOException {
+		return jar("lib-" + version, "mod/lib", Map.of("fabric.mod.json", text("""
+				{"schemaVersion": 1, "id": "mod-lib", "version": "%s", "entrypoints": {"main": ["mod.lib.Lib"]}}""".formatted(version))));
+	}
+
+	private static String version(String id) {
+		return FabricLoader.getInstance().getModContainer(id).orElseThrow().getMetadata().getVersion().getFriendlyString();
+	}
+
 	@Test
 	@Order(9)
-	void aModThatOthersCallByNameIsNotReplaced() throws Exception {
+	void aModThatOthersCallByNameStaysForThem() throws Exception {
 		Path newer = jar("mod-g2", "mod/g", Map.of("fabric.mod.json", text("{\"schemaVersion\": 1, \"id\": \"mod-g\", \"version\": \"2.0.0\"}")));
-		NotLiveException problem = assertThrows(NotLiveException.class, () -> replace(newer));
-		assertTrue(problem.getMessage().contains("uses the code"), problem.getMessage());
+		assertEquals(List.of(), replace(newer).problems());
+		assertEquals("2.0.0", version("mod-g"));
+		assertEquals(List.of("g", "again 2.0.0"), ModG.heard(), "mod-again still has the old one, with its event");
 
-		problem = assertThrows(NotLiveException.class, () -> bring(jar("mod-user", "mod/user", "\"depends\": {\"mod-again\": \"*\"}")));
-		assertTrue(problem.getMessage().contains("was replaced"), "it would call the old copy: " + problem.getMessage());
+		assertEquals(List.of(), bring(jar("mod-user", "mod/user", "\"depends\": {\"mod-again\": \"*\"}")).problems());
+		assertEquals("2.0.0", User.ask(), "it calls the copy of mod-again that replaced the first one");
+	}
+
+	@Test
+	@Order(9)
+	void aNewerLibraryComesBesideTheOneInUse() throws Exception {
+		assertEquals(List.of(), bring(lib("1.0.0"), jar("mod-runner", "mod/runner", "\"depends\": {\"mod-lib\": \"*\"}")).problems());
+		assertEquals("1.0.0", Runner.ask());
+
+		Joined joined = bring(lib("2.0.0"));
+		assertEquals(List.of(), joined.problems());
+		assertEquals(Set.of(), joined.broken());
+		assertEquals("2.0.0", version("mod-lib"));
+		assertEquals("1.0.0", Runner.ask(), "who runs keeps the old one");
+		assertEquals(1, FabricLoader.getInstance().getAllMods().stream().filter(mod -> mod.getMetadata().getId().equals("mod-lib")).count());
+
+		assertEquals(List.of(), bring(jar("mod-late", "mod/late", "\"depends\": {\"mod-lib\": \">=2.0.0\"}")).problems());
+		assertEquals("2.0.0", Late.ask(), "who joins now gets the new one");
+
+		assertTrue(refuse(lib("0.5.0")).getMessage().contains("which is newer than 0.5.0"));
+		assertTrue(refuse(lib("2.0.0")).getMessage().contains("running already"));
+
+		SwitchBoard.set("mod-lib", false);
+		assertFalse(Gates.isOn("mod-lib"));
+		SwitchBoard.set("mod-lib", true);
 	}
 
 	@Test
 	@Order(10)
+	void aModBringsANewerLibraryInItsJar() throws Exception {
+		Path inner = lib("3.0.0");
+		byte[] library = Files.readAllBytes(inner);
+		Files.delete(inner);
+		Path carrier = jar("mod-carrier", "mod/carrier", Map.of("META-INF/jars/lib.jar", library, "fabric.mod.json",
+				text(about("mod-carrier", "\"depends\": {\"mod-lib\": \">=3.0.0\"}, \"jars\": [{\"file\": \"META-INF/jars/lib.jar\"}]"))));
+		assertEquals(List.of(), bring(carrier).problems());
+		assertEquals("3.0.0", version("mod-lib"));
+		assertEquals("3.0.0", Carrier.ask());
+		assertEquals("1.0.0", Runner.ask());
+		assertEquals("2.0.0", Late.ask());
+	}
+
+	@Test
+	@Order(11)
 	void cleansUpAtTheNextStart() throws IOException {
 		Path other = Files.createDirectories(game.resolve("other"));
 		Path copy = Files.createDirectories(other.resolve("livemods/live/0123")).resolve("mod.jar");

@@ -1,10 +1,12 @@
 package dev.qdhshamiro.livemods.engine.library;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -16,6 +18,7 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -46,6 +49,27 @@ public record JarInfo(String id, String name, String version, String summary, Li
 		mod.getDependencies().stream().filter(need -> need.getKind() == ModDependency.Kind.DEPENDS).forEach(need -> needs.add(need.getModId()));
 		return new JarInfo(mod.getId(), mod.getName(), mod.getVersion().getFriendlyString(), mod.getDescription(), mod.getAuthors().stream().map(Person::getName).toList(),
 				mod.getContact().asMap(), names, needs, mod.getIconPath(64).orElse(""));
+	}
+
+	/** @return ids of the mods in a jar and in the jars inside it, and what they stand in for */
+	public static Set<String> names(Path jar) throws IOException {
+		Set<String> names = new LinkedHashSet<>();
+		names(Files.readAllBytes(jar), names);
+		return names;
+	}
+
+	private static void names(byte[] jar, Set<String> names) throws IOException {
+		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(jar))) {
+			for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+				if (entry.getName().equals(FILE)) {
+					names.addAll(read(JsonParser.parseString(new String(zip.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject()).names());
+				} else if (entry.getName().startsWith("META-INF/") && entry.getName().endsWith(".jar")) {
+					names(zip.readAllBytes(), names);
+				}
+			}
+		} catch (ZipException | JsonParseException | IllegalStateException e) {
+			throw new IOException("A jar is damaged", e);
+		}
 	}
 
 	/** @throws IOException with a reason for the player if this is not a mod */
