@@ -1,0 +1,4 @@
+1.21.11 world glitchcore terrablender biomes-o-plenty ping-wheel particle-rain subtle-effects
+1.21.11 world cardinal-components-api lithostitched oh-the-biomes-weve-gone cristel-lib natures-compass explorers-compass
+26.4.1 world biomes-o-plenty wunderlib subtle-effects hardcore-revival bookshelf-lib beautify-refabricated
+26.4.1 world rechiseled ferrite-core travelersbackpack particle-rain advanced-netherite collective

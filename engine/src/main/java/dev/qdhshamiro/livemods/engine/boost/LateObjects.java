@@ -60,6 +60,7 @@ public final class LateObjects {
 			"de.keksuccino.fancymenu.mixin.mixins.common.client.MixinWindow.wrap_glfwDefaultWindowHints_FancyMenu",
 			"de.keksuccino.fancymenu.mixin.mixins.common.client.MixinWindow.modify_isFullscreen_FancyMenu",
 			// the files in assets/livemods/libraries take care of these, also for mods that need the library and come later
+			"com.supermartijn642.core.mixin.MinecraftMixin.beforeInit",
 			"fi.dy.masa.malilib.mixin.client.MixinMinecraft.malilib_onPreGameInit",
 			"fi.dy.masa.malilib.mixin.client.MixinMinecraft.malilib_onInitComplete",
 			"fuzs.puzzleslib.fabric.mixin.client.MinecraftFabricMixin.init"));
@@ -102,6 +103,21 @@ public final class LateObjects {
 	 */
 	public static void knowPassing(Class<?>... types) {
 		PASSING.addAll(List.of(types));
+	}
+
+	/** Tells which classes the game starts only when all mods are ready. Their hooks work with what the mods have prepared. */
+	public static void knowLast(Class<?>... types) {
+		for (Class<?> type : types) MissedStart.LAST.add(Type.getInternalName(type));
+	}
+
+	/** Does what these mods want to do at the start of such classes. They have started themselves and are still off. */
+	public static void runLast(Set<String> mods) {
+		Finals.hold();
+		try {
+			MissedStart.runLast(mods);
+		} finally {
+			Finals.release();
+		}
 	}
 
 	/** Tells what a hook gets if it asks for something of this type. */
@@ -161,19 +177,22 @@ public final class LateObjects {
 	}
 
 	/**
-	 * @param isNew whether a class belongs to the new mods
+	 * @param members finds the parents of the mixin
+	 * @param isNew   whether a class belongs to the new mods
 	 * @return whether the hook works just as well when others have used the object for long
 	 */
-	static boolean canComeLate(ClassNode mixin, MethodNode hook, List<KeptField> kept, Predicate<String> isNew) {
-		return canWait(hook, kept) && isAtTheEnd(hook) && writes(mixin, hook).stream().noneMatch(field -> field.owner.equals(mixin.name) ? isShadow(mixin, field) : !isNew.test(field.owner));
+	static boolean canComeLate(ClassNode mixin, MethodNode hook, List<KeptField> kept, Members members, Predicate<String> isNew) {
+		return canWait(hook, kept) && isAtTheEnd(hook)
+				&& writes(mixin, hook).stream().noneMatch(field -> field.owner.equals(mixin.name) ? !adds(mixin, field) && !inherits(mixin, field, members) : !isNew.test(field.owner));
 	}
 
 	/**
-	 * @param isNew whether a class belongs to the new mods
+	 * @param members finds the parents of the mixin
+	 * @param isNew   whether a class belongs to the new mods
 	 * @return whether the hook fills a field that the mod has for every object. Objects from before the mod can still get it, see {@link Slots}
 	 */
-	static boolean fills(ClassNode mixin, MethodNode hook, List<KeptField> kept, Predicate<String> isNew) {
-		return canComeLate(mixin, hook, kept, isNew) && writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && !isShadow(mixin, field));
+	static boolean fills(ClassNode mixin, MethodNode hook, List<KeptField> kept, Members members, Predicate<String> isNew) {
+		return canComeLate(mixin, hook, kept, members, isNew) && writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && adds(mixin, field));
 	}
 
 	/** @return every place where the hook or something else in the mixin that it calls writes a field */
@@ -197,8 +216,18 @@ public final class LateObjects {
 		return found;
 	}
 
-	private static boolean isShadow(ClassNode mixin, FieldInsnNode wanted) {
-		return mixin.fields.stream().noneMatch(field -> field.name.equals(wanted.name) && field.desc.equals(wanted.desc) && Annotations.getVisible(field, Shadow.class) == null);
+	/** Whether the mixin brings the field, and does not only name one of the game. */
+	private static boolean adds(ClassNode mixin, FieldInsnNode wanted) {
+		return mixin.fields.stream().anyMatch(field -> field.name.equals(wanted.name) && field.desc.equals(wanted.desc) && Annotations.getVisible(field, Shadow.class) == null);
+	}
+
+	/** The mixin of a child can build on the one of its parent. */
+	private static boolean inherits(ClassNode mixin, FieldInsnNode wanted, Members members) {
+		if (Members.field(mixin, wanted.name, wanted.desc) != null) return false;
+		for (ClassNode parent = members.raw(mixin.superName); parent != null; parent = parent.superName == null ? null : members.raw(parent.superName)) {
+			if (Members.field(parent, wanted.name, wanted.desc) != null) return adds(parent, wanted);
+		}
+		return false;
 	}
 
 	private static void follow(ClassNode mixin, String name, String desc, Set<MethodNode> seen, Deque<MethodNode> open) {

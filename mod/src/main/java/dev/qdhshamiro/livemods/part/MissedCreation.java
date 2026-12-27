@@ -4,6 +4,8 @@ import java.util.BitSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
+//? if >=1.21.4
+import net.minecraft.client.ClientBootstrap;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -20,9 +22,14 @@ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.Connection;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.data.registries.VanillaRegistries;
+import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.server.packs.resources.ReloadInstance;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.level.Level;
@@ -30,6 +37,7 @@ import net.minecraft.world.level.Level;
 import com.mojang.blaze3d.platform.Window;
 
 import dev.qdhshamiro.livemods.engine.boost.LateObjects;
+import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
 import dev.qdhshamiro.livemods.engine.boost.MissedOpening;
 
 /** The big parts of the game were created without the new mods. What those wanted to do then, they do now. */
@@ -56,9 +64,15 @@ public final class MissedCreation extends LatePart {
 
 	/** Has to run before the first mod joins. Without a game, like in a test, nothing is there to be finished. */
 	public static void prepare() {
-		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, Window.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
+		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, ReloadableResourceManager.class, Window.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
 				SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
-		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class); // MissedStart tells them
+		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class, ServerScoreboard.class); // MissedStart tells them
+		LateObjects.knowLast(RegistryDataLoader.class, VanillaRegistries.class);
+		//? if >=1.21.4 {
+		MissedBoot.know(Bootstrap.class, ClientBootstrap.class);
+		//?} else {
+		/*MissedBoot.know(Bootstrap.class);
+		*///?}
 		MissedOpening.know(Minecraft.class, ClientLevel.class, ClientLevel.class);
 		MissedOpening.know(PlayerList.class, ServerPlayer.class, Connection.class, ServerPlayer.class);
 		//? if <26.2

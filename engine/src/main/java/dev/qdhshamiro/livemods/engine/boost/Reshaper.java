@@ -41,6 +41,7 @@ import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.transformers.MixinClassWriter;
 import org.spongepowered.asm.util.asm.MarkerNode;
 
+import dev.qdhshamiro.livemods.engine.gate.GateExtension;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
@@ -80,6 +81,10 @@ final class Reshaper {
 	private final Map<String, List<String>> opening = new HashMap<>();
 	private final Map<String, Missed> opened = new HashMap<>();
 	private MissedOpening.Order openingOrder;
+	/** By mixin the hooks in what the game runs once at its start, see {@link MissedBoot}. */
+	private final Map<String, List<String>> boot = new HashMap<>();
+	private final Map<String, Missed> booted = new HashMap<>();
+	private Map<String, Integer> bootOrder = Map.of();
 	/** What the new mods do when the class starts, null if there is nothing to do. */
 	private MissedStart start;
 	/** What prepares the added fields of an object, null if there is nothing to do. */
@@ -242,6 +247,14 @@ final class Reshaper {
 			find(node, opening, opened);
 			openingOrder = MissedOpening.order(shape.type, node, opened::containsKey);
 		}
+		if (!boot.isEmpty()) {
+			find(node, boot, booted);
+			bootOrder = MissedBoot.order(node, booted::containsKey);
+			// they run before their mod is on, and the game never calls them
+			for (MethodNode method : node.methods) {
+				if (bootOrder.containsKey(method.name + method.desc)) GateExtension.open(method);
+			}
+		}
 		if (start != null) start.look(node, hooks(node));
 		for (FieldNode field : node.fields) {
 			if (Members.field(shape.loaded, field.name, field.desc) == null && shape.slotsWith(field.name, field.desc) == null) added.add(field);
@@ -325,6 +338,7 @@ final class Reshaper {
 		ClassNode node = mixin.getClassNode(ClassReader.SKIP_DEBUG);
 		for (MethodNode method : node.methods) {
 			if (MissedOpening.canRun(shape.type, method)) note(opening, mixin, method);
+			if (MissedBoot.canRun(shape.type, method)) note(boot, mixin, method);
 			if (!mentions(method, "<init>") || LateObjects.isOver(node, method)) continue;
 			if (LateObjects.isThereForGood(shape.type)) {
 				if (LateObjects.canWait(method, kept(method.desc))) {
@@ -333,9 +347,9 @@ final class Reshaper {
 					skipped.add(new MissedStart.Hook(modOf(mixin), method.name));
 					note(lost, mixin, method);
 				}
-			} else if (LateObjects.fills(node, method, kept(method.desc), isNew)) {
+			} else if (LateObjects.fills(node, method, kept(method.desc), members, isNew)) {
 				note(filling, mixin, method);
-			} else if (LateObjects.comesAndGoes(shape.type) && LateObjects.canComeLate(node, method, kept(method.desc), isNew)) {
+			} else if (LateObjects.comesAndGoes(shape.type) && LateObjects.canComeLate(node, method, kept(method.desc), members, isNew)) {
 				note(tooLate, mixin, method);
 			} else {
 				note(lost, mixin, method);
@@ -474,6 +488,7 @@ final class Reshaper {
 		shape.interfaces.add(type);
 		ClassNode node = members.raw(type);
 		if (node == null) throw new NotLiveException(CodeChanger.shortName(type) + " is missing");
+		for (MethodNode method : node.methods) shape.duckMethods.add(method.name + method.desc);
 		for (String parent : node.interfaces) addInterface(parent);
 	}
 
@@ -687,6 +702,16 @@ final class Reshaper {
 		if (openingOrder == null) return hooks;
 		for (String each : openingOrder.early()) hooks.add(opening(opened.get(each), true));
 		for (String each : openingOrder.late()) hooks.add(opening(opened.get(each), false));
+		return hooks;
+	}
+
+	/** @return what has to run before the mods start */
+	List<MissedBoot.Hook> boot() throws ReflectiveOperationException {
+		List<MissedBoot.Hook> hooks = new ArrayList<>();
+		for (Map.Entry<String, Integer> each : bootOrder.entrySet()) {
+			Missed hook = booted.get(each.getKey());
+			hooks.add(new MissedBoot.Hook(new MissedStart.Hook(hook.mod, hook.name), name(), shape.find(shape.added(hook.name, hook.desc)), each.getValue()));
+		}
 		return hooks;
 	}
 

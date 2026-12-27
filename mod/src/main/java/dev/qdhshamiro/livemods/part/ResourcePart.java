@@ -12,12 +12,9 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
-import com.mojang.logging.LogUtils;
 
 //? if <1.21.9
 //import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
@@ -38,11 +35,6 @@ import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.ReloadableResourceManager;
-import net.minecraft.server.packs.resources.SimpleReloadInstance;
-import net.minecraft.util.Unit;
-import net.minecraft.util.Util;
-
-import org.slf4j.Logger;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.boost.LateObjects;
@@ -53,18 +45,23 @@ import dev.qdhshamiro.livemods.mixin.ResourceManagerAccess;
 
 /** Languages, pictures and data of new mods. Most of it comes in at once, some needs the loading screen. */
 public final class ResourcePart implements SwitchBoard.Part {
-	private static final Logger LOG = LogUtils.getLogger();
 	/** Vanilla reads these only while it loads, and puts many of them together into big pictures. */
 	private static final Pattern ONLY_WHILE_LOADING = Pattern.compile("(atlases|blockstates|equipment|font|items|models|particles|post_effect|shaders|sounds|texts|waypoint_style)/.*|sounds\\.json"
 			+ "|textures/(block|item|painting|particle|mob_effect|trims|gui/sprites|map/decorations|environment/celestial"
 			+ "|entity/(banner|bed|bell|chest|conduit|decorated_pot|shield|shulker|signs))/.*");
 	private static final List<Added> ADDED = new ArrayList<>();
+	private final FirstReading reading;
 
 	private record Added(PreparableReloadListener listener, int gate) {
 		/** Not if its mod has failed at its start. It can also come from a library that has been on for long. */
 		private boolean isWanted(BitSet joined) {
 			return gate < 0 || joined.get(gate) || Gates.on(gate);
 		}
+	}
+
+	/** @param reading comes later, when more of the new mods is ready */
+	public ResourcePart(FirstReading reading) {
+		this.reading = reading;
 	}
 
 	/** A mod wants to read its files whenever the game loads. */
@@ -87,28 +84,9 @@ public final class ResourcePart implements SwitchBoard.Part {
 		ReloadableResourceManager manager = (ReloadableResourceManager) client.getResourceManager();
 		addPacks(manager, mods);
 		NewShaders.read(client, manager, files);
-		boolean needsAll = LateObjects.isWaiting(PackRepository.class, gates) || files.stream().anyMatch(file -> needsLoading(file, mods));
-		Runnable then = () -> MissedStart.tellTags(client, gates);
-		if (needsAll || !read(client, manager, listeners, then)) {
-			client.schedule(() -> client.reloadResourcePacks().thenRunAsync(then, client)); // the new mods are on by then and can take part
-			return;
-		}
-		if (files.stream().anyMatch(file -> file.contains("/lang/"))) client.getLanguageManager().onResourceManagerReload(manager);
-	}
-
-	/** @return false if one of them needs what the game itself prepares while it loads */
-	private static boolean read(Minecraft client, ReloadableResourceManager manager, List<PreparableReloadListener> listeners, Runnable then) {
-		if (listeners.isEmpty()) return true;
-		try {
-			SimpleReloadInstance.of(manager, listeners, Util.backgroundExecutor(), client, CompletableFuture.completedFuture(Unit.INSTANCE)).done().thenRunAsync(then, client).exceptionally(problem -> {
-				LOG.error("New mods could not read their files", problem);
-				return null;
-			});
-			return true;
-		} catch (RuntimeException missing) {
-			LOG.info("New mods cannot read their files alone, everything loads again", missing);
-			return false;
-		}
+		boolean needsAll = LateObjects.isWaiting(PackRepository.class, gates) || LateObjects.isWaiting(ReloadableResourceManager.class, gates) || files.stream().anyMatch(file -> needsLoading(file, mods));
+		reading.wants(listeners, needsAll);
+		if (!needsAll && files.stream().anyMatch(file -> file.contains("/lang/"))) client.getLanguageManager().onResourceManagerReload(manager);
 	}
 
 	/** Fabric takes no second listener with the same name, and keeps the packs a mod has brought along. */

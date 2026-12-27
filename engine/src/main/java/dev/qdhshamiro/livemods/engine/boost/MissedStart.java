@@ -4,6 +4,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,8 @@ final class MissedStart {
 	/** By mod the names of the hooks that only work from the next start of the game on. */
 	private static final Map<String, Set<String>> SKIPPED = new TreeMap<>();
 	private static final List<Step> LATER = new ArrayList<>();
+	/** Classes that the game starts when all mods are ready. */
+	static final Set<String> LAST = new HashSet<>();
 
 	/** One hook of a new mod, with the name it has there. */
 	record Hook(String mod, String name) {
@@ -60,6 +63,7 @@ final class MissedStart {
 		final Set<Hook> hooks = new LinkedHashSet<>();
 		boolean isSkipped;
 		boolean isLater;
+		boolean isLast;
 		MethodHandle handle;
 
 		Step(Statements.Part part, String type, int number) {
@@ -214,6 +218,11 @@ final class MissedStart {
 		for (Step step : steps) {
 			if (step.isSkipped) continue;
 			step.handle = shape.code.findStatic(shape.code.lookupClass(), step.code.name, MethodType.methodType(void.class));
+			step.isLast = LAST.contains(owner) && !step.hooks.isEmpty();
+			if (step.isLast) {
+				step.isLater = true;
+				continue;
+			}
 			try {
 				step.handle.invokeExact();
 			} catch (Throwable e) {
@@ -230,6 +239,19 @@ final class MissedStart {
 		for (Step step : steps) {
 			if (step.isLater) LATER.add(step);
 			else if (step.isSkipped) step.skip();
+		}
+	}
+
+	/** Runs the steps that had to wait until these mods have started. Those that fail get another chance, too. */
+	static void runLast(Set<String> mods) {
+		for (Step step : List.copyOf(LATER)) {
+			if (!step.isLast || !step.hooks.stream().allMatch(hook -> mods.contains(hook.mod))) continue;
+			try {
+				step.handle.invokeExact();
+				LATER.remove(step);
+			} catch (Throwable e) {
+				LOG.debug("{} waits until the mod is on", step, e);
+			}
 		}
 	}
 

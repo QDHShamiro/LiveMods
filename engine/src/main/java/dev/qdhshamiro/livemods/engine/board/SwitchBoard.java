@@ -35,6 +35,14 @@ public final class SwitchBoard {
 		default void starting(BitSet gates) throws ReflectiveOperationException {
 		}
 
+		/**
+		 * New mods in the running game have done what they do at one of the moments of a start.
+		 *
+		 * @param key the name of the entrypoints that have just run, like {@code main}
+		 */
+		default void started(BitSet gates, String key) throws ReflectiveOperationException {
+		}
+
 		/** New mods have just had their first moment in the running game. They are still off and go on next. */
 		default void joined(BitSet gates) throws ReflectiveOperationException {
 		}
@@ -141,6 +149,15 @@ public final class SwitchBoard {
 	 */
 	public static List<String> starting(Set<String> mods) {
 		return tell(mods, Part::starting);
+	}
+
+	/**
+	 * All entrypoints of new mods with this key have run.
+	 *
+	 * @return what went wrong, empty if everything worked
+	 */
+	public static List<String> started(Set<String> mods, String key) {
+		return tell(mods, (part, gates) -> part.started(gates, key));
 	}
 
 	/**

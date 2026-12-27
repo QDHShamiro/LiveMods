@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -20,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.spongepowered.asm.logging.ILogger;
@@ -27,6 +31,8 @@ import org.spongepowered.asm.service.MixinService;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.event.SwitchableEvent;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.load.LibraryRest;
 import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 import dev.qdhshamiro.livemods.engine.util.Json;
@@ -37,7 +43,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg");
+	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg", "glitchcore", "supermartijn642corelib");
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final Set<String> CHANGED = ConcurrentHashMap.newKeySet();
 
@@ -48,17 +54,33 @@ public final class Libraries implements SwitchBoard.Part {
 	 * @param after        has to run when they changed
 	 * @param missed       collections and what the library calls on their entries once at the start of the game
 	 * @param missedEvents events that fire once at the start of the game
-	 * @param closed       fields that are true once the library takes nothing more, and what it calls then
+	 * @param closed       fields that are true once the library takes nothing more, and what it calls then, if anything
 	 * @param settings     collections of settings, and what reads one of them once at the start of the game
+	 * @param finished     maps that the library makes unchangeable when it needs them, by the field that is true from then on
+	 * @param again        what the library does once with all that the mods have brought
 	 */
-	record Library(List<String> lists, String after, List<String> missed, List<String> missedEvents, List<String> closed, List<String> settings) {
+	record Library(List<String> lists, String after, List<String> missed, List<String> missedEvents, List<String> closed, List<String> settings, Map<String, String> finished,
+			List<Again> again) {
 		Library {
 			lists = lists == null ? List.of() : lists;
 			missed = missed == null ? List.of() : missed;
 			missedEvents = missedEvents == null ? List.of() : missedEvents;
 			closed = closed == null ? List.of() : closed;
 			settings = settings == null ? List.of() : settings;
+			finished = finished == null ? Map.of() : finished;
+			again = again == null ? List.of() : again;
 		}
+	}
+
+	/**
+	 * A static method that runs again for new mods.
+	 *
+	 * @param after  the entrypoints of the mods that run before it, like {@code main}
+	 * @param rest   whether only what comes after the library has started the mods counts, see {@link LibraryRest}
+	 * @param news   the static map with everything it goes through, it sees only the new things there
+	 * @param always whether even a library that has just come cannot do it in time by itself
+	 */
+	record Again(String after, String call, boolean rest, String news, boolean always) {
 	}
 
 	private record Place(Object holder, Field field) {
@@ -80,6 +102,8 @@ public final class Libraries implements SwitchBoard.Part {
 	private final Map<Object, Map<Field, Thinned>> thinned = new IdentityHashMap<>();
 	/** Settings that were there before the new mods started. */
 	private final Map<String, Set<Object>> known = new HashMap<>();
+	/** The maps of libraries as they were before the new mods started. */
+	private final Map<String, LibraryNews> news = new HashMap<>();
 
 	/** @param game what events at the start of the game want to have */
 	public Libraries(Supplier<?> game) {
@@ -108,7 +132,15 @@ public final class Libraries implements SwitchBoard.Part {
 	@Override
 	public void starting(BitSet gates) throws ReflectiveOperationException {
 		known.clear();
+		news.clear();
 		for (Library library : libraries) {
+			for (Again again : library.again()) {
+				Map<?, ?> all = again.news() != null && runs(again.news(), gates) ? map(again) : null;
+				if (all != null) news.put(again.news(), new LibraryNews(all));
+			}
+			for (Map.Entry<String, String> each : library.finished().entrySet()) {
+				if (runs(each.getKey(), gates)) goOn(each.getKey(), each.getValue());
+			}
 			for (String path : library.closed()) {
 				if (runs(path, gates)) open(path);
 			}
@@ -127,18 +159,73 @@ public final class Libraries implements SwitchBoard.Part {
 		return gate < 0 || !gates.get(gate);
 	}
 
+	private static Map<?, ?> map(Again again) throws ReflectiveOperationException {
+		Place all = place(again.news());
+		return all == null ? null : (Map<?, ?>) all.get();
+	}
+
+	/** The library finishes the map again when it needs it the next time. */
+	private static void goOn(String path, String map) throws ReflectiveOperationException {
+		Place finished = place(path);
+		Place all = place(map);
+		if (finished == null || all == null || !(boolean) finished.get()) return;
+		all.field().set(all.holder(), LibraryNews.copy((Map<?, ?>) all.get()));
+		finished.field().set(finished.holder(), false);
+	}
+
 	/** Until the new mods have started. */
 	private static void open(String path) throws ReflectiveOperationException {
-		Place closed = place(before(path));
+		boolean calls = path.indexOf('.', path.indexOf('#')) >= 0;
+		Place closed = place(calls ? before(path) : path);
 		if (closed == null || !(boolean) closed.get()) return;
 		closed.field().set(closed.holder(), false);
 		LiveLoader.afterStart(() -> {
 			try {
-				call(closed.holder(), last(path));
+				if (calls) call(closed.holder(), last(path));
+				else closed.field().set(closed.holder(), true);
 			} catch (ReflectiveOperationException e) {
 				throw new IllegalStateException(path + " stays open", e);
 			}
 		});
+	}
+
+	@Override
+	public void started(BitSet gates, String key) throws ReflectiveOperationException {
+		for (Library library : libraries) {
+			for (Again again : library.again()) {
+				if (!key.equals(again.after()) || type(again.call()) == null || !again.always() && !runs(again.call(), gates)) continue;
+				LibraryNews fresh = news.get(again.news());
+				if (fresh == null) repeat(again);
+				else fresh.only(() -> repeat(again));
+			}
+		}
+	}
+
+	private static void repeat(Again again) throws ReflectiveOperationException {
+		Class<?> type = type(again.call());
+		String name = again.call().substring(again.call().indexOf('#') + 1);
+		try {
+			MethodHandle code = again.rest() ? LibraryRest.of(type, name) : MethodHandles.privateLookupIn(type, MethodHandles.lookup()).findStatic(type, name, MethodType.methodType(void.class));
+			code.invokeExact();
+		} catch (NoSuchMethodException otherVersion) {
+			changed(again.call());
+		} catch (RuntimeException | Error | ReflectiveOperationException e) {
+			throw e;
+		} catch (Throwable e) {
+			throw new IllegalStateException(again.call(), e);
+		}
+	}
+
+	/** A new copy of a mod starts with nothing. Some libraries sort what they have by the mod. */
+	@Override
+	public void retired(BitSet gates) throws ReflectiveOperationException {
+		Set<String> mods = gates.stream().mapToObj(Gates::nameOf).map(gone -> gone.substring(0, gone.lastIndexOf('#'))).collect(Collectors.toSet());
+		for (Library library : libraries) {
+			for (Again again : library.again()) {
+				Map<?, ?> all = again.news() == null || type(again.news()) == null ? null : map(again);
+				if (all != null) all.keySet().removeIf(mods::contains);
+			}
+		}
 	}
 
 	@Override

@@ -14,6 +14,8 @@ import org.spongepowered.asm.service.MixinService;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
 import dev.qdhshamiro.livemods.engine.boost.LateMods;
+import dev.qdhshamiro.livemods.engine.boost.LateObjects;
+import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
@@ -65,6 +67,7 @@ final class Start {
 		for (String id : ids) wakeWhatItNeeds(id);
 		try {
 			start("preLaunch", "onPreLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
+			MissedBoot.run(ids);
 			start("main", "onInitialize", ModInitializer.class, ModInitializer::onInitialize);
 			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", "onInitializeClient", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
 		} finally {
@@ -74,6 +77,7 @@ final class Start {
 		Set<String> on = new LinkedHashSet<>();
 		Set<String> broken = new LinkedHashSet<>();
 		for (String id : ids) (isBroken(id) ? broken : on).add(id);
+		LateObjects.runLast(on);
 		if (!on.isEmpty()) problems.addAll(SwitchBoard.joined(on));
 		for (String id : on) problems.addAll(SwitchBoard.set(id, true).problems());
 		if (on.isEmpty()) {
@@ -118,6 +122,7 @@ final class Start {
 				LateMods.joinStrays(id, LoaderAccess.mixinVersion((ModContainerImpl) entry.getProvider()), jars);
 			});
 		}
+		problems.addAll(SwitchBoard.started(ids, key));
 	}
 
 	/** Those that run already. A new one looks for the mods that use it by itself. */
@@ -130,7 +135,7 @@ final class Start {
 		for (String library : libraries) {
 			for (LibraryCall call : LibraryCall.of((ModContainerImpl) FabricLoader.getInstance().getModContainer(library).orElseThrow(), key, method)) {
 				for (EntrypointContainer<?> entry : FabricLoader.getInstance().getEntrypointContainers(call.key(), call.type())) {
-					if (entry.getProvider() == mod) call.body().invoke(entry.getEntrypoint());
+					if (entry.getProvider() == mod) call.start(entry);
 				}
 			}
 		}
