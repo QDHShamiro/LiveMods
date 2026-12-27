@@ -89,7 +89,12 @@ public final class Gates {
 	}
 
 	public static void set(String modId, boolean on) {
-		CELL.setVolatile(OFF, gateOf(modId), (byte) (on ? 0 : 1));
+		int gate = gateOf(modId);
+		if (!on) Taken.giveBack(gate);
+		CELL.setVolatile(OFF, gate, (byte) (on ? 0 : 1));
+		// other threads may have made something just before the switch
+		if (on) Taken.takeAgain(gate);
+		else Taken.giveBack(gate);
 	}
 
 	/** Turns everybody on who can. @return who was off */

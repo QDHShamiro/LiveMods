@@ -71,8 +71,12 @@ jobs:
         with:
           name: livemods-${{ matrix.minecraft }}
           path: mod/versions/${{ env.MINECRAFT }}/build/gametest
+      # a slow mirror once took six minutes, the next try asks another one
       - if: matrix.java >= 25
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers libegl1 >/dev/null
+        run: |
+          packages="mesa-vulkan-drivers libegl1"
+          get() { for i in 1 2 3 4; do sudo timeout $((i * 30)) apt-get -qq "$@" >/dev/null && return; done; return 1; }
+          get update && get install -y --download-only $packages && sudo apt-get install -y -qq $packages >/dev/null
       - run: |
           python scripts/launcher.py $MINECRAFT --loader $LOADER &
           python scripts/compat.py fetch --version $MINECRAFT-$LOADER $WANTED

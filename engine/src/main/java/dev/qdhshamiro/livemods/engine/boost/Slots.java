@@ -3,6 +3,8 @@ package dev.qdhshamiro.livemods.engine.boost;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.invoke.VarHandle;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -22,6 +24,10 @@ final class Slots {
 	private static final MethodHandle VALUES;
 	private static final MethodHandle CREATED;
 	private static final MethodHandle LACKS;
+	/** Java 17 does not have these yet. */
+	private static final Method COORDINATES = combiner("insertCoordinates", VarHandle.class, int.class, Object[].class);
+	private static final Method FILTER = combiner("filterCoordinates", VarHandle.class, int.class, MethodHandle[].class);
+	private static final Method VALUE = combiner("filterValue", VarHandle.class, MethodHandle.class, MethodHandle.class);
 
 	static {
 		try {
@@ -121,6 +127,35 @@ final class Slots {
 	/** Writes the field. Takes the object, or nothing for a static field, and the value. */
 	MethodHandle setter(int index) {
 		return onValues(index, MethodHandles.insertArguments(MethodHandles.arrayElementSetter(Object[].class), 1, index));
+	}
+
+	/**
+	 * Like the one Java makes for a real field.
+	 *
+	 * @param owner the class of the objects
+	 * @return null if this Java or this kind of field cannot do that
+	 */
+	VarHandle variable(int index, Class<?> owner, Class<?> type) throws ReflectiveOperationException {
+		// it compares boxes, and only of these there is one for each value
+		if (COORDINATES == null || type.isPrimitive() && type != boolean.class && type != byte.class) return null;
+		VarHandle variable = MethodHandles.arrayElementVarHandle(Object[].class);
+		if (isStatic(index)) {
+			variable = (VarHandle) COORDINATES.invoke(null, variable, 0, new Object[] {statics, index});
+		} else {
+			MethodHandle values = VALUES.bindTo(this).asType(MethodType.methodType(Object[].class, owner));
+			variable = (VarHandle) COORDINATES.invoke(null, variable, 1, new Object[] {index});
+			variable = (VarHandle) FILTER.invoke(null, variable, 0, new MethodHandle[] {values});
+		}
+		MethodHandle same = MethodHandles.identity(Object.class);
+		return (VarHandle) VALUE.invoke(null, variable, same.asType(MethodType.methodType(Object.class, type)), same.asType(MethodType.methodType(type, Object.class)));
+	}
+
+	private static Method combiner(String name, Class<?>... types) {
+		try {
+			return MethodHandles.class.getMethod(name, types);
+		} catch (NoSuchMethodException e) {
+			return null;
+		}
 	}
 
 	private MethodHandle onValues(int index, MethodHandle access) {

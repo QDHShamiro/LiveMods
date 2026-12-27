@@ -10,6 +10,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -24,6 +25,8 @@ import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.util.Annotations;
+
+import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 /** The jars or folders of the mods that join. */
 final class NewFiles implements Closeable {
@@ -72,6 +75,15 @@ final class NewFiles implements Closeable {
 			}
 		}
 		return types;
+	}
+
+	/** @return those of their classes that are loaded already and name one of these types */
+	Set<String> early(Set<String> types) throws IOException {
+		Set<String> early = new HashSet<>();
+		for (String name : classesIn("")) {
+			if (FabricLauncherBase.getLauncher().isClassLoaded(name.replace('/', '.')) && !Collections.disjoint(Mentions.in(new ClassReader(code(name))).types(), types)) early.add(name);
+		}
+		return early;
 	}
 
 	/** @return internal names of the classes that these mixins change, except for those that only a mixin plugin names */

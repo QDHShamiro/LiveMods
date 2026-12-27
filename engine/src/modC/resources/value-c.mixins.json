@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.value",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["SpiceMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

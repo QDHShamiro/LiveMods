@@ -97,6 +97,7 @@ record KeptField(String owner, String name, String desc) {
 		Class<?> parent = type;
 		while (!parent.getName().equals(owner.replace('/', '.'))) parent = parent.getSuperclass();
 		Field field = parent.getDeclaredField(name);
+		if (parent.getName().startsWith("java.")) Boost.open(parent); // every enum keeps its name in there
 		field.setAccessible(true);
 		return field;
 	}

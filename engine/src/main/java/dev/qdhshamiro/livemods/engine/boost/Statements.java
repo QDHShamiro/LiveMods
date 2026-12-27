@@ -9,15 +9,20 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.IincInsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.LookupSwitchInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TableSwitchInsnNode;
 import org.objectweb.asm.tree.TryCatchBlockNode;
@@ -71,12 +76,26 @@ final class Statements {
 		BitSet gone = gone(known);
 		List<Integer> borders = borders();
 		List<Part> parts = new ArrayList<>();
+		boolean isEnum = false; // one that has got new values above this place
 		for (int i = 1; i < borders.size(); i++) {
 			int from = borders.get(i - 1);
 			int to = borders.get(i);
 			List<AbstractInsnNode> code = all.subList(from, to);
 			List<AbstractInsnNode> added = code.stream().filter(insn -> !old.contains(insn)).toList();
-			if (added.stream().noneMatch(Statements::isReal)) continue;
+			if (added.stream().noneMatch(Statements::isReal)) {
+				MethodNode again = isEnum && keepsValues(code) ? copy(code) : null;
+				if (again != null) parts.add(new Part(again, false));
+				continue;
+			}
+			FieldInsnNode values = valuesIn(code);
+			if (values != null && gone.get(from, to).isEmpty()) {
+				isEnum = true;
+				MethodNode more = more(values, added);
+				if (more != null) {
+					parts.add(new Part(more, false));
+					continue;
+				}
+			}
 			boolean isNew = code.stream().noneMatch(insn -> isReal(insn) && old.contains(insn));
 			MethodNode alone = isNew ? copy(code) : null;
 			if (alone == null && gone.get(from, to).isEmpty()) {
@@ -88,6 +107,45 @@ final class Statements {
 			parts.add(new Part(part, alone != null));
 		}
 		return parts;
+	}
+
+	/** @return the end of the statement if it fills the hidden list of all values of an enum, or null */
+	private FieldInsnNode valuesIn(List<AbstractInsnNode> code) {
+		return end(code) instanceof FieldInsnNode field && field.getOpcode() == Opcodes.PUTSTATIC && field.owner.equals(owner)
+				&& field.desc.equals("[L" + owner + ';') && code.stream().anyMatch(this::makesValues) ? field : null;
+	}
+
+	private static AbstractInsnNode end(List<AbstractInsnNode> code) {
+		for (int i = code.size() - 1; i >= 0; i--) {
+			if (isReal(code.get(i))) return code.get(i);
+		}
+		return null;
+	}
+
+	/** Java has a hidden method that puts the values in a list. */
+	private boolean makesValues(AbstractInsnNode insn) {
+		return insn instanceof MethodInsnNode call && call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals(owner) && call.desc.equals("()[L" + owner + ';') && !call.name.equals("values");
+	}
+
+	/** The values that are there stay the same objects, and only the new ones go behind them. */
+	private MethodNode more(FieldInsnNode values, List<AbstractInsnNode> added) {
+		List<AbstractInsnNode> code = new ArrayList<>(List.of(new FieldInsnNode(Opcodes.GETSTATIC, values.owner, values.name, values.desc)));
+		code.addAll(added);
+		code.add(values);
+		MethodNode more = copy(code);
+		return more != null && works(more) ? more : null;
+	}
+
+	/** Whether the enum keeps something else that it has made from all its values. */
+	private boolean keepsValues(List<AbstractInsnNode> code) {
+		if (!(end(code) instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.PUTSTATIC || !field.owner.equals(owner) || field.desc.equals('L' + owner + ';')) return false;
+		return code.stream().anyMatch(insn -> insn instanceof FieldInsnNode from && from.getOpcode() == Opcodes.GETSTATIC && from.owner.equals(owner) && from.desc.equals("[L" + owner + ';')
+				|| insn instanceof MethodInsnNode call && isValues(call.owner, call.name, call.desc)
+				|| insn instanceof InvokeDynamicInsnNode dynamic && Stream.of(dynamic.bsmArgs).anyMatch(value -> value instanceof Handle handle && isValues(handle.getOwner(), handle.getName(), handle.getDesc())));
+	}
+
+	private boolean isValues(String type, String name, String desc) {
+		return type.equals(owner) && name.equals("values") && desc.equals("()[L" + owner + ';');
 	}
 
 	private static boolean isReal(AbstractInsnNode insn) {

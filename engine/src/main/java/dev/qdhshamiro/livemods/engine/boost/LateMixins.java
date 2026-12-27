@@ -24,7 +24,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.mixin.FabricUtil;
@@ -451,8 +453,19 @@ final class LateMixins implements IExtension {
 			throw new NotLiveException("Mixin does not apply mixins now", e);
 		} finally {
 			closed.forEach((method, open) -> method.access = method.access & ~Opcodes.ACC_PRIVATE | open);
+			MethodNode start = Members.method(node, MissedStart.METHOD, "()V");
+			if (start != null) recount(start);
 			applying = false;
 		}
+	}
+
+	/** When Mixin adds a value to an enum, the list of instructions loses count of them. */
+	private static void recount(MethodNode method) {
+		List<AbstractInsnNode> code = new ArrayList<>();
+		for (AbstractInsnNode insn = method.instructions.getFirst(); insn != null; insn = insn.getNext()) code.add(insn);
+		if (code.size() == method.instructions.size()) return;
+		method.instructions = new InsnList();
+		for (AbstractInsnNode insn : code) method.instructions.add(insn);
 	}
 
 	/**

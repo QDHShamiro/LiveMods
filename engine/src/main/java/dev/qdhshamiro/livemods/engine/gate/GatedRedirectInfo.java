@@ -16,9 +16,12 @@ import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.mixin.FabricUtil;
+import org.spongepowered.asm.mixin.injection.InjectionPoint;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.code.Injector;
+import org.spongepowered.asm.mixin.injection.code.InjectorTarget;
 import org.spongepowered.asm.mixin.injection.invoke.RedirectInjector;
 import org.spongepowered.asm.mixin.injection.struct.InjectionInfo.AnnotationType;
 import org.spongepowered.asm.mixin.injection.struct.InjectionInfo.HandlerPrefix;
@@ -26,7 +29,9 @@ import org.spongepowered.asm.mixin.injection.struct.InjectionInfo.InjectorOrder;
 import org.spongepowered.asm.mixin.injection.struct.InjectionNodes.InjectionNode;
 import org.spongepowered.asm.mixin.injection.struct.RedirectInjectionInfo;
 import org.spongepowered.asm.mixin.injection.struct.Target;
+import org.spongepowered.asm.mixin.injection.throwables.InjectionError;
 import org.spongepowered.asm.mixin.transformer.MixinTargetContext;
+import org.spongepowered.asm.service.MixinService;
 
 /**
  * Mixin's own redirect, which also remembers what it replaced. Afterwards that is gone from the class, and a
@@ -38,12 +43,16 @@ import org.spongepowered.asm.mixin.transformer.MixinTargetContext;
 public final class GatedRedirectInfo extends RedirectInjectionInfo {
 	/** MixinExtras redirects to a bridge first when the handler has extra parameters. */
 	private static final Pattern BRIDGE = Pattern.compile("\\$mixinextras\\$bridge\\$\\d+$");
+	private static final String LATE = "livemods$late";
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final Map<String, List<GatedRedirectInfo>> BY_CLASS = new ConcurrentHashMap<>();
 
 	/** Calls of the handler, grouped by what they replaced. */
 	private final Map<RedirectTarget, List<MethodInsnNode>> calls = new LinkedHashMap<>();
 	private RedirectTarget original;
 	private String problem;
+	/** Whether another mod has the place. */
+	private boolean isTaken;
 
 	public GatedRedirectInfo(MixinTargetContext mixin, MethodNode method, AnnotationNode annotation) {
 		super(mixin, method, annotation);
@@ -84,6 +93,26 @@ public final class GatedRedirectInfo extends RedirectInjectionInfo {
 	protected Injector parseInjector(AnnotationNode annotation) {
 		return new RedirectInjector(this) {
 			@Override
+			protected void addTargetNode(InjectorTarget target, List<InjectionNode> found, AbstractInsnNode insn, Set<InjectionPoint> points) {
+				boolean isLate = Taken.isLate(FabricUtil.getModId(mixin.getMixin().getConfig()));
+				InjectionNode node = target.getInjectionNode(insn);
+				// the hook of a mod that runs already stays where it is
+				if (node != null && !isLate && node.hasDecoration(LATE)) node.decorate("redirector", null);
+				int before = found.size();
+				super.addTargetNode(target, found, insn, points);
+				boolean isFree = found.size() > before;
+				isTaken |= !isFree;
+				if (isLate && isFree) target.getInjectionNode(insn).decorate(LATE, true);
+			}
+
+			@Override
+			protected boolean preInject(InjectionNode node) {
+				boolean isMine = super.preInject(node);
+				isTaken |= !isMine;
+				return isMine;
+			}
+
+			@Override
 			protected void inject(Target target, InjectionNode node) {
 				RedirectTarget replaced = null;
 				try {
@@ -107,7 +136,13 @@ public final class GatedRedirectInfo extends RedirectInjectionInfo {
 	@Override
 	public void postInject() {
 		finish();
-		super.postInject();
+		try {
+			super.postInject();
+		} catch (InjectionError e) {
+			String modId = FabricUtil.getModId(mixin.getMixin().getConfig());
+			if (!isTaken || !Taken.isLate(modId)) throw e;
+			LOG.warn("{} of {} does nothing in {}, another mod has changed the same place", method.name, modId, classNode.name);
+		}
 	}
 
 	private void finish() {

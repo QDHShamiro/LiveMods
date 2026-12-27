@@ -23,6 +23,7 @@ import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import dev.qdhshamiro.livemods.engine.gate.Taken;
 
 /** Adds the mixins of new mods while the game runs, all of them or none. */
 public final class LateMods {
@@ -49,6 +50,7 @@ public final class LateMods {
 
 	private LateMods(List<MixinFile> mixinFiles, NewFiles files, LateTweaks tweaks, Set<String> leaving) throws NotLiveException, IOException {
 		this.mixinFiles = mixinFiles;
+		for (MixinFile file : mixinFiles) Taken.joins(file.modId());
 		this.files = files;
 		this.tweaks = tweaks;
 		targets = files.targets(mixinFiles);
@@ -227,12 +229,24 @@ public final class LateMods {
 		return false;
 	}
 
+	/** @return the classes that change and the interfaces they get */
+	private Set<String> changed() {
+		Set<String> types = new HashSet<>();
+		for (Reshaper each : all) {
+			types.add(each.shape.loaded.name);
+			types.addAll(each.shape.interfaces);
+		}
+		return types;
+	}
+
 	/**
 	 * Code that was loaded before does not look for an interface that some class only gets now. It has to be changed.
 	 *
 	 * @return whether there is more of such code. Then everything has to start again with it
 	 */
-	private boolean needsUsers() throws NotLiveException {
+	private boolean needsUsers() throws NotLiveException, IOException {
+		// a mixin plugin may have loaded some of the mod before the mod could tell it what is new
+		if (Boost.isOn() && targets.addAll(files.early(changed()))) return true;
 		Set<String> ducks = new HashSet<>();
 		for (Reshaper each : all) {
 			for (String type : each.shape.interfaces) {

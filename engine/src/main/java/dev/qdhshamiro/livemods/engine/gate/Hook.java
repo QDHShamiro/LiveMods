@@ -20,6 +20,8 @@ public record Hook(int id, String modId, String mixin, String target, String met
 		PARTIAL,
 		/** Keeps running on purpose: it only prepares fields the mod added, so that switching on later is safe. */
 		KEPT,
+		/** Took something away from the game, which gets it back when the mod goes off. The mod keeps what the world has instead. */
+		TAKEN,
 		/** Cannot be switched off this way. */
 		OPEN,
 		/** Took something away from the game. From now on its mod can only change with a restart, or the game crashes. */
