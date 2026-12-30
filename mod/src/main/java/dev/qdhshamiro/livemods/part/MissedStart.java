@@ -95,11 +95,6 @@ public final class MissedStart extends LatePart {
 		return true;
 	}
 
-	/** Between two ticks a world goes on with its chunks. The hooks of a new mod would run there before it knows the world. */
-	public static boolean hasNews(MinecraftServer server) {
-		return NEWS.stream().anyMatch(each -> each.server == server);
-	}
-
 	@Override
 	public String name() {
 		return "start";

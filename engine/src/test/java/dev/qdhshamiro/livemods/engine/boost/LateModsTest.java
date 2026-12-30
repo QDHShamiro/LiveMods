@@ -827,15 +827,15 @@ class LateModsTest {
 		painted.paint("blue");
 		join("lack-c.mixins.json", "lack-c", C);
 		assertEquals(2, old.pour());
-		assertEquals("red kettle, red 3, 0, old", old.describe());
-		assertEquals("blue kettle, blue 3, 0, old", painted.describe());
+		assertEquals("red kettle, red 3 red, 0, old", old.describe());
+		assertEquals("blue kettle, blue 3 blue, 0, old", painted.describe());
 		old.repair(List.of("ben"));
 		assertEquals(3, old.pour());
-		assertEquals("red kettle by ben, red 3, 1", old.describe());
+		assertEquals("red kettle by ben, red 3 red, 1", old.describe());
 
 		Kettle next = new Kettle(List.of(" "), "red", 5);
 		assertEquals(0, next.pour());
-		assertEquals("red kettle by , red 5, 1", next.describe());
+		assertEquals("red kettle by , red 5 red, 1", next.describe());
 	}
 
 	/** What one mod has made of a class is in the way of the next one, but in a new one there is room for both. */

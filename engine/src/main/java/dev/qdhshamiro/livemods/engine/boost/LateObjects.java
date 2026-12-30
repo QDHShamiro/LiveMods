@@ -196,14 +196,33 @@ public final class LateObjects {
 		return !Annotations.getValue(inject, "cancellable", Boolean.FALSE);
 	}
 
+	/** Like {@link #isPlain}, but after the callback it may ask for some of what the constructor gets. */
+	private static boolean isPlainInConstructor(MethodNode hook) {
+		AnnotationNode inject = Annotations.getVisible(hook, Inject.class);
+		if (inject == null || Annotations.getValue(inject, "cancellable", Boolean.FALSE)) return false;
+		List<Type> arguments = List.of(Type.getArgumentTypes(hook.desc));
+		int callback = arguments.indexOf(Type.getType(CALLBACK));
+		if (callback < 0) return false;
+		for (int i = callback + 1; i < arguments.size(); i++) {
+			if (!isArgument(hook, i)) return false;
+		}
+		return true;
+	}
+
+	private static boolean isArgument(MethodNode hook, int index) {
+		List<AnnotationNode>[] all = hook.invisibleParameterAnnotations;
+		if (all == null || index >= all.length || all[index] == null) return false;
+		return all[index].stream().anyMatch(each -> each.desc.endsWith("/mixinextras/sugar/Local;") && Annotations.getValue(each, "argsOnly", Boolean.FALSE));
+	}
+
 	private static boolean isInConstructor(MethodNode hook) {
-		List<String> methods = isPlain(hook) ? Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true) : WrappedCall.places(hook);
+		List<String> methods = isPlainInConstructor(hook) ? Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true) : WrappedCall.places(hook);
 		return methods != null && !methods.isEmpty() && methods.stream().allMatch(method -> method.startsWith("<init>"));
 	}
 
 	/** Nothing of the constructor comes after it. */
 	private static boolean isAtTheEnd(MethodNode hook) {
-		if (!isPlain(hook)) return false;
+		if (!isPlainInConstructor(hook)) return false;
 		for (AnnotationNode at : Annotations.<AnnotationNode>getValue(Annotations.getVisible(hook, Inject.class), "at", true)) {
 			String place = Annotations.getValue(at, "value");
 			if (!"RETURN".equals(place) && !"TAIL".equals(place) || Annotations.getValue(at, "shift") != null) return false;
