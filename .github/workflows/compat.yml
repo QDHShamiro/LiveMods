@@ -81,7 +81,7 @@ jobs:
           python scripts/launcher.py $MINECRAFT --loader $LOADER &
           python scripts/compat.py fetch --version $MINECRAFT-$LOADER $WANTED
           wait -n
-      - run: python scripts/compat.py run --version $MINECRAFT-$LOADER --java $JAVA_HOME/bin/java --together --screens --only $KINDS
+      - run: python scripts/compat.py run --version $MINECRAFT-$LOADER --java $JAVA_HOME/bin/java --together --screens --timeout 150 --only $KINDS
       - if: always()
         run: python scripts/compat.py show
       - uses: actions/upload-artifact@v4
@@ -92,6 +92,7 @@ jobs:
             run/compat/*.json
             run/compat/logs
             run/compat/*/output.log
+            run/compat/*/threads.txt
   table:
     name: table (${{ matrix.minecraft }})
     needs: [plan, play]
