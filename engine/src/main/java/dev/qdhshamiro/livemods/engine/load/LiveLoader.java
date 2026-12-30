@@ -61,6 +61,8 @@ public final class LiveLoader {
 			"me.shedaniel.errornotifier.fabric.ErrorNotifierFabric",
 			// loads the settings on servers, a client does that later
 			"com.illusivesoulworks.spectrelib.SpectrePreLaunchFabricMod");
+	/** Chunks that are loaded already are lost to these, so the world crashes sooner or later. */
+	private static final Set<String> CHUNKS = Set.of("c2me-rewrites-chunk-system");
 	/** What brings mods of its own into the loader before the game starts. Nobody can check and switch those. */
 	private static final Set<String> LOADERS = Set.of("gg.essential.loader.stage0.EssentialSetupPreLaunch");
 	/** Under this name mods list their components. The library builds one class for all of them, the first time somebody needs it. */
@@ -367,6 +369,7 @@ public final class LiveLoader {
 		for (ModContainerImpl mod : mods) {
 			LoaderModMetadata about = mod.getMetadata();
 			if (AlwaysOn.isByName(about.getId()) && !about.getId().equals(KOTLIN)) throw new NotLiveException(about.getName() + " only works from the start of the game");
+			if (CHUNKS.contains(about.getId())) throw new NotLiveException(about.getName() + " replaces how the game keeps its chunks, which would crash an open world");
 			if (about.getEntrypoints("preLaunch").stream().anyMatch(entry -> LOADERS.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
 			if (about.containsCustomValue(COMPONENTS) && FabricLoader.getInstance().isModLoaded(COMPONENTS + "-base")) throw new NotLiveException(about.getName() + " adds components, which only works from the start");
 			if (!about.getOldInitializers().isEmpty()) throw new NotLiveException(about.getName() + " is made for a very old Fabric Loader");
