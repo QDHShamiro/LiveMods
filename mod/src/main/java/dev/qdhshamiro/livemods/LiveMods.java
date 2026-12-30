@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -14,6 +15,7 @@ import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.compat.IrisShaders;
+import dev.qdhshamiro.livemods.engine.compat.LateAnimations;
 import dev.qdhshamiro.livemods.engine.compat.Libraries;
 import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.Library;
@@ -96,7 +98,7 @@ public final class LiveMods implements ClientModInitializer {
 		// Commands come after the missed start, some mods cannot register theirs before they have heard that the game loaded.
 		// The session comes late, a mod that joins again wants its keys, packets and commands back
 		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new ResourcePart(reading), new MovingPictures(), new KeyPart(), new PacketPart(), new HudPart(),
-				new RegistryPart(), new MissedCreation(), new IrisShaders(), reading, new MissedStart(), new CommandPart(), new ChunkPart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
+				new RegistryPart(), new MissedCreation(), new IrisShaders(), reading, new MissedStart(), new LateAnimations(LiveMods::players), new CommandPart(), new ChunkPart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
 		SafetyNet.tell(text -> desk().tell(text));
 		MissedCreation.prepare();
 		LateMods.whenReplaced(LateRegistries::replace);
@@ -106,5 +108,10 @@ public final class LiveMods implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(new FirstTick());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> desk.tick());
 		ClientTickEvents.END_CLIENT_TICK.register(GameRestart::tick);
+	}
+
+	private static Stream<?> players() {
+		Minecraft client = Minecraft.getInstance();
+		return client.level == null ? Stream.of() : client.level.players().stream();
 	}
 }

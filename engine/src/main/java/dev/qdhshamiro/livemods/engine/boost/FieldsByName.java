@@ -105,6 +105,36 @@ final class FieldsByName {
 		throw problem;
 	}
 
+	/** @return what this object has in a field of a mod, no matter when the mod came */
+	static Object read(Object owner, String name) throws ReflectiveOperationException {
+		for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
+			Field field;
+			try {
+				field = type.getDeclaredField(name);
+			} catch (NoSuchFieldException notReal) {
+				try {
+					field = search(notReal, type, name);
+				} catch (NoSuchFieldException notHere) {
+					continue;
+				}
+				return added(field, owner);
+			}
+			field.setAccessible(true);
+			return field.get(owner);
+		}
+		throw new NoSuchFieldException(name);
+	}
+
+	private static Object added(Field field, Object owner) {
+		try {
+			return get(field, owner);
+		} catch (RuntimeException | Error e) {
+			throw e;
+		} catch (Throwable e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
 	private static boolean isAdded(Field field) {
 		return ADDED.containsKey(field);
 	}

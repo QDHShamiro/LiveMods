@@ -152,7 +152,7 @@ public final class Libraries implements SwitchBoard.Part {
 	}
 
 	/** A library that joins just now does everything by itself, and its classes must not start before it does. */
-	private static boolean runs(String path, BitSet gates) {
+	static boolean runs(String path, BitSet gates) {
 		Class<?> type = type(path);
 		if (type == null) return false;
 		int gate = ModOwners.of(type);

@@ -137,6 +137,11 @@ public final class LateObjects {
 		VALUES.put(Type.getDescriptor(type), value);
 	}
 
+	/** @return what an object of the game has in a field of a mod, also if Java does not know that field */
+	public static Object read(Object owner, String field) throws ReflectiveOperationException {
+		return FieldsByName.read(owner, field);
+	}
+
 	private LateObjects() {
 	}
 
