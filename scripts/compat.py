@@ -48,6 +48,7 @@ GAMES = {"1.20.1": (17, OLD), "1.21.1": (21, OLD), "1.21.4": (21, OLD), "1.21.8"
 PARTS = {"1.21.11": 9, "26.4.1": 11}
 GAMES_AT_ONCE = 3
 ENDED = "the game ended when it was added"
+STOPPED = "the test took too long and was stopped"
 # a mod that came inside of another one
 RUNS = "is running already"
 # the test prints it before it turns the first mod off
@@ -241,7 +242,10 @@ def play(index, projects, kind, options, place):
     log.unlink(missing_ok=True)
     (folder / "livemods" / "crashed.json").unlink(missing_ok=True)  # else a mod that was there when another one crashed never gets its turn
     for _ in range(2):
-        subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        said = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace").stdout
+        if "exit no end after" in said and log.exists():  # that is no fault of the mod it was busy with
+            with log.open("a", encoding="utf-8") as output:
+                output.write(f"\n{STOPPED}\n")
         if log.exists():  # else there was no screen for it
             break
     return read(folder / "report.json", [] if kind == "toggle" else {}), log
@@ -286,6 +290,8 @@ def reason(log):
     if not log.exists():
         return "the game did not start"
     lines = [line for line in lines_of(log) if not re.search(r"\b(recommends|suggests)\b", line)]
+    if STOPPED in lines:
+        return STOPPED
     for pattern in (r"^\s+- (Mod|Install|Replace|Remove) .*", r"^Caused by: .*", r".*(Exception|Error): .*"):
         found = [line.strip() for line in lines if re.match(pattern, line)]
         if found:
