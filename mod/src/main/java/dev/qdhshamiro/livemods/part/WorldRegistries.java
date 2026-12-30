@@ -138,7 +138,10 @@ public final class WorldRegistries {
 		RegistryAccess.Frozen lists = world.registries().getLayer(RegistryLayer.WORLDGEN);
 		Set<Identifier> known = new HashSet<>();
 		lists.registries().forEach(each -> {
+			//? if >=1.21.4
 			FileToIdConverter names = FileToIdConverter.registry(each.key());
+			//? else
+			//FileToIdConverter names = FileToIdConverter.json(net.minecraft.core.registries.Registries.elementsDirPath(each.key()));
 			each.value().keySet().forEach(name -> known.add(names.idToFile(name)));
 		});
 		ResourceManager missing = new Missing(files, known);
