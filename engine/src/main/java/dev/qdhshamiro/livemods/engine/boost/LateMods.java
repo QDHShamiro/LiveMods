@@ -133,6 +133,11 @@ public final class LateMods {
 			throw new NotLiveException("It changes " + CodeChanger.shortName(target) + ", which needs Boost or a restart");
 		}
 		if (!Boost.isOn()) return;
+		try {
+			files.await();
+		} catch (IOException e) {
+			throw new NotLiveException("Its files cannot be read", e);
+		}
 		loaded.putAll(Boost.loaded(targets));
 		Set<Class<?>> unknown = new HashSet<>();
 		loaded.forEach((name, type) -> {
@@ -164,11 +169,12 @@ public final class LateMods {
 				mixins.pause(mixinFiles);
 				return false;
 			}
+			Set<String> passed = Set.copyOf(mixins.passed());
 			mixins.passed().clear();
 			hooks = HookRegistry.all();
 			try {
 				merge(configs);
-				if (needsParents() || needsUsers()) {
+				if (needsParents() || needsUsers(passed)) {
 					reset(hooks);
 					all.clear();
 					return false;
@@ -242,11 +248,12 @@ public final class LateMods {
 	/**
 	 * Code that was loaded before does not look for an interface that some class only gets now. It has to be changed.
 	 *
+	 * @param passed classes that other threads have loaded since the last look, or are just loading
 	 * @return whether there is more of such code. Then everything has to start again with it
 	 */
-	private boolean needsUsers() throws NotLiveException, IOException {
+	private boolean needsUsers(Set<String> passed) throws NotLiveException, IOException {
 		// a mixin plugin may have loaded some of the mod before the mod could tell it what is new
-		if (Boost.isOn() && targets.addAll(files.early(changed()))) return true;
+		if (Boost.isOn() && targets.addAll(files.early(changed(), passed))) return true;
 		Set<String> ducks = new HashSet<>();
 		for (Reshaper each : all) {
 			for (String type : each.shape.interfaces) {

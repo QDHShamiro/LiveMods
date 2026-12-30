@@ -77,11 +77,23 @@ final class NewFiles implements Closeable {
 		return types;
 	}
 
-	/** @return those of their classes that are loaded already and name one of these types */
-	Set<String> early(Set<String> types) throws IOException {
+	/** Waits for other threads that are loading one of their classes right now, so Mixin must not be locked. */
+	void await() throws IOException {
+		for (String name : classesIn("")) FabricLauncherBase.getLauncher().isClassLoaded(name.replace('/', '.'));
+	}
+
+	/**
+	 * Waits for nobody. A thread that is loading one of the classes may wait for Mixin, which is locked here.
+	 *
+	 * @param passed classes that may be loaded any moment
+	 * @return those of their classes that are loaded already, or nearly, and name one of these types
+	 */
+	Set<String> early(Set<String> types, Set<String> passed) throws IOException {
 		Set<String> early = new HashSet<>();
-		for (String name : classesIn("")) {
-			if (FabricLauncherBase.getLauncher().isClassLoaded(name.replace('/', '.')) && !Collections.disjoint(Mentions.in(new ClassReader(code(name))).types(), types)) early.add(name);
+		List<String> own = classesIn("");
+		Set<String> loaded = Boost.loaded(new HashSet<>(own)).keySet();
+		for (String name : own) {
+			if ((loaded.contains(name) || passed.contains(name)) && !Collections.disjoint(Mentions.in(new ClassReader(code(name))).types(), types)) early.add(name);
 		}
 		return early;
 	}

@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.engine.load;
 
+import mod.busy.Busy;
 import mod.first.First;
 import mod.l.Host;
 import mod.l.Visitor;
@@ -664,6 +665,22 @@ class LiveLoaderTest {
 		assertEquals(List.of(), bring(jar).problems());
 		assertEquals("whistling red kettle", kettle.describe());
 		SwitchBoard.set("mod-plugin", false);
+		assertEquals("red kettle", kettle.describe());
+	}
+
+	@Test
+	@Order(10)
+	void joinsWhileAThreadOfTheModLoadsAClass() throws Exception {
+		Path jar = jar("mod-busy", "mod/busy", Map.of(
+				"mod-busy.mixins.json", text("{\"required\": true, \"package\": \"mod.busy.mixin\", \"plugin\": \"mod.busy.Busy\", \"mixins\": [\"KettleMixin\"]}"),
+				"fabric.mod.json", text(about("mod-busy", "\"mixins\": [\"mod-busy.mixins.json\"]"))));
+		Kettle kettle = new Kettle(List.of(), "red", 1);
+		assertEquals(List.of(), bring(jar).problems());
+		assertEquals("busy red kettle", kettle.describe());
+		assertTrue(Busy.waited);
+		Busy.worker.join(10_000);
+		assertEquals("helped", Busy.result);
+		SwitchBoard.set("mod-busy", false);
 		assertEquals("red kettle", kettle.describe());
 	}
 
