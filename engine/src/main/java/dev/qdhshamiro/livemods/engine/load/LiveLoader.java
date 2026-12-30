@@ -228,7 +228,7 @@ public final class LiveLoader {
 		Map<String, ModContainer> twice = new HashMap<>(running);
 		// without asking for it, only a newer library comes again
 		if (!again) twice.keySet().retainAll(beside);
-		Arrivals arrivals = new Arrivals(copies, twice, ON_CLASS_PATH, beside);
+		Arrivals arrivals = new Arrivals(copies, twice, running.keySet(), ON_CLASS_PATH, beside);
 		Map<String, Set<ModCandidateImpl>> otherSide = new HashMap<>();
 		List<ModCandidateImpl> all = discover(arrivals, jars, otherSide);
 		Set<String> coming = new LinkedHashSet<>(arrivals.replaced);

@@ -62,6 +62,7 @@ import mod.f.Shelf;
 import mod.carrier.Carrier;
 import mod.g.ModG;
 import mod.late.Late;
+import mod.porter.Porter;
 import mod.runner.Runner;
 import mod.user.User;
 import mod.m.ModM;
@@ -694,8 +695,23 @@ class LiveLoaderTest {
 		assertEquals(List.of(0), Game.STARTS);
 	}
 
+	/** The same version, but another file, like two mods that were built with different tools. */
 	@Test
 	@Order(11)
+	void twoModsBringTheSameLibrary() throws Exception {
+		assertEquals("3.0.0", version("mod-lib"), "another mod has brought it");
+		Path inner = jar("lib-other", "mod/lib", Map.of("other.txt", text("built elsewhere"), "fabric.mod.json",
+				text("{\"schemaVersion\": 1, \"id\": \"mod-lib\", \"version\": \"3.0.0\", \"entrypoints\": {\"main\": [\"mod.lib.Lib\"]}}")));
+		byte[] library = Files.readAllBytes(inner);
+		Files.delete(inner);
+		Path porter = jar("mod-porter", "mod/porter", Map.of("META-INF/jars/lib.jar", library, "fabric.mod.json",
+				text(about("mod-porter", "\"depends\": {\"mod-lib\": \">=3.0.0\"}, \"jars\": [{\"file\": \"META-INF/jars/lib.jar\"}]"))));
+		assertEquals(List.of(), bring(porter).problems());
+		assertEquals("3.0.0", Porter.ask());
+	}
+
+	@Test
+	@Order(12)
 	void cleansUpAtTheNextStart() throws IOException {
 		Path other = Files.createDirectories(game.resolve("other"));
 		Path copy = Files.createDirectories(other.resolve("livemods/live/0123")).resolve("mod.jar");
