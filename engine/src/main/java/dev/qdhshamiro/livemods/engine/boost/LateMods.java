@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 import org.spongepowered.asm.logging.ILogger;
@@ -22,6 +23,7 @@ import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import dev.qdhshamiro.livemods.engine.gate.Taken;
 
 /** Adds the mixins of new mods while the game runs, all of them or none. */
 public final class LateMods {
@@ -36,6 +38,8 @@ public final class LateMods {
 	private final LateTweaks tweaks;
 	/** Internal names of the classes that the mods change. */
 	private final Set<String> targets;
+	/** Those that lose the mixins of a mod for good. */
+	private final Set<String> left;
 	private final List<LateTweaks.Replacement> replacements;
 	private final Map<String, Class<?>> loaded = new HashMap<>();
 	private final Map<Class<?>, byte[]> code = new HashMap<>();
@@ -44,11 +48,14 @@ public final class LateMods {
 	private final World world = before.copy();
 	private final List<Reshaper> all = new ArrayList<>();
 
-	private LateMods(List<MixinFile> mixinFiles, NewFiles files, LateTweaks tweaks) throws NotLiveException, IOException {
-		this.mixinFiles = mixinFiles;
+	private LateMods(List<MixinFile> mixinFiles, NewFiles files, LateTweaks tweaks, Set<String> leaving) throws NotLiveException, IOException {
+		this.mixinFiles = new ArrayList<>(mixinFiles); // a plugin may name more
+		for (MixinFile file : mixinFiles) Taken.joins(file.modId());
 		this.files = files;
 		this.tweaks = tweaks;
 		targets = files.targets(mixinFiles);
+		left = mixins.targetsOf(leaving);
+		targets.addAll(left);
 		replacements = tweaks.replacements(new Members(), files.classes());
 		for (LateTweaks.Replacement each : replacements) targets.add(each.parent());
 	}
@@ -62,14 +69,20 @@ public final class LateMods {
 	 * @throws NotLiveException if they need a restart. Then nothing has changed
 	 */
 	public static void join(List<MixinFile> mixinFiles, Collection<Path> jars, LateTweaks tweaks) throws NotLiveException {
+		join(mixinFiles, jars, tweaks, Set.of());
+	}
+
+	/** @param leaving retired mixin files of mods without a switch, which go out of the classes in the same moment */
+	public static void join(List<MixinFile> mixinFiles, Collection<Path> jars, LateTweaks tweaks, Set<String> leaving) throws NotLiveException {
 		try (NewFiles files = new NewFiles(jars)) {
 			tweaks.use(new Members());
-			new LateMods(mixinFiles, files, tweaks).run();
+			new LateMods(mixinFiles, files, tweaks, leaving).run();
 		} catch (IOException e) {
 			throw new NotLiveException("Its files cannot be read", e);
 		} catch (NotLiveException e) {
 			// the player only gets to read the reason
 			if (e.getCause() != null) LOG.info("New mods need a restart. {}", e.getMessage(), e.getCause());
+			for (Throwable each : e.getSuppressed()) LOG.info("The whole class new does not work either: {}", each.getMessage(), each.getCause());
 			throw e;
 		}
 	}
@@ -216,12 +229,24 @@ public final class LateMods {
 		return false;
 	}
 
+	/** @return the classes that change and the interfaces they get */
+	private Set<String> changed() {
+		Set<String> types = new HashSet<>();
+		for (Reshaper each : all) {
+			types.add(each.shape.loaded.name);
+			types.addAll(each.shape.interfaces);
+		}
+		return types;
+	}
+
 	/**
 	 * Code that was loaded before does not look for an interface that some class only gets now. It has to be changed.
 	 *
 	 * @return whether there is more of such code. Then everything has to start again with it
 	 */
-	private boolean needsUsers() throws NotLiveException {
+	private boolean needsUsers() throws NotLiveException, IOException {
+		// a mixin plugin may have loaded some of the mod before the mod could tell it what is new
+		if (Boost.isOn() && targets.addAll(files.early(changed()))) return true;
 		Set<String> ducks = new HashSet<>();
 		for (Reshaper each : all) {
 			for (String type : each.shape.interfaces) {
@@ -252,13 +277,23 @@ public final class LateMods {
 			}
 			Reshaper reshaper = new Reshaper(shape, members, mixins.mixinsFor(configs, name.replace('/', '.')), files::has);
 			all.add(reshaper);
-			reshaper.merge(mixins);
+			reshaper.merge(mixins, left.contains(name));
 		}
 	}
 
 	/** @return hooks of this mod that only work from the next start of the game on */
 	public static List<String> skipped(String mod) {
 		return MissedStart.skipped(mod);
+	}
+
+	/**
+	 * A mod can change how the game makes what it keeps in a static field. Others may have the old object under a name.
+	 *
+	 * @param listener gets the old object and the one that counts from now on. If the mod cannot join after all, it hears of
+	 *                 the way back, too
+	 */
+	public static void whenReplaced(BiConsumer<Object, Object> listener) {
+		Finals.whenReplaced(listener);
 	}
 
 	/** What such a mod takes away is still in use by objects that are there already. */
@@ -282,10 +317,21 @@ public final class LateMods {
 		Finals.hold();
 		for (Reshaper each : all) each.start();
 		List<LateObjects.Missed> missed = new ArrayList<>();
-		for (Reshaper each : all) missed.addAll(each.missed());
+		List<MissedOpening.Hook> opening = new ArrayList<>();
+		List<MissedMain.Hook> first = new ArrayList<>();
+		List<MissedBoot.Hook> boot = new ArrayList<>();
+		for (Reshaper each : all) {
+			first.addAll(each.first());
+			missed.addAll(each.missed());
+			opening.addAll(each.opening());
+			boot.addAll(each.boot());
+		}
 		if (!all.isEmpty()) Boost.replace(Reshaper.results(all));
 		Finals.release();
 		for (Reshaper each : all) each.finish();
 		LateObjects.add(missed);
+		MissedOpening.add(opening);
+		MissedMain.add(first);
+		MissedBoot.add(boot);
 	}
 }

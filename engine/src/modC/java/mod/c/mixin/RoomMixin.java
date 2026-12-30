@@ -55,6 +55,8 @@ abstract class RoomMixin extends Body implements Counting {
 	@Unique
 	private double untouched;
 	@Unique
+	private boolean busy;
+	@Unique
 	private Counting twin;
 	@Unique
 	private Counting[] twins;

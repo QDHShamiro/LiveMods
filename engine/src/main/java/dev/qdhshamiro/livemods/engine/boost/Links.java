@@ -113,6 +113,20 @@ public final class Links {
 	}
 
 	/**
+	 * Asks whether an object is older than the mod and has nothing in one of the fields that the mod fills in a constructor.
+	 *
+	 * @param name   one from {@link Lacking}
+	 * @param fields name and desc of each
+	 */
+	public static CallSite lacks(Lookup caller, String name, MethodType type, String owner, String... fields) throws ReflectiveOperationException {
+		Shape shape = shape(caller, owner);
+		for (Slots slots : shape == null ? List.<Slots>of() : shape.slots) {
+			if (slots.names().contains(fields[0])) return new ConstantCallSite(slots.lacks(List.of(fields), name.equals(Lacking.BROKEN)).asType(type));
+		}
+		throw new NoSuchFieldError(owner + '.' + fields[0]);
+	}
+
+	/**
 	 * A member of a loaded class that is not public. With the mod there from the start it would be, or the code would sit
 	 * in the class itself.
 	 *
@@ -440,11 +454,11 @@ public final class Links {
 			return found;
 		}
 
-		/** @return the default method of the most precise interface that mods gave to this class, or null */
+		/** @return the default method of the most precise interface that mods gave to this class or to an interface it has, or null */
 		private MethodHandle defaultFor(Class<?> type, MethodType wanted) throws ReflectiveOperationException {
 			Class<?> best = null;
 			MethodHandle found = null;
-			for (Class<?> parent = type; parent != null; parent = parent.getSuperclass()) {
+			for (Class<?> parent : family(type)) {
 				Shape shape = Shape.of(parent);
 				if (shape == null) continue;
 				for (String each : shape.interfaces) {

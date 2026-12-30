@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.lack",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["KettleMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

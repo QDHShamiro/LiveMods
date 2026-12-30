@@ -6,8 +6,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -24,17 +26,35 @@ public final class Profiles {
 	private static final String USUAL_PORT = ":25565";
 
 	/**
+	 * Where a mod of a profile comes from, so that it can come back.
+	 *
+	 * @param sha1 of its jar
+	 * @param file the jar in the folder of another launcher, null if the profile was made here
+	 */
+	public record Origin(String sha1, String file) {
+	}
+
+	/**
 	 * @param on      ids of the mods that go on
 	 * @param off     ids of the mods that go off. Mods in neither set stay as they are, they are newer than the profile
 	 * @param servers where this profile goes on by itself
+	 * @param origins of the mods that go on, by their id. Not every mod has one
 	 */
-	public record Profile(String name, Set<String> on, Set<String> off, Set<String> servers) {
+	public record Profile(String name, Set<String> on, Set<String> off, Set<String> servers, Map<String, Origin> origins) {
+		public Profile {
+			if (origins == null) origins = Map.of(); // from before there were any
+		}
+
+		public Profile(String name, Set<String> on, Set<String> off, Set<String> servers) {
+			this(name, on, off, servers, Map.of());
+		}
+
 		private boolean isComplete() {
 			return name != null && on != null && off != null && servers != null;
 		}
 
 		Profile withServers(Set<String> others) {
-			return new Profile(name, on, off, others);
+			return new Profile(name, on, off, others, origins);
 		}
 	}
 
@@ -65,10 +85,23 @@ public final class Profiles {
 	}
 
 	/** Takes the place of the one with the same name, which keeps its servers. */
-	public void save(String name, Set<String> on, Set<String> off) throws IOException {
+	public void save(String name, Set<String> on, Set<String> off, Map<String, Origin> origins) throws IOException {
 		int place = indexOf(name);
-		if (place < 0) values.profiles.add(new Profile(name, on, off, Set.of()));
-		else values.profiles.set(place, new Profile(name, on, off, values.profiles.get(place).servers()));
+		if (place < 0) values.profiles.add(new Profile(name, on, off, Set.of(), origins));
+		else values.profiles.set(place, new Profile(name, on, off, values.profiles.get(place).servers(), origins));
+		write();
+	}
+
+	/** @param hashes SHA-1 of jars by the id of their mod. A known file stays if it is still the same one */
+	public void know(String name, Map<String, String> hashes) throws IOException {
+		int place = indexOf(name);
+		if (place < 0) return;
+		Profile profile = values.profiles.get(place);
+		Map<String, Origin> origins = new LinkedHashMap<>(profile.origins());
+		hashes.forEach((mod, sha1) -> {
+			if (profile.on().contains(mod) && (origins.get(mod) == null || !sha1.equals(origins.get(mod).sha1()))) origins.put(mod, new Origin(sha1, null));
+		});
+		values.profiles.set(place, new Profile(name, profile.on(), profile.off(), profile.servers(), origins));
 		write();
 	}
 

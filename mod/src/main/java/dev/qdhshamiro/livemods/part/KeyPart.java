@@ -31,7 +31,7 @@ import dev.qdhshamiro.livemods.mixin.OptionsAccess;
 public final class KeyPart implements SwitchBoard.Part {
 	private static final String SAVED = "key_";
 	/** What the player had chosen for the keys of a replaced mod. {@code options.txt} forgets them once it is saved. */
-	private final Map<String, String> left = new HashMap<>();
+	private static final Map<String, String> LEFT = new HashMap<>();
 
 	/** What a key can do while LiveMods is there. */
 	public interface Releasable {
@@ -43,13 +43,17 @@ public final class KeyPart implements SwitchBoard.Part {
 		return "keys";
 	}
 
-	/** The keys of new mods are missing in the options, and nobody has asked for what the player once chose for them. */
 	@Override
 	public void joined(BitSet gates) {
+		addNew();
+	}
+
+	/** The keys of new mods are missing in the options, and nobody has asked for what the player once chose for them. */
+	static void addNew() {
 		Options options = Minecraft.getInstance().options;
 		Set<KeyMapping> known = Set.copyOf(List.of(options.keyMappings));
-		Map<String, String> before = new HashMap<>(left);
-		left.clear();
+		Map<String, String> before = new HashMap<>(LEFT);
+		LEFT.clear();
 		KeyMapping[] keys = KeyBindingRegistryImpl.process(options.keyMappings);
 		if (keys.length == options.keyMappings.length) return;
 		((OptionsAccess) options).livemods$setKeys(keys);
@@ -82,7 +86,7 @@ public final class KeyPart implements SwitchBoard.Part {
 		Options options = Minecraft.getInstance().options;
 		Set<KeyMapping> gone = Stream.of(options.keyMappings).filter(key -> ModOwners.isFrom(key, gates)).collect(Collectors.toSet());
 		if (gone.isEmpty()) return;
-		gone.forEach(key -> left.put(key.getName(), key.saveString()));
+		gone.forEach(key -> LEFT.put(key.getName(), key.saveString()));
 		KeyMapping[] stay = Stream.of(options.keyMappings).filter(key -> !gone.contains(key)).toArray(KeyMapping[]::new);
 		((OptionsAccess) options).livemods$setKeys(stay);
 		//? if >=1.21.9

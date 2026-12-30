@@ -7,6 +7,7 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.objectweb.asm.Opcodes;
@@ -23,7 +24,12 @@ final class FieldsByName {
 	private static final String FIELD = "java/lang/reflect/Field";
 	private static final String FIND = "getDeclaredField";
 	private static final String FIND_DESC = "(Ljava/lang/String;)Ljava/lang/reflect/Field;";
+	private static final String LOOKUP = "java/lang/invoke/MethodHandles$Lookup";
+	/** All of them take the class, the name and the type. */
+	private static final Set<String> FINDERS = Set.of("findVarHandle", "findStaticVarHandle", "findGetter", "findStaticGetter", "findSetter", "findStaticSetter");
+	private static final String FINDER_DESC = "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/";
 	private static final MethodHandle SEARCH;
+	private static final MethodHandle FIND_ADDED;
 	private static final MethodHandle IS_ADDED;
 	private static final MethodHandle GET;
 	private static final MethodHandle SET;
@@ -39,6 +45,7 @@ final class FieldsByName {
 	static {
 		try {
 			SEARCH = SELF.findStatic(FieldsByName.class, "search", MethodType.methodType(Field.class, NoSuchFieldException.class, Class.class, String.class));
+			FIND_ADDED = SELF.findStatic(FieldsByName.class, "find", MethodType.methodType(Object.class, String.class, NoSuchFieldException.class, Lookup.class, Class.class, String.class, Class.class));
 			IS_ADDED = SELF.findStatic(FieldsByName.class, "isAdded", MethodType.methodType(boolean.class, Field.class));
 			GET = SELF.findStatic(FieldsByName.class, "get", MethodType.methodType(Object.class, Field.class, Object.class));
 			SET = SELF.findStatic(FieldsByName.class, "set", MethodType.methodType(void.class, Field.class, Object.class, Object.class));
@@ -52,18 +59,24 @@ final class FieldsByName {
 
 	/** Whether code that mentions these things may do that. */
 	static boolean concerns(Mentions mentions) {
-		return mentions.types().contains(FIELD) || mentions.members().contains(FIND + FIND_DESC);
+		return mentions.types().contains(FIELD) || mentions.members().contains(FIND + FIND_DESC)
+				|| FINDERS.stream().anyMatch(name -> mentions.members().contains(name + FINDER_DESC + (name.endsWith("VarHandle") ? "VarHandle;" : "MethodHandle;")));
 	}
 
 	/** Whether the call looks for a field or uses one that was found. */
 	static boolean concerns(MethodInsnNode call) {
 		if (call.owner.equals("java/lang/Class")) return call.name.equals(FIND) && call.desc.equals(FIND_DESC);
+		if (call.owner.equals(LOOKUP)) return FINDERS.contains(call.name);
 		return call.owner.equals(FIELD) && call.desc.startsWith("(Ljava/lang/Object;") && (call.name.startsWith("get") || call.name.startsWith("set"));
 	}
 
 	/** @param original what the code would call without added fields. It stays in charge of all other fields */
 	static MethodHandle link(String name, MethodHandle original) {
 		if (name.equals(FIND)) return MethodHandles.catchException(original, NoSuchFieldException.class, SEARCH);
+		if (FINDERS.contains(name)) {
+			MethodHandle find = MethodHandles.insertArguments(FIND_ADDED, 0, name);
+			return MethodHandles.catchException(original, NoSuchFieldException.class, find.asType(find.type().changeReturnType(original.type().returnType())));
+		}
 		MethodHandle access = name.startsWith("get") ? GET : SET;
 		return MethodHandles.guardWithTest(IS_ADDED, access.asType(original.type()), original);
 	}
@@ -73,6 +86,21 @@ final class FieldsByName {
 		for (Slots slots : shape == null ? List.<Slots>of() : shape.slots) {
 			if (slots.fields.stream().noneMatch(field -> field.name.equals(name))) continue;
 			return STAND_INS.computeIfAbsent(slots, each -> standIn(owner, each)).getDeclaredField(name);
+		}
+		throw problem;
+	}
+
+	/** What a lookup would find if the field was a real one. */
+	private static Object find(String finder, NoSuchFieldException problem, Lookup caller, Class<?> owner, String name, Class<?> type) throws ReflectiveOperationException {
+		Shape shape = Shape.of(owner);
+		for (Slots slots : shape == null ? List.<Slots>of() : shape.slots) {
+			int index = slots.indexOf(name, type.descriptorString());
+			if (index < 0 || slots.isStatic(index) != finder.startsWith("findStatic")) continue;
+			List<Class<?>> object = slots.isStatic(index) ? List.of() : List.of(owner);
+			if (finder.endsWith("Getter")) return slots.getter(index).asType(MethodType.methodType(type, object));
+			if (finder.endsWith("Setter")) return slots.setter(index).asType(MethodType.methodType(void.class, object).appendParameterTypes(type));
+			Object variable = slots.variable(index, owner, type);
+			if (variable != null) return variable;
 		}
 		throw problem;
 	}

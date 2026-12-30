@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 public final class Plugin implements IMixinConfigPlugin {
 	private static final Choice CHOICE = new Choice();
 	private static final Set<String> STARTED = new HashSet<>();
+	/** Such a class can bring others of the mod into the game before it has changed anything there. */
+	private static final Class<?> EARLY = ModD.class;
 
 	/** One more class to load. */
 	private static final class Choice {
@@ -23,7 +25,7 @@ public final class Plugin implements IMixinConfigPlugin {
 	/** Those of some mods only do that once in a game. */
 	@Override
 	public void onLoad(String mixinPackage) {
-		if (!STARTED.add(mixinPackage)) throw new IllegalStateException(mixinPackage + " starts twice");
+		if (!STARTED.add(mixinPackage) || EARLY.isInterface()) throw new IllegalStateException(mixinPackage + " starts twice");
 	}
 
 	@Override

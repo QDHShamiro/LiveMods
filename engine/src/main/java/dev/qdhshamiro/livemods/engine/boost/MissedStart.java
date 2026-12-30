@@ -4,6 +4,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -45,9 +46,14 @@ final class MissedStart {
 	/** By mod the names of the hooks that only work from the next start of the game on. */
 	private static final Map<String, Set<String>> SKIPPED = new TreeMap<>();
 	private static final List<Step> LATER = new ArrayList<>();
+	/** Classes that the game starts when all mods are ready. */
+	static final Set<String> LAST = new HashSet<>();
 
 	/** One hook of a new mod, with the name it has there. */
 	record Hook(String mod, String name) {
+		int gate() {
+			return Gates.gateOf(mod);
+		}
 	}
 
 	private static final class Step {
@@ -55,8 +61,11 @@ final class MissedStart {
 		final boolean isNew;
 		final String type;
 		final Set<Hook> hooks = new LinkedHashSet<>();
+		/** Whether it makes new constants of an enum, and the list of all of them once more. */
+		boolean isExtension;
 		boolean isSkipped;
 		boolean isLater;
+		boolean isLast;
 		MethodHandle handle;
 
 		Step(Statements.Part part, String type, int number) {
@@ -69,11 +78,11 @@ final class MissedStart {
 
 		/** A mod cannot do without the fields it brings. */
 		boolean isNeeded() {
-			return isNew && hooks.isEmpty();
+			return isExtension || isNew && hooks.isEmpty();
 		}
 
 		boolean areOn(BitSet gates) {
-			return hooks.stream().allMatch(hook -> gates.get(Gates.gateOf(hook.mod)));
+			return hooks.stream().allMatch(hook -> gates.get(hook.gate()));
 		}
 
 		void skip() {
@@ -114,7 +123,7 @@ final class MissedStart {
 	 * @param complete the class with all mods
 	 * @param hooks    those of the new mods by name and desc
 	 */
-	void look(ClassNode complete, Map<String, Hook> hooks) {
+	void look(ClassNode complete, Map<String, Hook> hooks) throws NotLiveException {
 		this.hooks = hooks;
 		ClassNode game = null;
 		Set<Hook> found = new LinkedHashSet<>();
@@ -124,6 +133,8 @@ final class MissedStart {
 			if (step.isNew) continue;
 			if (game == null) game = Reshaper.read(shape.original, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
 			step.isSkipped = hasToStay(step.code, game);
+			step.isExtension = addsConstants(step.code);
+			if (step.isExtension && step.isSkipped) throw tooLateFor(owner);
 		}
 		MethodNode start = Members.method(complete, METHOD, "()V");
 		if (start != null) lost.addAll(hooksIn(start));
@@ -146,6 +157,24 @@ final class MissedStart {
 			if (field.desc.equals('L' + owner + ';') || isWrittenLater(field, game)) return true;
 		}
 		return false;
+	}
+
+	/** @throws NotLiveException if another new mod has done so before. Its constants would be made once more */
+	private boolean addsConstants(MethodNode code) throws NotLiveException {
+		if ((shape.loaded.access & Opcodes.ACC_ENUM) == 0) return false;
+		boolean adds = false;
+		for (AbstractInsnNode insn : code.instructions) {
+			if (!(insn instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.PUTSTATIC || !field.owner.equals(owner) || !field.desc.equals('L' + owner + ';')) continue;
+			if (Members.field(shape.loaded, field.name, field.desc) != null) continue;
+			if (shape.slotsWith(field.name, field.desc) != null) throw tooLateFor(owner);
+			adds = true;
+		}
+		return adds;
+	}
+
+	/** @param type an enum */
+	static NotLiveException tooLateFor(String type) {
+		return new NotLiveException("It adds a value to " + CodeChanger.shortName(type) + ", which only works at the start");
 	}
 
 	private boolean isOwnWrite(AbstractInsnNode insn) {
@@ -211,6 +240,11 @@ final class MissedStart {
 		for (Step step : steps) {
 			if (step.isSkipped) continue;
 			step.handle = shape.code.findStatic(shape.code.lookupClass(), step.code.name, MethodType.methodType(void.class));
+			step.isLast = LAST.contains(owner) && !step.hooks.isEmpty();
+			if (step.isLast) {
+				step.isLater = true;
+				continue;
+			}
 			try {
 				step.handle.invokeExact();
 			} catch (Throwable e) {
@@ -227,6 +261,19 @@ final class MissedStart {
 		for (Step step : steps) {
 			if (step.isLater) LATER.add(step);
 			else if (step.isSkipped) step.skip();
+		}
+	}
+
+	/** Runs the steps that had to wait until these mods have started. Those that fail get another chance, too. */
+	static void runLast(Set<String> mods) {
+		for (Step step : List.copyOf(LATER)) {
+			if (!step.isLast || !step.hooks.stream().allMatch(hook -> mods.contains(hook.mod))) continue;
+			try {
+				step.handle.invokeExact();
+				LATER.remove(step);
+			} catch (Throwable e) {
+				LOG.debug("{} waits until the mod is on", step, e);
+			}
 		}
 	}
 

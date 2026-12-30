@@ -88,6 +88,8 @@ final class LateClasses implements ClassFileTransformer {
 		List<MethodNode> copies = new ArrayList<>();
 		for (MethodNode method : node.methods) {
 			if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) != 0) continue;
+			// it came into the game after another mod and has them already
+			if (Members.method(node, Links.DEFAULT + method.name, "(Ljava/lang/Object;" + method.desc.substring(1)) != null) continue;
 			MethodNode copy = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC, Links.DEFAULT + method.name,
 					"(Ljava/lang/Object;" + method.desc.substring(1), null, method.exceptions.toArray(String[]::new));
 			method.instructions.accept(copy);

@@ -1,15 +1,12 @@
 package dev.qdhshamiro.livemods.engine.boot;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
-import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
@@ -40,19 +37,11 @@ public final class OpenGame {
 		Object loader = loader();
 		Field field = transformer(loader);
 		Object mixin = field.get(loader);
-		field.set(loader, Proxy.newProxyInstance(IMixinTransformer.class.getClassLoader(), new Class<?>[] {IMixinTransformer.class}, (proxy, method, arguments) -> {
-			Object result;
-			try {
-				result = method.invoke(mixin, arguments);
-			} catch (InvocationTargetException e) {
-				throw e.getCause();
-			}
-			if (method.getName().equals("transformClassBytes") && result instanceof byte[] code) {
-				String name = (String) arguments[0];
-				if ((name.startsWith(game) || MORE_GAME.stream().anyMatch(name::startsWith))) {
-					open(code);
-					OPENED.add(name.replace('.', '/'));
-				}
+		field.set(loader, new Relay(mixin, (name, work) -> {
+			Object result = work.get();
+			if (name != null && result instanceof byte[] code && (name.startsWith(game) || MORE_GAME.stream().anyMatch(name::startsWith))) {
+				open(code);
+				OPENED.add(name.replace('.', '/'));
 			}
 			return result;
 		}));

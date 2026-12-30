@@ -7,6 +7,7 @@ import mini.game.Guest;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -16,6 +17,9 @@ abstract class GuestMixin {
 	@Shadow
 	@Final
 	public List<String> log;
+
+	@Unique
+	protected String mood;
 
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void greeted(CallbackInfo info) {

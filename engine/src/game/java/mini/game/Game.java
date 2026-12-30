@@ -8,12 +8,18 @@ import java.util.function.Supplier;
 /** One small method for every way a mixin can reach into a class. */
 public class Game extends Body implements Named {
 	public static int limit = 10;
+	public static final List<Integer> STARTS = new ArrayList<>();
 
 	public final List<String> log = new ArrayList<>();
 	public int ticks;
 	public int health = 20;
 	public int[] slots = {1, 2, 3};
 	public int[][] grid = {{1, 2}, {3, 4}};
+
+	/** The game has been started, what a mod hooks in here is long over. */
+	public static void main(String[] args) {
+		STARTS.add(args.length);
+	}
 
 	public void tick() {
 		ticks++;

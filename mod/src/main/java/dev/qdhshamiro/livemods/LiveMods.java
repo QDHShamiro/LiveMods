@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import dev.qdhshamiro.livemods.command.LiveModsCommand;
 import dev.qdhshamiro.livemods.engine.board.SafetyNet;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
+import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.compat.IrisShaders;
 import dev.qdhshamiro.livemods.engine.compat.Libraries;
@@ -26,14 +27,17 @@ import dev.qdhshamiro.livemods.menu.GameBridge;
 import dev.qdhshamiro.livemods.menu.ServerWatch;
 import dev.qdhshamiro.livemods.part.ChunkPart;
 import dev.qdhshamiro.livemods.part.CommandPart;
+import dev.qdhshamiro.livemods.part.FirstReading;
 import dev.qdhshamiro.livemods.part.HeldWorld;
 import dev.qdhshamiro.livemods.part.HudPart;
 import dev.qdhshamiro.livemods.part.KeyPart;
+import dev.qdhshamiro.livemods.part.LateRegistries;
 import dev.qdhshamiro.livemods.part.MissedAttributes;
 import dev.qdhshamiro.livemods.part.MissedCreation;
 import dev.qdhshamiro.livemods.part.MissedData;
 import dev.qdhshamiro.livemods.part.MissedStart;
 import dev.qdhshamiro.livemods.part.MissedWorld;
+import dev.qdhshamiro.livemods.part.MovingPictures;
 import dev.qdhshamiro.livemods.part.PacketPart;
 import dev.qdhshamiro.livemods.part.RegistryPart;
 import dev.qdhshamiro.livemods.part.ResourcePart;
@@ -86,12 +90,16 @@ public final class LiveMods implements ClientModInitializer {
 		installer.rescueWith(GameRestart.rescue());
 		desk = new Desk(game, settings, library, changes, installer, new Profiles(game.folder()));
 		menu = new Menu(desk);
+		FirstReading reading = new FirstReading();
 		// what is first here holds the world while others open lists for new mods, and hooks ask for attributes right away.
+		// New mods read their files when the parts of the game are ready and before they hear about a world.
+		// Commands come after the missed start, some mods cannot register theirs before they have heard that the game loaded.
 		// The session comes late, a mod that joins again wants its keys, packets and commands back
-		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new ResourcePart(), new KeyPart(), new PacketPart(), new CommandPart(), new HudPart(),
-				new RegistryPart(), new IrisShaders(), new ChunkPart(), new MissedCreation(), new MissedStart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
+		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new ResourcePart(reading), new MovingPictures(), new KeyPart(), new PacketPart(), new HudPart(),
+				new RegistryPart(), new MissedCreation(), new IrisShaders(), reading, new MissedStart(), new CommandPart(), new ChunkPart(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
 		SafetyNet.tell(text -> desk().tell(text));
 		MissedCreation.prepare();
+		LateMods.whenReplaced(LateRegistries::replace);
 		LiveModsCommand.register();
 		Entrances.register();
 		ServerWatch.register();

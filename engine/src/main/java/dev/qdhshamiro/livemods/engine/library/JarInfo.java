@@ -1,10 +1,12 @@
 package dev.qdhshamiro.livemods.engine.library;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -16,6 +18,7 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -23,9 +26,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 
+import net.fabricmc.loader.api.Version;
+import net.fabricmc.loader.api.VersionParsingException;
 import net.fabricmc.loader.api.metadata.ModDependency;
 import net.fabricmc.loader.api.metadata.ModMetadata;
 import net.fabricmc.loader.api.metadata.Person;
+import net.fabricmc.loader.api.metadata.version.VersionPredicate;
 
 /**
  * What a mod says about itself.
@@ -48,6 +54,27 @@ public record JarInfo(String id, String name, String version, String summary, Li
 				mod.getContact().asMap(), names, needs, mod.getIconPath(64).orElse(""));
 	}
 
+	/** @return ids of the mods in a jar and in the jars inside it, and what they stand in for */
+	public static Set<String> names(Path jar) throws IOException {
+		Set<String> names = new LinkedHashSet<>();
+		names(Files.readAllBytes(jar), names);
+		return names;
+	}
+
+	private static void names(byte[] jar, Set<String> names) throws IOException {
+		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(jar))) {
+			for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+				if (entry.getName().equals(FILE)) {
+					names.addAll(read(JsonParser.parseString(new String(zip.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject()).names());
+				} else if (entry.getName().startsWith("META-INF/") && entry.getName().endsWith(".jar")) {
+					names(zip.readAllBytes(), names);
+				}
+			}
+		} catch (ZipException | JsonParseException | IllegalStateException e) {
+			throw new IOException("A jar is damaged", e);
+		}
+	}
+
 	/** @throws IOException with a reason for the player if this is not a mod */
 	public static JarInfo read(Path jar) throws IOException {
 		try (ZipFile zip = new ZipFile(jar.toFile())) {
@@ -57,6 +84,26 @@ public record JarInfo(String id, String name, String version, String summary, Li
 				return read(JsonParser.parseReader(in).getAsJsonObject());
 			}
 		} catch (ZipException | JsonParseException | IllegalStateException e) {
+			throw new IOException(jar.getFileName() + " is damaged", e);
+		}
+	}
+
+	/** @return whether the author of this mod allows this version of Minecraft. Also if it says something nobody understands, the loader decides then */
+	static boolean runsOn(Path jar, String game) throws IOException {
+		try (ZipFile zip = new ZipFile(jar.toFile())) {
+			ZipEntry file = zip.getEntry(FILE);
+			if (file == null) return false;
+			try (Reader in = new InputStreamReader(zip.getInputStream(file), StandardCharsets.UTF_8)) {
+				if (!(JsonParser.parseReader(in).getAsJsonObject().get("depends") instanceof JsonObject depends) || depends.get("minecraft") == null) return true;
+				JsonElement wanted = depends.get("minecraft");
+				Version version = Version.parse(game);
+				if (!(wanted instanceof JsonArray any)) return VersionPredicate.parse(wanted.getAsString()).test(version);
+				for (JsonElement one : any) if (VersionPredicate.parse(one.getAsString()).test(version)) return true;
+				return any.isEmpty();
+			}
+		} catch (VersionParsingException e) {
+			return true;
+		} catch (ZipException | JsonParseException | IllegalStateException | UnsupportedOperationException e) {
 			throw new IOException(jar.getFileName() + " is damaged", e);
 		}
 	}

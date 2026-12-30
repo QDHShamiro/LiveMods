@@ -37,6 +37,11 @@ abstract class PorchMixin {
 
 	@ModifyReturnValue(method = "lamps", at = @At("RETURN"))
 	private int more(int lamps) {
-		return lamps + guests;
+		return lamps + doubled() / 2;
+	}
+
+	@Unique
+	private int doubled() {
+		return guests * 2;
 	}
 }

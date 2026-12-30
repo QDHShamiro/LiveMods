@@ -3,6 +3,7 @@ package dev.qdhshamiro.livemods.engine.boost;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -18,6 +19,8 @@ final class World {
 	/** Name and desc of all added members, to rule out most code quickly. */
 	private final Set<String> added = new HashSet<>();
 	private final Set<String> ducks = new HashSet<>();
+	/** Name and desc of their methods. Code can call one on any child of the class that got it. */
+	private final Set<String> duckMethods = new HashSet<>();
 	/** Members that a mod wants to use although Java does not know that. */
 	private final Set<String> widened = new HashSet<>();
 	private final Set<String> widenedNames = new HashSet<>();
@@ -74,6 +77,7 @@ final class World {
 		copy.shapes.putAll(shapes);
 		copy.added.addAll(added);
 		copy.ducks.addAll(ducks);
+		copy.duckMethods.addAll(duckMethods);
 		copy.widened.addAll(widened);
 		copy.widenedNames.addAll(widenedNames);
 		copy.hasFields = hasFields;
@@ -89,6 +93,7 @@ final class World {
 		added.addAll(shape.methods.keySet());
 		for (Slots slots : shape.slots) added.addAll(slots.names());
 		ducks.addAll(shape.interfaces);
+		duckMethods.addAll(shape.duckMethods);
 		hasFields |= !shape.slots.isEmpty();
 	}
 
@@ -161,7 +166,25 @@ final class World {
 				if (found != null && Members.method(found, name, desc) != null) return duck;
 			}
 		}
-		return null;
+		return duckOfInterface(members, owner, name, desc);
+	}
+
+	/** Mods also give interfaces to interfaces of the game, and every class and interface below has their methods. */
+	private String duckOfInterface(Members members, String owner, String name, String desc) {
+		String duck = null;
+		Set<String> above = new LinkedHashSet<>();
+		for (String type = owner; type != null; type = members.parent(type)) members.addAllInterfaces(type, above);
+		for (String type : above) {
+			ClassNode node = members.raw(type);
+			if (node != null && Members.method(node, name, desc) != null) return null;
+			Shape shape = shapes.get(type);
+			if (shape == null || duck != null) continue;
+			for (String each : shape.interfaces) {
+				ClassNode found = members.raw(each);
+				if (found != null && Members.method(found, name, desc) != null) duck = each;
+			}
+		}
+		return duck;
 	}
 
 	/** Whether code that mentions these classes and members may have to be changed. */
@@ -169,7 +192,7 @@ final class World {
 		for (String type : mentions.types()) {
 			if (ducks.contains(type) || shapes.containsKey(type)) return true;
 		}
-		if (hasFields && FieldsByName.concerns(mentions)) return true;
+		if (hasFields && FieldsByName.concerns(mentions) || !Collections.disjoint(mentions.members(), duckMethods)) return true;
 		return !widenedNames.isEmpty() && !Collections.disjoint(mentions.members(), widenedNames);
 	}
 }

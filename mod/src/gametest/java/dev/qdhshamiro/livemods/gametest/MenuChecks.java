@@ -69,6 +69,7 @@ final class MenuChecks {
 		context.waitForScreen(TitleScreen.class);
 
 		drop(context);
+		loadProfile(context);
 		click(context, "Profiles");
 		context.waitTicks(20);
 		context.takeScreenshot("livemods-profiles");
@@ -104,6 +105,27 @@ final class MenuChecks {
 		click(context, "Cancel");
 		if (Shown.find("Add this file?").isPresent()) throw new AssertionError("The question is still there");
 		if (Files.exists(GAME.resolve("mods/dropped.jar"))) throw new AssertionError("The mod came in without a yes");
+	}
+
+	/** The mods of another launcher join the running game, and two steps back everything is as before. */
+	private static void loadProfile(ClientGameTestContext context) throws IOException {
+		Path folder = GAME.resolve("other/Loaded profile");
+		Files.createDirectories(folder.resolve("mods"));
+		for (String id : List.of("loaded_one", "loaded_two")) {
+			AddingChecks.write(folder.resolve("mods").resolve(id + ".jar"), Map.of("fabric.mod.json", "{\"schemaVersion\": 1, \"id\": \"" + id + "\", \"version\": \"1.0.0\"}"));
+		}
+		context.runOnClient(client -> client.screen.onFilesDrop(List.of(folder)));
+		sees(context, "Add this file?");
+		click(context, "Add");
+		AddingChecks.await(context, "the mods of the profile", () -> FabricLoader.getInstance().isModLoaded("loaded_one") && FabricLoader.getInstance().isModLoaded("loaded_two") && Gates.isOn("loaded_two"));
+		if (Gates.isOn(Probe.ID)) throw new AssertionError("The profile did not turn the probe off");
+		context.waitTicks(20);
+		context.takeScreenshot("livemods-loaded");
+		undo(context);
+		context.waitTicks(5);
+		if (Gates.isOn("loaded_one")) throw new AssertionError("The mods of the profile are still on");
+		undo(context);
+		AddingChecks.await(context, "the probe", () -> Gates.isOn(Probe.ID));
 	}
 
 	/** The profile goes on while the game connects, and back as soon as that has failed. */

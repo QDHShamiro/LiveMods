@@ -14,6 +14,10 @@ import org.spongepowered.asm.service.MixinService;
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.board.SwitchResult;
 import dev.qdhshamiro.livemods.engine.boost.LateMods;
+import dev.qdhshamiro.livemods.engine.boost.MissedMain;
+import dev.qdhshamiro.livemods.engine.boost.LateObjects;
+import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
@@ -65,6 +69,8 @@ final class Start {
 		for (String id : ids) wakeWhatItNeeds(id);
 		try {
 			start("preLaunch", "onPreLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
+			MissedMain.run();
+			MissedBoot.run(ids);
 			start("main", "onInitialize", ModInitializer.class, ModInitializer::onInitialize);
 			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", "onInitializeClient", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
 		} finally {
@@ -74,6 +80,7 @@ final class Start {
 		Set<String> on = new LinkedHashSet<>();
 		Set<String> broken = new LinkedHashSet<>();
 		for (String id : ids) (isBroken(id) ? broken : on).add(id);
+		LateObjects.runLast(on);
 		if (!on.isEmpty()) problems.addAll(SwitchBoard.joined(on));
 		for (String id : on) problems.addAll(SwitchBoard.set(id, true).problems());
 		if (on.isEmpty()) {
@@ -83,19 +90,42 @@ final class Start {
 		return new Joined(on, broken, woken, System.nanoTime() - nanos, List.copyOf(problems));
 	}
 
-	/** What was opened first is the last to close. */
 	void close() {
 		if (!running) return;
+		String mine = String.join(", ", ids);
+		for (Throwable problem : end()) problems.add(mine + ": " + problem);
+	}
+
+	/** Lets the game take what new mods bring in this step as well. */
+	static void during(Runnable step) {
+		if (running) {
+			step.run();
+			return;
+		}
+		List<Throwable> failures;
+		running = true;
+		try {
+			step.run();
+		} finally {
+			failures = end();
+		}
+		if (!failures.isEmpty()) throw new IllegalStateException(failures.get(0));
+	}
+
+	/** What was opened first is the last to close. */
+	private static List<Throwable> end() {
+		List<Throwable> failures = new ArrayList<>();
 		for (int i = AFTER.size() - 1; i >= 0; i--) {
 			try {
 				AFTER.get(i).run();
 			} catch (RuntimeException | LinkageError e) {
-				LOG.error("The start of {} did not end well", ids, e);
-				problems.add(String.join(", ", ids) + ": " + e);
+				LOG.error("The start of a new mod did not end well", e);
+				failures.add(e);
 			}
 		}
 		AFTER.clear();
 		running = false;
+		return failures;
 	}
 
 	private void wakeWhatItNeeds(String id) {
@@ -109,14 +139,26 @@ final class Start {
 
 	/** @param method what {@code initialize} calls */
 	private <T> void start(String key, String method, Class<T> type, Consumer<T> initialize) {
-		for (ModContainerImpl mod : mods) attempt(mod.getMetadata().getId(), () -> letLibrariesStart(mod, key, method));
+		for (ModContainerImpl mod : mods) attempt(mod.getMetadata().getId(), () -> withHooks(() -> letLibrariesStart(mod, key, method)));
 		for (EntrypointContainer<T> entry : FabricLoader.getInstance().getEntrypointContainers(key, type)) {
 			String id = entry.getProvider().getMetadata().getId();
-			if (!ids.contains(id) || isBroken(id)) continue;
+			// an older copy of a library has the same id and has started long ago
+			if (!mods.contains(entry.getProvider()) || isBroken(id)) continue;
 			attempt(id, () -> {
-				initialize.accept(entry.getEntrypoint());
+				withHooks(() -> initialize.accept(entry.getEntrypoint()));
 				LateMods.joinStrays(id, LoaderAccess.mixinVersion((ModContainerImpl) entry.getProvider()), jars);
 			});
+		}
+		problems.addAll(SwitchBoard.started(ids, key));
+	}
+
+	/** In a normal start the hooks of all mods are there before the first one runs. */
+	private void withHooks(Step step) throws Throwable {
+		Gates.starting(ids.stream().filter(id -> !isBroken(id)).toList());
+		try {
+			step.run();
+		} finally {
+			Gates.started();
 		}
 	}
 
@@ -130,7 +172,7 @@ final class Start {
 		for (String library : libraries) {
 			for (LibraryCall call : LibraryCall.of((ModContainerImpl) FabricLoader.getInstance().getModContainer(library).orElseThrow(), key, method)) {
 				for (EntrypointContainer<?> entry : FabricLoader.getInstance().getEntrypointContainers(call.key(), call.type())) {
-					if (entry.getProvider() == mod) call.body().invoke(entry.getEntrypoint());
+					if (entry.getProvider() == mod) call.start(entry);
 				}
 			}
 		}

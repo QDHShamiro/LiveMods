@@ -3,6 +3,7 @@ package dev.qdhshamiro.livemods.engine.compat;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Map;
 
@@ -26,8 +27,27 @@ public final class SodiumChunks {
 	public static void recount(Object level, long[] loaded) throws ReflectiveOperationException {
 		for (String home : HOMES) {
 			Class<?> holder = find(home + ".client.render.chunk.map.ChunkTrackerHolder");
-			if (holder != null && holder.isInstance(level)) rewrite(call(holder.getMethod("sodium$getTracker"), level), loaded);
+			Object tracker = holder == null ? null : trackerOf(holder, level);
+			if (tracker != null) rewrite(tracker, loaded);
 		}
+	}
+
+	/**
+	 * Asks Sodium, because Java does not know that a world has such a list if it is older than Sodium.
+	 *
+	 * @return null if this world has none
+	 */
+	private static Object trackerOf(Class<?> holder, Object level) throws ReflectiveOperationException {
+		for (Method method : holder.getMethods()) {
+			if (!method.getName().equals("get") || !Modifier.isStatic(method.getModifiers())) continue;
+			try {
+				return method.invoke(null, level);
+			} catch (InvocationTargetException e) {
+				if (e.getCause() instanceof ClassCastException) return null;
+				throw new IllegalStateException(e.getCause());
+			}
+		}
+		return holder.isInstance(level) ? call(holder.getMethod("sodium$getTracker"), level) : null;
 	}
 
 	private static void rewrite(Object tracker, long[] loaded) throws ReflectiveOperationException {

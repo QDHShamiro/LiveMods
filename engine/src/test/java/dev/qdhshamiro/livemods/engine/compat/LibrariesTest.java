@@ -1,13 +1,16 @@
 package dev.qdhshamiro.livemods.engine.compat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,10 +47,13 @@ class LibrariesTest {
 	private static final Event<Listener> STARTED = event();
 
 	private static final String LIBRARY = Library.class.getName() + "#INSTANCE";
+	private static final String FAIR = Fair.class.getName() + "#";
 	private static final Libraries TESTED = new Libraries(List.of(
-			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null),
+			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null, null, null),
 			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"), List.of(Names.class.getName() + "#INSTANCE.closed.close", "mod.p.ModP$Names#INSTANCE.closed.close"),
-					List.of(Settings.class.getName() + "#INSTANCE.all.read"))), () -> LOG);
+					List.of(Settings.class.getName() + "#INSTANCE.all.read"), null, null),
+			new Libraries.Library(null, null, null, null, List.of(FAIR + "closed"), null, Map.of(FAIR + "finished", FAIR + "prices"),
+					List.of(new Libraries.Again("main", FAIR + "open", false, FAIR + "STANDS", false), new Libraries.Again("main", "not.There#open", false, null, false)))), () -> LOG);
 
 	/** Keeps its callbacks like MaLiLib. */
 	static final class Library {
@@ -106,6 +112,27 @@ class LibrariesTest {
 
 		public void read(StringBuilder one, Path folder) {
 			read.add(one + " in " + folder.getFileName());
+		}
+	}
+
+	/** Goes once through what all mods have brought, as with GlitchCore. */
+	public static final class Fair {
+		private static final Map<String, String[]> STANDS = new LinkedHashMap<>(Map.of("fruit", new String[] {"apple"}, "tea", new String[] {"green"}));
+		private static final List<String> OPENED = new ArrayList<>();
+		private static Map<String, List<String>> prices = Map.of("apple", List.of("one"));
+		private static boolean finished = true;
+		private static boolean closed = true;
+
+		/** How a mod starts. */
+		public static void start() {
+			if (closed) throw new IllegalStateException("too late");
+			STANDS.put("fruit", new String[] {STANDS.get("fruit")[0], "pear"});
+			STANDS.put("fish", new String[] {"cod"});
+			prices.get("apple").add("two");
+		}
+
+		private static void open() {
+			STANDS.forEach((name, goods) -> OPENED.add(name + Arrays.toString(goods)));
 		}
 	}
 
@@ -219,6 +246,18 @@ class LibrariesTest {
 		assertEquals(List.of("late in config"), Settings.INSTANCE.read);
 		join(game, "without-settings", Settings.class.getName() + "::startWithout");
 		assertEquals(List.of("late in config"), Settings.INSTANCE.read);
+	}
+
+	@Test
+	void aLibraryGoesOnlyThroughWhatIsNew(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
+		join(game, "late-stand", Fair.class.getName() + "::start");
+		assertEquals(Set.of("fruit[pear]", "fish[cod]"), Set.copyOf(Fair.OPENED));
+		assertEquals(2, Fair.OPENED.size());
+		assertEquals(Set.of("fruit", "tea", "fish"), Fair.STANDS.keySet());
+		assertEquals("[apple, pear]", Arrays.toString(Fair.STANDS.get("fruit")));
+		assertEquals(Map.of("apple", List.of("one", "two")), Fair.prices);
+		assertFalse(Fair.finished, "the library does it again");
+		assertTrue(Fair.closed);
 	}
 
 	@Test

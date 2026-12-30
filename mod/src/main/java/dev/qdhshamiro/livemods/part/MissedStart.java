@@ -31,6 +31,7 @@ import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
 import dev.qdhshamiro.livemods.engine.boost.LateObjects;
+import dev.qdhshamiro.livemods.engine.boost.MissedOpening;
 //? if >=1.21.4 <1.21.6
 //import dev.qdhshamiro.livemods.mixin.HudAccess;
 
@@ -101,22 +102,25 @@ public final class MissedStart extends LatePart {
 
 	/** In the middle of a tick the hooks of a mod would run in a world that nobody has told it about. */
 	@Override
-	void expect(Minecraft client) {
+	void expect(Minecraft client, BitSet mods) {
 		HeldWorld.hold(client, LONGEST_TICK);
 	}
 
 	@Override
 	void tell(Minecraft client, BitSet mods) {
 		Consumer<Object> missed = LateObjects.missed(mods);
+		MissedOpening opening = MissedOpening.of(mods);
 		MinecraftServer server = client.getSingleplayerServer();
-		if (server != null) tellLater(server, () -> tell(server, mods, missed));
+		if (server != null) tellLater(server, () -> tell(server, mods, missed, opening));
 
 		//? if >=1.21.4 <1.21.6
 		//Listeners.of(HudLayerRegistrationCallback.EVENT, mods).register(new LayeredDrawerWrapperImpl(((HudAccess) client.gui).livemods$layers()));
 		clientStarted(client, mods);
+		firstTick(client, mods);
 		tellTags(client, mods);
 		if (client.level == null) return;
 		missed.accept(client.level);
+		opened(client, opening);
 		//? if >=1.21
 		worldChanged(client, mods);
 	}
@@ -126,14 +130,37 @@ public final class MissedStart extends LatePart {
 		if (client.level != null) Listeners.of(CommonLifecycleEvents.TAGS_LOADED, mods).onTagsLoaded(client.level.registryAccess(), true);
 	}
 
+	/** The game gives the world to its parts one after the other, and some mods wait for one of those moments. */
+	private static void opened(Minecraft client, MissedOpening opening) {
+		ClientLevel level = client.level;
+		LocalPlayer player = client.player;
+		withoutWorld(client, () -> opening.run(client, level, () -> {
+			client.level = level;
+			client.player = player;
+		}));
+	}
+
 	/** There is no world yet when the game starts. Some mods only prepare what they have for one, others trip over it. */
 	private static void clientStarted(Minecraft client, BitSet mods) {
+		withoutWorld(client, () -> Listeners.of(ClientLifecycleEvents.CLIENT_STARTED, mods).onClientStarted(client));
+	}
+
+	/** The game ticks many times before a world opens, and some mods get ready in the first of these ticks. */
+	private static void firstTick(Minecraft client, BitSet mods) {
+		withoutWorld(client, () -> {
+			Listeners.of(ClientTickEvents.START_CLIENT_TICK, mods).onStartTick(client);
+			Listeners.of(ClientTickEvents.END_CLIENT_TICK, mods).onEndTick(client);
+		});
+	}
+
+	/** Lets something run as if the player had not joined yet. */
+	private static void withoutWorld(Minecraft client, Runnable action) {
 		ClientLevel level = client.level;
 		LocalPlayer player = client.player;
 		client.level = null;
 		client.player = null;
 		try {
-			Listeners.of(ClientLifecycleEvents.CLIENT_STARTED, mods).onClientStarted(client);
+			action.run();
 		} finally {
 			client.level = level;
 			client.player = player;
@@ -151,7 +178,8 @@ public final class MissedStart extends LatePart {
 	}
 	//?}
 
-	private static void tell(MinecraftServer server, BitSet mods, Consumer<Object> missed) {
+	private static void tell(MinecraftServer server, BitSet mods, Consumer<Object> missed, MissedOpening opening) {
+		missed.accept(server.getScoreboard());
 		Listeners.of(ServerLifecycleEvents.SERVER_STARTING, mods).onServerStarting(server);
 		for (ServerLevel level : server.getAllLevels()) {
 			missed.accept(level);
@@ -161,6 +189,7 @@ public final class MissedStart extends LatePart {
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			Listeners.of(ServerPlayConnectionEvents.INIT, mods).onPlayInit(player.connection, server);
 			Listeners.of(ServerPlayConnectionEvents.JOIN, mods).onPlayReady(player.connection, ServerPlayNetworking.getSender(player), server);
+			opening.run(server.getPlayerList(), player, () -> { });
 		}
 	}
 }

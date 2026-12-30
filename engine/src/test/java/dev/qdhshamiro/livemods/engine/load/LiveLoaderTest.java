@@ -1,5 +1,7 @@
 package dev.qdhshamiro.livemods.engine.load;
 
+import mod.first.First;
+import mod.l.Host;
 import mod.l.Visitor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,6 +38,8 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.boost.Boost;
+import dev.qdhshamiro.livemods.engine.boost.LateObjects;
+import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
 import dev.qdhshamiro.livemods.engine.boost.NotLiveException;
 import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
@@ -43,15 +47,27 @@ import mini.game.Attic;
 import mini.game.Cellar;
 import mini.game.Chest;
 import mini.game.Crate;
+import mini.game.Game;
+import mini.game.Kettle;
+import mini.game.Crown;
+import mini.game.Depot;
+import mini.game.Buffet;
+import mini.game.Gong;
 import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Safe;
 import mod.e.ModE;
 import mod.f.Shelf;
+import mod.carrier.Carrier;
 import mod.g.ModG;
+import mod.late.Late;
+import mod.runner.Runner;
+import mod.user.User;
 import mod.m.ModM;
 import mod.open.Robber;
+import mod.self.Self;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.impl.renderer.RendererManager;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
@@ -76,6 +92,7 @@ class LiveLoaderTest {
 		new Cellar();
 		chest = new Chest();
 		assertEquals("crate", Crate.kind());
+		Game.main(new String[0]);
 		ClassInfo.forName("mini/game/Attic"); // Mixin reads many classes long before the game needs them
 	}
 
@@ -237,7 +254,8 @@ class LiveLoaderTest {
 		Joined joined = loader.join(found);
 		assertEquals(List.of(), joined.problems());
 		assertEquals(Set.of("mod-g"), joined.on());
-		assertEquals("attic with 7", ModG.atStart, "its mixins wait until it is ready");
+		assertEquals("attic with 7", ModG.atStartForOthers, "for everybody else its mixins wait until it is ready");
+		assertEquals("attic with 7" + LAMP, ModG.atStart, "it has them itself, like in a normal start");
 		assertEquals("attic with 7" + LAMP, new Attic().describe());
 		assertEquals("dust7", ModG.peek(new Attic()));
 		assertEquals(List.of("g"), ModG.heard());
@@ -316,6 +334,22 @@ class LiveLoaderTest {
 		assertEquals(plain, cellar.describe());
 	}
 
+	/** The game fills its lists long before, and the mod is still off while it starts. */
+	@Test
+	@Order(7)
+	void hooksInTheStartOfTheGameRunBeforeTheMod() throws Exception {
+		MissedBoot.know(Depot.class);
+		LateObjects.knowLast(Buffet.class);
+		Depot.start();
+		assertEquals(List.of("soup"), Buffet.DISHES);
+		assertEquals("none", Crown.WORN.label());
+		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "NamedMixin\", \"PlatformMixin\", \"RackMixin\", \"BuffetMixin")),
+				"fabric.mod.json", text(about("mod-t", "\"entrypoints\": {\"main\": [\"mod.t.ModT\"]}, \"mixins\": [\"mod-t.mixins.json\"]"))));
+		assertEquals(List.of(), bring(jar).problems());
+		assertEquals(List.of("saw", "drill", "fabric", "gold"), Depot.TOOLS);
+		assertEquals(List.of("soup", "cake"), Buffet.DISHES, "the class starts after the mod");
+	}
+
 	/** The library has started long ago, and only then it starts the mods that use it. */
 	@Test
 	@Order(3)
@@ -328,6 +362,34 @@ class LiveLoaderTest {
 		assertEquals(List.of("arrived", "started", "arrived"), Visitor.STEPS, "the first one is not started again");
 	}
 
+	/** It goes through the mods by itself and does something with them afterwards. */
+	@Test
+	@Order(4)
+	void aLibraryLoopsOverWhoComesLater() throws Throwable {
+		Visitor.STEPS.clear();
+		assertEquals(List.of(), bring(jar("mod-host", "mod/l", "\"entrypoints\": {\"main\": [\"mod.l.Host\"]}")).problems());
+		assertEquals(List.of("opened", "washed cups"), Visitor.STEPS);
+		Visitor.STEPS.clear();
+		assertEquals(List.of(), bring(jar("mod-heard", null, "\"depends\": {\"mod-host\": \"*\"}, \"entrypoints\": {\"mod-host\": [\"mod.l.Visitor\"]}")).problems());
+		assertEquals(List.of("mod-heard", "arrived"), Visitor.STEPS);
+		LibraryRest.of(Host.class, "onInitialize").invokeExact();
+		assertEquals(List.of("mod-heard", "arrived", "washed cups"), Visitor.STEPS);
+		assertThrows(NoSuchMethodException.class, () -> LibraryRest.of(Visitor.class, "onInitialize"));
+	}
+
+	/** Some look whether their hooks are there, others register something that only works with them. */
+	@Test
+	@Order(3)
+	void itsHooksWorkWhenItStarts() throws Exception {
+		String uses = "\"entrypoints\": {\"main\": [\"mod.self.Self\"]}, \"mixins\": [\"self.mixins.json\"]";
+		byte[] mixins = text(mixins("mod.self.mixin", "GongMixin"));
+		assertEquals(List.of(), bring(jar("self", "mod/self", Map.of("fabric.mod.json", text(about("self", uses)), "self.mixins.json", mixins))).problems());
+		assertEquals(List.of("here gong gong", "there gong"), Self.HEARD, "the game does not see them before all mods have started");
+		assertEquals("gong gong", new Gong().hit());
+		SwitchBoard.set("self", false);
+		assertEquals("gong", new Gong().hit());
+	}
+
 	/** Their library has already built its code for all components. */
 	@Test
 	@Order(3)
@@ -335,6 +397,17 @@ class LiveLoaderTest {
 		String adds = "\"custom\": {\"cardinal-components\": [\"some:component\"]}";
 		assertEquals(List.of(), bring(jar("cardinal-components-base", null, ""), jar("early-component", null, adds)).problems());
 		assertTrue(refuse(jar("late-component", null, adds)).getMessage().contains("adds components"));
+	}
+
+	/** Fabric API can do it for a game without such a mod. */
+	@Test
+	@Order(3)
+	void onlyOneModDrawsTheBlocks() throws Exception {
+		String draws = "\"custom\": {\"fabric-renderer-api-v1:contains_renderer\": true}";
+		RendererManager.registerRenderer("simple");
+		assertEquals(List.of(), bring(jar("painter", "mod/q", "\"entrypoints\": {\"main\": [\"mod.q.Painter\"]}, " + draws)).problems());
+		assertEquals("painter", RendererManager.getRenderer());
+		assertTrue(refuse(jar("second-painter", null, draws)).getMessage().contains("painter draws the blocks already"));
 	}
 
 	private static List<String> names(BitSet gates) {
@@ -359,6 +432,29 @@ class LiveLoaderTest {
 		assertEquals(List.of("the newest one is the first", "the next one runs"), steps);
 		assertFalse(Gates.isOn("mod-h") || Gates.isOn("mod-n") || Gates.isOn("mod-a"));
 		SwitchBoard.set("mod-a", true);
+	}
+
+	/** Some of what a mod does at the start of the game only runs when it is on, and the game has to take that, too. */
+	@Test
+	@Order(4)
+	void startsOnceMoreForWhatComesLater() {
+		List<String> steps = new ArrayList<>();
+		LiveLoader.whileStarting(() -> {
+			LiveLoader.afterStart(() -> steps.add("closed " + LiveLoader.isStarting()));
+			LiveLoader.whileStarting(() -> steps.add("inside " + LiveLoader.isStarting()));
+			steps.add("open " + LiveLoader.isStarting());
+		});
+		assertEquals(List.of("inside true", "open true", "closed true"), steps);
+		assertFalse(LiveLoader.isStarting());
+
+		IllegalStateException problem = assertThrows(IllegalStateException.class, () -> LiveLoader.whileStarting(() -> LiveLoader.afterStart(() -> {
+			throw new IllegalStateException("not closed");
+		})));
+		assertTrue(problem.getMessage().contains("not closed"));
+		assertThrows(ArithmeticException.class, () -> LiveLoader.whileStarting(() -> {
+			throw new ArithmeticException();
+		}));
+		assertFalse(LiveLoader.isStarting());
 	}
 
 	@Test
@@ -497,19 +593,92 @@ class LiveLoaderTest {
 		onlyRuns("2.0.0", title);
 	}
 
+	private static Path lib(String version) throws IOException {
+		return jar("lib-" + version, "mod/lib", Map.of("fabric.mod.json", text("""
+				{"schemaVersion": 1, "id": "mod-lib", "version": "%s", "entrypoints": {"main": ["mod.lib.Lib"]}}""".formatted(version))));
+	}
+
+	private static String version(String id) {
+		return FabricLoader.getInstance().getModContainer(id).orElseThrow().getMetadata().getVersion().getFriendlyString();
+	}
+
 	@Test
 	@Order(9)
-	void aModThatOthersCallByNameIsNotReplaced() throws Exception {
+	void aModThatOthersCallByNameStaysForThem() throws Exception {
 		Path newer = jar("mod-g2", "mod/g", Map.of("fabric.mod.json", text("{\"schemaVersion\": 1, \"id\": \"mod-g\", \"version\": \"2.0.0\"}")));
-		NotLiveException problem = assertThrows(NotLiveException.class, () -> replace(newer));
-		assertTrue(problem.getMessage().contains("uses the code"), problem.getMessage());
+		assertEquals(List.of(), replace(newer).problems());
+		assertEquals("2.0.0", version("mod-g"));
+		assertEquals(List.of("g", "again 2.0.0"), ModG.heard(), "mod-again still has the old one, with its event");
 
-		problem = assertThrows(NotLiveException.class, () -> bring(jar("mod-user", "mod/user", "\"depends\": {\"mod-again\": \"*\"}")));
-		assertTrue(problem.getMessage().contains("was replaced"), "it would call the old copy: " + problem.getMessage());
+		assertEquals(List.of(), bring(jar("mod-user", "mod/user", "\"depends\": {\"mod-again\": \"*\"}")).problems());
+		assertEquals("2.0.0", User.ask(), "it calls the copy of mod-again that replaced the first one");
+	}
+
+	@Test
+	@Order(9)
+	void aNewerLibraryComesBesideTheOneInUse() throws Exception {
+		assertEquals(List.of(), bring(lib("1.0.0"), jar("mod-runner", "mod/runner", "\"depends\": {\"mod-lib\": \"*\"}")).problems());
+		assertEquals("1.0.0", Runner.ask());
+
+		Joined joined = bring(lib("2.0.0"));
+		assertEquals(List.of(), joined.problems());
+		assertEquals(Set.of(), joined.broken());
+		assertEquals("2.0.0", version("mod-lib"));
+		assertEquals("1.0.0", Runner.ask(), "who runs keeps the old one");
+		assertEquals(1, FabricLoader.getInstance().getAllMods().stream().filter(mod -> mod.getMetadata().getId().equals("mod-lib")).count());
+
+		assertEquals(List.of(), bring(jar("mod-late", "mod/late", "\"depends\": {\"mod-lib\": \">=2.0.0\"}")).problems());
+		assertEquals("2.0.0", Late.ask(), "who joins now gets the new one");
+
+		assertTrue(refuse(lib("0.5.0")).getMessage().contains("which is newer than 0.5.0"));
+		assertTrue(refuse(lib("2.0.0")).getMessage().contains("running already"));
+
+		SwitchBoard.set("mod-lib", false);
+		assertFalse(Gates.isOn("mod-lib"));
+		SwitchBoard.set("mod-lib", true);
 	}
 
 	@Test
 	@Order(10)
+	void aModBringsANewerLibraryInItsJar() throws Exception {
+		Path inner = lib("3.0.0");
+		byte[] library = Files.readAllBytes(inner);
+		Files.delete(inner);
+		Path carrier = jar("mod-carrier", "mod/carrier", Map.of("META-INF/jars/lib.jar", library, "fabric.mod.json",
+				text(about("mod-carrier", "\"depends\": {\"mod-lib\": \">=3.0.0\"}, \"jars\": [{\"file\": \"META-INF/jars/lib.jar\"}]"))));
+		assertEquals(List.of(), bring(carrier).problems());
+		assertEquals("3.0.0", version("mod-lib"));
+		assertEquals("3.0.0", Carrier.ask());
+		assertEquals("1.0.0", Runner.ask());
+		assertEquals("2.0.0", Late.ask());
+	}
+
+	@Test
+	@Order(10)
+	void takesWhatAPluginGivesToMixinWhileItIsAsked() throws Exception {
+		Path jar = jar("mod-plugin", "mod/plugin", Map.of(
+				"mod-plugin.mixins.json", text("{\"required\": true, \"package\": \"mod.plugin.mixin\", \"plugin\": \"mod.plugin.Plugin\", \"mixins\": []}"),
+				"mod-plugin-more.mixins.json", text(mixins("mod.plugin.more", "KettleMixin")),
+				"fabric.mod.json", text(about("mod-plugin", "\"mixins\": [\"mod-plugin.mixins.json\"]"))));
+		Kettle kettle = new Kettle(List.of(), "red", 1);
+		assertEquals(List.of(), bring(jar).problems());
+		assertEquals("whistling red kettle", kettle.describe());
+		SwitchBoard.set("mod-plugin", false);
+		assertEquals("red kettle", kettle.describe());
+	}
+
+	@Test
+	@Order(10)
+	void runsWhatAModHasMissedAtTheStartOfTheGame() throws Exception {
+		Path jar = jar("mod-first", "mod/first", Map.of("mod-first.mixins.json", text(mixins("mod.first.mixin", "GameMixin")),
+				"fabric.mod.json", text(about("mod-first", "\"mixins\": [\"mod-first.mixins.json\"], \"entrypoints\": {\"main\": [\"mod.first.First\"]}"))));
+		assertEquals(List.of(), bring(jar).problems());
+		assertEquals(List.of("head", "main"), First.STEPS);
+		assertEquals(List.of(0), Game.STARTS);
+	}
+
+	@Test
+	@Order(11)
 	void cleansUpAtTheNextStart() throws IOException {
 		Path other = Files.createDirectories(game.resolve("other"));
 		Path copy = Files.createDirectories(other.resolve("livemods/live/0123")).resolve("mod.jar");

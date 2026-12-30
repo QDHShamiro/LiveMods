@@ -1,8 +1,11 @@
 package mod.c.mixin.ducks;
 
+import java.lang.invoke.MethodHandles;
+
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 import mini.game.Farmer;
@@ -16,6 +19,16 @@ abstract class FarmerMixin {
 	private String looked(String text, Object thing) {
 		if (!(thing instanceof Moss moss)) return text;
 		Moss twin = (Moss) ((Twin) thing).twin();
-		return text + " " + ((Twin) thing).colour() + " " + ((Twin) (Object) twin).colour() + " " + twin.height + " " + (twin != moss);
+		return text + " " + ((Twin) thing).colour() + " " + held(twin).colour() + " " + twin.height + " " + (twin != moss);
+	}
+
+	/** A handle casts what it returns by itself. */
+	@Unique
+	private static Twin held(Moss moss) {
+		try {
+			return (Twin) MethodHandles.identity(Moss.class).invoke(moss);
+		} catch (Throwable e) {
+			throw new IllegalStateException(e);
+		}
 	}
 }

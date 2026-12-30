@@ -1,14 +1,19 @@
 package dev.qdhshamiro.livemods.engine.gate;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
@@ -39,15 +44,44 @@ final class GateWriter {
 
 	/** Takes away what {@link #guard} has written, if it is there. */
 	static void unguard(MethodNode method) {
+		JumpInsnNode gate = gate(method);
+		if (gate == null) return;
+		method.instructions.remove(gate.getPrevious().getPrevious());
+		method.instructions.remove(gate.getPrevious());
+		for (AbstractInsnNode insn = gate; insn != gate.label; ) {
+			AbstractInsnNode next = insn.getNext();
+			method.instructions.remove(insn);
+			insn = next;
+		}
+	}
+
+	/**
+	 * Closes the gate in one more case.
+	 *
+	 * @param condition leaves a boolean on the stack that is true if the method has to act as if its mod was off
+	 */
+	static void guardAlso(MethodNode method, InsnList condition) {
+		JumpInsnNode gate = gate(method);
+		Map<LabelNode, LabelNode> labels = new HashMap<>();
+		for (AbstractInsnNode insn = gate.getNext(); insn != gate.label; insn = insn.getNext()) {
+			if (insn instanceof LabelNode label) labels.put(label, new LabelNode());
+		}
+		InsnList also = new InsnList();
+		LabelNode open = new LabelNode();
+		also.add(condition);
+		also.add(new JumpInsnNode(Opcodes.IFEQ, open));
+		for (AbstractInsnNode insn = gate.getNext(); insn != gate.label; insn = insn.getNext()) {
+			if (!(insn instanceof FrameNode) && !(insn instanceof LineNumberNode)) also.add(insn.clone(labels));
+		}
+		also.add(open);
+		method.instructions.insert(gate.label, also);
+	}
+
+	/** @return the jump over what {@link #guard} does while the mod is off, or null */
+	static JumpInsnNode gate(MethodNode method) {
 		AbstractInsnNode gate = method.instructions.getFirst();
 		while (gate != null && gate.getOpcode() < 0) gate = gate.getNext();
-		if (gate == null || !(gate.getNext() instanceof MethodInsnNode call) || !call.owner.equals(GATES) || !call.name.equals("on")) return;
-		LabelNode open = ((JumpInsnNode) call.getNext()).label;
-		while (gate != open) {
-			AbstractInsnNode next = gate.getNext();
-			method.instructions.remove(gate);
-			gate = next;
-		}
+		return gate != null && gate.getNext() instanceof MethodInsnNode call && call.owner.equals(GATES) && call.name.equals("on") ? (JumpInsnNode) call.getNext() : null;
 	}
 
 	static InsnList returnVoid() {
@@ -111,14 +145,19 @@ final class GateWriter {
 
 	/** Calls another method of the same shape with the same arguments. */
 	static InsnList returnCall(MethodNode method, int opcode, String owner, String name, boolean ownerIsInterface) {
+		return returnCall(method, opcode, owner, name, method.desc, ownerIsInterface);
+	}
+
+	/** @param desc of the other method, its types may only be wider */
+	static InsnList returnCall(MethodNode method, int opcode, String owner, String name, String desc, boolean ownerIsInterface) {
 		InsnList out = new InsnList();
 		if (opcode != Opcodes.INVOKESTATIC) out.add(new VarInsnNode(Opcodes.ALOAD, 0));
 		Type[] args = Type.getArgumentTypes(method.desc);
 		for (int i = 0; i < args.length; i++) {
 			out.add(new VarInsnNode(args[i].getOpcode(Opcodes.ILOAD), slot(method, args, i)));
 		}
-		out.add(new MethodInsnNode(opcode, owner, name, method.desc, ownerIsInterface));
-		out.add(new InsnNode(Type.getReturnType(method.desc).getOpcode(Opcodes.IRETURN)));
+		out.add(new MethodInsnNode(opcode, owner, name, desc, ownerIsInterface));
+		leave(out, Type.getReturnType(desc), Type.getReturnType(method.desc));
 		return out;
 	}
 

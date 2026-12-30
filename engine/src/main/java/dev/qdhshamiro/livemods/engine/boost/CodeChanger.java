@@ -7,6 +7,7 @@ import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.objectweb.asm.Handle;
@@ -39,6 +40,7 @@ final class CodeChanger {
 	}
 
 	private static final String OBJECT = "java/lang/Object";
+	private static final Set<String> HANDLES = Set.of("java/lang/invoke/MethodHandle", "java/lang/invoke/VarHandle");
 	private static final String LAMBDAS = "java/lang/invoke/LambdaMetafactory";
 	private static final String SWITCHES = "java/lang/runtime/SwitchBootstraps";
 	private static final Handle METHOD = link("method", String.class, String.class, int.class);
@@ -102,6 +104,11 @@ final class CodeChanger {
 
 	private boolean changeCall(MethodNode method, MethodInsnNode call) throws NotLiveException {
 		if (call.owner.startsWith("[")) return false;
+		if (HANDLES.contains(call.owner) && !call.name.equals("invokeExact") && isDuck(Type.getReturnType(call.desc))) {
+			// a handle checks what it returns, like a cast
+			call.desc = Type.getMethodDescriptor(Type.getObjectType(OBJECT), Type.getArgumentTypes(call.desc));
+			return true;
+		}
 		if (place != Place.NEW && isCopy(call)) {
 			method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, Type.getInternalName(Copies.class), "of", "(L" + OBJECT + ";)L" + OBJECT + ';', false));
 			return true;

@@ -134,6 +134,15 @@ final class Members {
 		}
 	}
 
+	/** Those that Java knows, without the ones of the parents of the class. */
+	void addAllInterfaces(String type, Set<String> found) {
+		ClassNode node = raw(type);
+		if (node == null) return;
+		for (String each : node.interfaces) {
+			if (found.add(each)) addAllInterfaces(each, found);
+		}
+	}
+
 	/** Whether the type or one of its parents has this interface already. */
 	boolean isImplemented(String type, String wanted) {
 		if (type == null) return false;

@@ -2,8 +2,10 @@ package dev.qdhshamiro.livemods.engine.menu;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -16,6 +18,7 @@ import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -28,13 +31,16 @@ import dev.qdhshamiro.livemods.engine.change.Changes.Outcome;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 import dev.qdhshamiro.livemods.engine.library.Installer;
+import dev.qdhshamiro.livemods.engine.library.Installer.Arrival;
 import dev.qdhshamiro.livemods.engine.library.Installer.Report;
+import dev.qdhshamiro.livemods.engine.library.Installer.Wanted;
 import dev.qdhshamiro.livemods.engine.library.Library;
 import dev.qdhshamiro.livemods.engine.library.Library.Item;
 import dev.qdhshamiro.livemods.engine.library.Library.Place;
 import dev.qdhshamiro.livemods.engine.menu.Game.Pack;
 import dev.qdhshamiro.livemods.engine.owner.OwnThreads;
 import dev.qdhshamiro.livemods.engine.profile.Profiles;
+import dev.qdhshamiro.livemods.engine.profile.Profiles.Origin;
 import dev.qdhshamiro.livemods.engine.profile.Profiles.Profile;
 import dev.qdhshamiro.livemods.engine.settings.Settings;
 import dev.qdhshamiro.livemods.engine.source.CurseForge;
@@ -42,6 +48,7 @@ import dev.qdhshamiro.livemods.engine.source.Downloads;
 import dev.qdhshamiro.livemods.engine.source.GitHub;
 import dev.qdhshamiro.livemods.engine.source.Kind;
 import dev.qdhshamiro.livemods.engine.source.Modrinth;
+import dev.qdhshamiro.livemods.engine.source.ModrinthPack;
 import dev.qdhshamiro.livemods.engine.source.Project;
 import dev.qdhshamiro.livemods.engine.source.Release;
 import dev.qdhshamiro.livemods.engine.source.Source;
@@ -109,6 +116,9 @@ public final class Desk {
 	private final Function<String, List<Source>> sources;
 	private List<Item> items = List.of();
 	private List<Mod> mods = List.of();
+	/** Names of all mods with a jar here, running or not. */
+	private Set<String> names = Set.of();
+	private volatile String unpacking = "";
 	private Map<String, Release> updates = Map.of();
 	private Set<String> projects = Set.of();
 	private final Set<String> installed = new HashSet<>();
@@ -189,6 +199,7 @@ public final class Desk {
 		List<String> off = Gates.off();
 		ask(() -> new Scan(library.scan(), all ? OwnThreads.of(off) : null), found -> {
 			items = found.items();
+			names = items.stream().flatMap(item -> item.about().names().stream()).collect(Collectors.toSet());
 			if (found.threads() != null) compare(found.threads());
 			refresh();
 			if (installer.step().isEmpty()) greet();
@@ -335,6 +346,8 @@ public final class Desk {
 		for (Path file : files) {
 			String name = file.getFileName().toString();
 			if (name.endsWith(".jar") || name.endsWith(".jar" + Changes.STORED)) bring(file.toString(), installer.copy(file));
+			else if (name.endsWith(ModrinthPack.ENDING)) unpack(file);
+			else if (Files.isDirectory(file)) load(file);
 			else ask(() -> PackFile.copy(file, game.folder()), this::arrived, problem -> say(problem, Tone.BAD));
 		}
 	}
@@ -378,7 +391,7 @@ public final class Desk {
 
 	/** What is going on in the background, empty if nothing is. */
 	String step() {
-		return installer.step();
+		return unpacking.isEmpty() ? installer.step() : unpacking;
 	}
 
 	List<Source> sources() {
@@ -517,12 +530,126 @@ public final class Desk {
 
 	void save(String name) {
 		Profile now = now(name);
-		keep(() -> profiles.save(name, now.on(), now.off()));
+		keep(() -> profiles.save(name, now.on(), now.off(), originsOf(name)));
+		ask(library::hashes, hashes -> keep(() -> profiles.know(name, hashes)), problem -> say("Not saved where the mods come from: " + problem, Tone.WARNING));
 		say("Saved " + name + " with " + now.on().size() + " mods on", Tone.GOOD);
 	}
 
 	void delete(Profile profile) {
 		keep(() -> profiles.delete(profile.name()));
+		Path packs = packs();
+		// what came out of a pack is only there for its profile
+		profile.origins().values().stream().filter(origin -> origin.file() != null).map(origin -> Path.of(origin.file()).getParent()).filter(folder -> packs.equals(folder.getParent())).findFirst()
+				.ifPresent(folder -> ask(() -> clear(folder), done -> { }, problem -> { }));
+	}
+
+	private static Void clear(Path folder) throws IOException {
+		if (!Files.isDirectory(folder)) return null;
+		try (Stream<Path> files = Files.walk(folder)) {
+			for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
+		}
+		return null;
+	}
+
+	private Path packs() {
+		return game.folder().toAbsolutePath().normalize().resolve("livemods/packs");
+	}
+
+	private Map<String, Origin> originsOf(String name) {
+		return profiles().stream().filter(profile -> profile.name().equals(name)).findFirst().map(Profile::origins).orElse(Map.of());
+	}
+
+	/** Makes a profile out of the mods of another launcher and turns it on. The files there stay as they are. */
+	void load(Path folder) {
+		Path mods = Files.isDirectory(folder.resolve("mods")) ? folder.resolve("mods") : folder;
+		Path parent = mods.toAbsolutePath().normalize().getParent();
+		boolean isInGame = parent != null && parent.getFileName() != null && parent.getFileName().toString().matches("\\.?minecraft") && parent.getParent() != null;
+		Path named = mods != folder || mods.endsWith("mods") ? isInGame ? parent.getParent() : parent : mods;
+		load(mods, named == null || named.getFileName() == null ? "Mods" : named.getFileName().toString());
+	}
+
+	void load(Path mods, String name) {
+		ask(() -> Library.read(mods), found -> {
+			if (found.on().isEmpty()) {
+				say("There are no Fabric mods in " + name, Tone.WARNING);
+				return;
+			}
+			if (!found.strange().isEmpty()) say("No Fabric mods: " + String.join(", ", found.strange()), Tone.WARNING);
+			String free = freeName(name, mods.toAbsolutePath().normalize());
+			Profile now = now(free);
+			Set<String> off = new LinkedHashSet<>(found.off());
+			off.addAll(now.on());
+			off.addAll(now.off());
+			off.removeAll(found.on().keySet());
+			keep(() -> profiles.save(free, new LinkedHashSet<>(found.on().keySet()), off, found.on()));
+			profiles().stream().filter(profile -> profile.name().equals(free)).findFirst().ifPresent(this::apply);
+		}, problem -> say(problem, Tone.BAD));
+	}
+
+	/** A profile the player has made is not replaced by one that only has the same name. */
+	private String freeName(String name, Path mods) {
+		String free = name;
+		for (int i = 2; ; i++) {
+			String wanted = free;
+			Optional<Profile> twin = profiles().stream().filter(profile -> profile.name().equals(wanted)).findFirst();
+			if (twin.isEmpty() || twin.get().origins().values().stream().anyMatch(origin -> origin.file() != null && mods.equals(Path.of(origin.file()).getParent()))) return free;
+			free = name + " " + i;
+		}
+	}
+
+	private void unpack(Path pack) {
+		if (!unpacking.isEmpty()) {
+			say("One pack after the other, please", Tone.WARNING);
+			return;
+		}
+		unpacking = "Opening " + pack.getFileName();
+		ask(() -> {
+			String name = ModrinthPack.name(pack);
+			Path mods = packs().resolve(name.replaceAll("[^\\p{L}\\p{N}_-]+", "_"));
+			ModrinthPack.unpack(pack, mods, game.folder(), downloads::get, step -> unpacking = step);
+			return Map.entry(mods, name);
+		}, found -> {
+			unpacking = "";
+			load(found.getKey(), found.getValue());
+		}, problem -> {
+			unpacking = "";
+			say(problem, Tone.BAD);
+		});
+	}
+
+	/** Mods this profile wants on and that are not here. */
+	List<String> missing(Profile profile) {
+		return profile.on().stream().filter(id -> !names.contains(id) && !FabricLoader.getInstance().isModLoaded(id)).toList();
+	}
+
+	/** They join the running game. */
+	private void gather(Profile profile) {
+		List<String> missing = missing(profile);
+		String key = "profile:" + profile.name();
+		if (missing.isEmpty() || !busy.add(key)) return;
+		List<Wanted> wanted = missing.stream().map(id -> {
+			Origin origin = profile.origins().get(id);
+			return new Wanted(id, origin == null ? null : origin.sha1(), origin == null || origin.file() == null ? null : Path.of(origin.file()));
+		}).toList();
+		installer.gather(sources().get(0), wanted).whenComplete((arrival, problem) -> {
+			busy.remove(key);
+			nextScan = System.nanoTime();
+			if (problem != null) say(Installer.reason(problem), Tone.BAD);
+			else arrived(profile, missing, arrival);
+		});
+	}
+
+	private void arrived(Profile profile, List<String> missing, Arrival arrival) {
+		arrival.reports().forEach(report -> done(report.outcome()));
+		long live = missing.stream().filter(id -> FabricLoader.getInstance().isModLoaded(id)).count();
+		if (live > 0) say(profile.name() + ": " + live + (live == 1 ? " mod" : " mods") + " came into the game", Tone.GOOD);
+		List<Report> late = arrival.reports().stream().filter(report -> report.later() != null).toList();
+		if (!late.isEmpty()) say("Some mods of " + profile.name() + " run after a restart. " + late.get(0).later() + ".", Tone.WARNING, "Restart now", game::restart);
+		if (!arrival.problems().isEmpty()) {
+			int more = arrival.problems().size() - 1;
+			say(arrival.problems().get(0) + (more == 0 ? "" : ", and " + more + " more did not come"), Tone.BAD);
+		}
+		if (!open) game.tell(profile.name() + ": " + live + " of " + missing.size() + " missing mods are in the game");
 	}
 
 	void setServer(Profile profile, String address, boolean on) {
@@ -531,13 +658,19 @@ public final class Desk {
 
 	/** Whether everything is the way this profile wants it. */
 	boolean isActive(Profile profile) {
-		return mods.stream().filter(mod -> mod.item().place() != Place.WAITING)
+		return missing(profile).isEmpty() && mods.stream().filter(mod -> mod.item().place() != Place.WAITING)
 				.allMatch(mod -> mod.on() ? !profile.off().contains(mod.item().id()) : !profile.on().contains(mod.item().id()));
 	}
 
 	void apply(Profile profile) {
 		next(() -> {
 			int count = change(profile);
+			int missing = missing(profile).size();
+			gather(profile);
+			if (missing > 0) {
+				say(profile.name() + " needs " + missing + (missing == 1 ? " more mod" : " more mods") + ", they are coming", Tone.PLAIN);
+				return;
+			}
 			say(count == 0 ? profile.name() + " is on already" : profile.name() + " is on, " + count + (count == 1 ? " mod" : " mods") + " changed", Tone.GOOD, count == 0 ? null : "Undo", this::undo);
 		});
 	}
@@ -546,7 +679,7 @@ public final class Desk {
 		Optional<Outcome> outcome = changes.profile(profile.name(), profile.on(), profile.off());
 		outcome.ifPresent(this::done);
 		for (Mod mod : mods) {
-			if (mod.state() == State.STORED && profile.on().contains(mod.item().id())) turn(mod);
+			if ((mod.state() == State.STORED || mod.state() == State.NEW) && profile.on().contains(mod.item().id())) turn(mod);
 		}
 		return outcome.map(all -> all.change().on().size() + all.change().off().size()).orElse(0);
 	}
@@ -557,6 +690,7 @@ public final class Desk {
 		if (!started) return;
 		keep(() -> profiles.joins(address, now("before")).filter(profile -> !isActive(profile)).ifPresent(profile -> {
 			change(profile);
+			gather(profile);
 			game.tell("Profile " + profile.name() + " is on");
 		}));
 	}

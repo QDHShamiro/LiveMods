@@ -191,7 +191,7 @@ public final class ModOwners {
 	/** Things nobody claims are always on. */
 	public static boolean isOn(Object thing) {
 		int gate = ofObject(thing);
-		return gate < 0 || Gates.on(gate);
+		return gate < 0 || Gates.isOpen(gate);
 	}
 
 	/**
