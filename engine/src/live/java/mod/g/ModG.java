@@ -2,6 +2,7 @@ package mod.g;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import mini.game.Attic;
 import mini.game.Listener;
@@ -16,10 +17,13 @@ public class ModG implements ModInitializer {
 	});
 	/** What the attic says while the mod starts. */
 	public static String atStart;
+	/** The same, but another thread asks. */
+	public static String atStartForOthers;
 
 	@Override
 	public void onInitialize() {
 		atStart = new Attic().describe();
+		atStartForOthers = CompletableFuture.supplyAsync(() -> new Attic().describe()).join();
 		EVENT.register(log -> log.add("g"));
 	}
 

@@ -12,6 +12,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.LinkedHashSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -27,6 +29,9 @@ public final class Modrinth implements Source {
 	private static final Pattern LINK = Pattern.compile("(?:https?://)?(?:www\\.)?modrinth\\.com/(?:mod|plugin|datapack|project|resourcepack|shader)/([\\w!@$().+,'-]+).*");
 	/** As many files as one question may be about. */
 	private static final int MOST_HASHES = 500;
+	/** Projects with another name than their mod. */
+	private static final Map<String, String> OTHER_NAMES = Map.of("cloth-config2", "cloth-config", "yet_another_config_lib_v3", "yacl",
+			"yet_another_config_lib", "yacl", "player_animation_library", "playeranimationlibrary", "fabric", "fabric-api");
 
 	private record Hits(List<Hit> hits, @SerializedName("total_hits") long total) {
 	}
@@ -113,12 +118,26 @@ public final class Modrinth implements Source {
 	}
 
 	@Override
+	public Optional<Release> named(String mod, String game) throws IOException {
+		Set<String> names = new LinkedHashSet<>(List.of(OTHER_NAMES.getOrDefault(mod, mod), mod.replace('_', '-'), mod.replace("_", ""), mod.replace("-", "")));
+		for (String name : names) {
+			try {
+				Optional<Release> found = Release.best(releases(name, Kind.MOD, game));
+				if (found.isPresent()) return found;
+			} catch (NotFoundException e) {
+				// no project is called like that
+			}
+		}
+		return Optional.empty();
+	}
+
+	@Override
 	public Optional<Release> release(Need need, String game) throws IOException {
 		if (need.release() == null) return Release.best(releases(need.project(), Kind.MOD, game));
 		return release(web.get(api.resolve("version/" + Web.encode(need.release())), Version.class), Kind.MOD);
 	}
 
-	/** @return the releases these files are, for each SHA-1 Modrinth knows */
+	@Override
 	public Map<String, Release> identify(Collection<String> hashes) throws IOException {
 		return ask("version_files", hashes, Map.of());
 	}

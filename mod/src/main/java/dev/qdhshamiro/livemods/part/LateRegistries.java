@@ -4,7 +4,13 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 import net.minecraft.client.Minecraft;
+//? if >=26.1
+//import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.Registry;
+//? if >=26.1 {
+/*import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.RegistrySynchronization;
+*///?}
 //? if >=1.19.3
 import net.minecraft.core.registries.BuiltInRegistries;
 //? if >=1.20
@@ -17,12 +23,17 @@ import dev.qdhshamiro.livemods.mixin.CreativeTabsAccess;
 /** The game takes blocks, items and the like only while it starts. For mods that join later its lists open once more. */
 public final class LateRegistries {
 	private static final Set<Closable> OPEN = new LinkedHashSet<>();
+	private static boolean hasNew;
 
 	/** Such a list. */
 	public interface Closable {
 		boolean livemods$isOpen();
 
 		void livemods$close();
+
+		boolean livemods$has(Object value);
+
+		void livemods$replace(Object old, Object next);
 	}
 
 	private LateRegistries() {
@@ -37,6 +48,19 @@ public final class LateRegistries {
 		return true;
 	}
 
+	/** A mod has changed how the game makes one of its values. The lists know that by its name, and worlds are saved with it. */
+	public static void replace(Object old, Object next) {
+		for (Object each : all()) {
+			if (!(each instanceof Closable registry) || !registry.livemods$has(old)) continue;
+			HeldWorld.hold(Minecraft.getInstance(), HeldWorld.LONGEST); // it reads the same lists
+			try {
+				registry.livemods$replace(old, next);
+			} finally {
+				HeldWorld.letGo();
+			}
+		}
+	}
+
 	private static void close() {
 		try {
 			// a mod may have brought its own list
@@ -44,8 +68,7 @@ public final class LateRegistries {
 				if (each instanceof Closable registry && registry.livemods$isOpen()) OPEN.add(registry);
 			}
 			OPEN.forEach(Closable::livemods$close);
-			//? if >=26.1
-			//giveComponents(Minecraft.getInstance());
+			hasNew = true;
 			//? if >=1.20 {
 			CreativeModeTabs.validate();
 			CreativeTabsAccess.livemods$forget(null);
@@ -61,12 +84,26 @@ public final class LateRegistries {
 		//? else
 		//return Registry.REGISTRY;
 	}
+
+	/** @return whether anything was added since the last time this was asked */
+	static boolean hadNew() {
+		boolean had = hasNew;
+		hasNew = false;
+		return had;
+	}
 	//? if >=26.1 {
 
-	/*// what an item is made of is only known since the world was loaded
-	private static void giveComponents(Minecraft client) {
+	/*// What an item is made of can need the tags and the lists of data packs, so those come first.
+	static void giveComponents(Minecraft client) {
 		if (client.level == null) return;
-		BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(client.level.registryAccess()).forEach(each -> each.apply());
+		RegistryAccess player = client.level.registryAccess();
+		IntegratedServer world = client.getSingleplayerServer();
+		BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(world == null ? player : world.registryAccess()).forEach(each -> each.apply());
+		if (world == null) return;
+		// the player has a copy of some lists
+		BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(player).forEach(each -> {
+			if (RegistrySynchronization.isNetworkable(each.key())) each.apply();
+		});
 	}
 	*///?}
 }

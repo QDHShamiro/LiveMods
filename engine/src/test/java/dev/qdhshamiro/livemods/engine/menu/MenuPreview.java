@@ -106,6 +106,8 @@ class MenuPreview {
 			save(stage, "profiles" + at, -1, -1);
 			stage.menu.show(new ProfileDetails(stage.menu, stage.desk.profiles().get(0).name()));
 			save(stage, "profile" + at, -1, -1);
+			stage.menu.show(new LauncherDialog(stage.menu));
+			save(stage, "launchers" + at, -1, -1);
 			stage.menu.close();
 			tab(stage, 4);
 			stage.desk.say("Sodium runs after a restart. Its pre-launch code cannot run any more.", Tone.WARNING, "Restart now", () -> { });

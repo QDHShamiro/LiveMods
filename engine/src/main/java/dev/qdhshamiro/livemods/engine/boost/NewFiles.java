@@ -10,6 +10,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -24,6 +25,8 @@ import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.util.Annotations;
+
+import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 /** The jars or folders of the mods that join. */
 final class NewFiles implements Closeable {
@@ -72,6 +75,27 @@ final class NewFiles implements Closeable {
 			}
 		}
 		return types;
+	}
+
+	/** Waits for other threads that are loading one of their classes right now, so Mixin must not be locked. */
+	void await() throws IOException {
+		for (String name : classesIn("")) FabricLauncherBase.getLauncher().isClassLoaded(name.replace('/', '.'));
+	}
+
+	/**
+	 * Waits for nobody. A thread that is loading one of the classes may wait for Mixin, which is locked here.
+	 *
+	 * @param passed classes that may be loaded any moment
+	 * @return those of their classes that are loaded already, or nearly, and name one of these types
+	 */
+	Set<String> early(Set<String> types, Set<String> passed) throws IOException {
+		Set<String> early = new HashSet<>();
+		List<String> own = classesIn("");
+		Set<String> loaded = Boost.loaded(new HashSet<>(own)).keySet();
+		for (String name : own) {
+			if ((loaded.contains(name) || passed.contains(name)) && !Collections.disjoint(Mentions.in(new ClassReader(code(name))).types(), types)) early.add(name);
+		}
+		return early;
 	}
 
 	/** @return internal names of the classes that these mixins change, except for those that only a mixin plugin names */

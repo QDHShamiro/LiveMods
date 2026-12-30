@@ -1,41 +1,25 @@
 package dev.qdhshamiro.livemods.engine.load;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
-
-import com.google.gson.JsonElement;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
 import dev.qdhshamiro.livemods.engine.boost.LateMods;
@@ -62,7 +46,6 @@ import net.fabricmc.loader.impl.launch.MappingConfiguration;
 import net.fabricmc.loader.impl.metadata.DependencyOverrides;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.VersionOverrides;
-import net.fabricmc.loader.impl.util.LoaderUtil;
 
 /**
  * Brings new mods into the running game. The loader itself decides whether they fit, the same way it would at the next
@@ -78,15 +61,16 @@ public final class LiveLoader {
 			"me.shedaniel.errornotifier.fabric.ErrorNotifierFabric",
 			// loads the settings on servers, a client does that later
 			"com.illusivesoulworks.spectrelib.SpectrePreLaunchFabricMod");
+	/** Chunks that are loaded already are lost to these, so the world crashes sooner or later. */
+	private static final Set<String> CHUNKS = Set.of("c2me-rewrites-chunk-system");
 	/** What brings mods of its own into the loader before the game starts. Nobody can check and switch those. */
 	private static final Set<String> LOADERS = Set.of("gg.essential.loader.stage0.EssentialSetupPreLaunch");
 	/** Under this name mods list their components. The library builds one class for all of them, the first time somebody needs it. */
 	private static final String COMPONENTS = "cardinal-components";
 	/** Nothing leaves the class path, not even after a mod that could not join. */
 	private static final Map<String, Path> ON_CLASS_PATH = new HashMap<>();
-	/** The folder of a copy with other class names ends like this, with a number behind it. */
-	private static final String RENAMED = "-lm";
-	private static final AtomicInteger NUMBER = new AtomicInteger(1);
+	/** Classes that a newer copy has under other names, by the names that mods ask for. */
+	private static final Map<String, String> MOVED = new ConcurrentHashMap<>();
 	/** Classes of replaced mods under the names that other mods would ask for. */
 	private static final Set<String> REPLACED = ConcurrentHashMap.newKeySet();
 
@@ -105,6 +89,16 @@ public final class LiveLoader {
 	/** Only while mods start: the step runs once when all of them have started, also if one of them failed. The newest step is the first. */
 	public static void afterStart(Runnable step) {
 		Start.after(step);
+	}
+
+	/**
+	 * For what new mods do later, but would have done at the start of the game: the game takes what they bring in this step
+	 * like in their first moment.
+	 *
+	 * @throws IllegalStateException if something did not end well
+	 */
+	public static void whileStarting(Runnable step) {
+		Start.during(step);
 	}
 
 	/** Deletes the copies of the last time. Only for the start of the game, before anybody joins. */
@@ -137,21 +131,29 @@ public final class LiveLoader {
 		if (!names.getRuntimeNamespace().equals(names.getDefaultModDistributionNamespace())) throw new NotLiveException("Mods cannot join in a development environment");
 		List<ModContainer> loaded = List.copyOf(FabricLoader.getInstance().getAllMods());
 		try {
+			Set<String> beside = newerLibraries(jars, loaded);
+			Resolved resolved = resolve(jars, loaded, again, beside);
+			// a jar inside is newer than what runs, so it comes as a second copy
+			if (!resolved.brought().isEmpty()) {
+				beside.addAll(resolved.brought());
+				resolved = resolve(jars, loaded, again, beside);
+				if (!resolved.brought().isEmpty()) throw bringsAgain(resolved.brought().iterator().next());
+			}
 			List<ModContainerImpl> mods = new ArrayList<>();
-			List<ModContainerImpl> gone = new ArrayList<>();
-			for (ModCandidateImpl mod : resolve(jars, loaded, gone, again)) {
+			for (ModCandidateImpl mod : resolved.added()) {
 				if (!mod.hasPath()) mod.setPaths(List.of(mod.copyToDir(copies.resolve("inner"), false)));
 				mods.add(new ModContainerImpl(mod));
 			}
 			check(mods);
-			checkReplaced(gone, mods, loaded);
+			checkReplaced(resolved.gone(), mods, loaded);
+			StandIn.check(mods, resolved.gone(), loaded);
 			List<MixinFile> mixins = new ArrayList<>();
 			for (ModContainerImpl mod : mods) {
 				for (String file : mod.getMetadata().getMixinConfigs(FabricLoader.getInstance().getEnvironmentType())) {
 					mixins.add(new MixinFile(file, mod.getMetadata().getId(), LoaderAccess.mixinVersion(mod)));
 				}
 			}
-			return new NewMods(List.copyOf(jars), mods, mixins, loaded, List.copyOf(gone));
+			return new NewMods(List.copyOf(jars), mods, mixins, loaded, resolved.gone(), resolved.beside(), resolved.renamed(), resolved.moved());
 		} catch (IOException e) {
 			throw new NotLiveException("Its files cannot be read", e);
 		} catch (ReflectiveOperationException | LinkageError e) {
@@ -159,27 +161,93 @@ public final class LiveLoader {
 		}
 	}
 
+	private static NotLiveException bringsAgain(String id) {
+		String name = FabricLoader.getInstance().getModContainer(id).map(mod -> mod.getMetadata().getName()).orElse(id);
+		return new NotLiveException("It brings another version of " + name + ", which needs a restart");
+	}
+
 	private static NotLiveException unknownLoader(Throwable problem) {
 		return new NotLiveException("Mods cannot join with this version of Fabric Loader", problem);
 	}
 
 	/**
-	 * @param gone gets the running mods that the new ones replace
-	 * @return the new mods, with those inside their jars that are needed
+	 * @param added   the new mods, with those inside their jars that are needed
+	 * @param gone    running mods that new ones replace
+	 * @param beside  running mods that stay while a newer copy comes
+	 * @param brought ids that run already, but the loader wants a newer one from a jar inside
+	 * @param renamed ids whose classes have other names than in their files
+	 * @param moved   the new names of classes
 	 */
-	private List<ModCandidateImpl> resolve(Collection<Path> jars, List<ModContainer> loaded, List<ModContainerImpl> gone, boolean again)
-			throws IOException, NotLiveException, ReflectiveOperationException {
+	private record Resolved(List<ModCandidateImpl> added, List<ModContainerImpl> gone, List<ModContainerImpl> beside, Set<String> brought, Set<String> renamed,
+			Map<String, String> moved) {
+	}
+
+	private static Map<String, ModContainer> running(List<ModContainer> loaded) {
 		Map<String, ModContainer> running = new HashMap<>();
 		for (ModContainer mod : loaded) if (!isBuiltIn(mod.getMetadata().getType())) running.put(mod.getMetadata().getId(), mod);
+		return running;
+	}
+
+	/**
+	 * Libraries that cannot make room, because others have them or call them. A newer version of one of them can still
+	 * come: those who run keep the old one, whoever joins from now on gets the new one.
+	 */
+	private static Set<String> newerLibraries(Collection<Path> jars, List<ModContainer> loaded) throws IOException {
+		Map<String, ModContainer> running = running(loaded);
+		Set<String> found = new LinkedHashSet<>();
+		for (Path jar : jars) {
+			List<Arrivals.Packed> packed = Arrivals.packed(Files.readAllBytes(jar));
+			if (packed.isEmpty()) continue;
+			ModContainer mod = running.get(packed.get(0).id());
+			if (mod != null && Arrivals.isNewer(packed.get(0).version(), mod.getMetadata().getVersion()) && canComeTwice(mod) && isNeeded(mod, loaded)) {
+				found.add(mod.getMetadata().getId());
+			}
+		}
+		return found;
+	}
+
+	private static boolean canComeTwice(ModContainer mod) {
+		return !AlwaysOn.isByName(mod.getMetadata().getId()) && mod.getMetadata() instanceof LoaderModMetadata about && about.getLanguageAdapterDefinitions().isEmpty();
+	}
+
+	/** Whether another mod brought it along or calls its code. */
+	private static boolean isNeeded(ModContainer library, List<ModContainer> loaded) throws IOException {
+		if (library.getContainingMod().isPresent()) return true;
+		Set<String> classes = Users.classes(library);
+		if (classes.isEmpty()) return false;
+		for (ModContainer other : loaded) {
+			String id = other.getMetadata().getId();
+			if (other != library && !isBuiltIn(other.getMetadata().getType()) && !AlwaysOn.isByName(id) && Users.uses(other, classes)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private Resolved resolve(Collection<Path> jars, List<ModContainer> loaded, boolean again, Set<String> beside)
+			throws IOException, NotLiveException, ReflectiveOperationException {
+		Map<String, ModContainer> running = running(loaded);
+		Map<String, ModContainer> twice = new HashMap<>(running);
+		// without asking for it, only a newer library comes again
+		if (!again) twice.keySet().retainAll(beside);
+		Arrivals arrivals = new Arrivals(copies, twice, ON_CLASS_PATH, beside);
 		Map<String, Set<ModCandidateImpl>> otherSide = new HashMap<>();
-		Set<String> replaced = new LinkedHashSet<>();
-		List<ModCandidateImpl> all = discover(jars, otherSide, again ? running : Map.of(), replaced);
+		List<ModCandidateImpl> all = discover(arrivals, jars, otherSide);
+		Set<String> coming = new LinkedHashSet<>(arrivals.replaced);
+		coming.addAll(arrivals.beside);
 		// what stays as it is, is shared with the new ones
-		if (!replaced.isEmpty()) all.removeIf(found -> !found.isRoot() && running.containsKey(found.getId()) && !replaced.contains(found.getId()));
+		if (!coming.isEmpty()) all.removeIf(found -> !found.isRoot() && running.containsKey(found.getId()) && !coming.contains(found.getId()));
 		Set<ModCandidateImpl> old = Collections.newSetFromMap(new IdentityHashMap<>());
+		List<ModContainerImpl> gone = new ArrayList<>();
+		List<ModContainerImpl> stay = new ArrayList<>();
 		for (ModContainer mod : running.values()) {
+			String id = mod.getMetadata().getId();
+			if (arrivals.beside.contains(id)) {
+				stay.add((ModContainerImpl) mod);
+				continue;
+			}
 			if (!again) checkNotRunning(mod, all);
-			if (replaced.contains(mod.getMetadata().getId())) gone.add((ModContainerImpl) mod);
+			if (arrivals.replaced.contains(id)) gone.add((ModContainerImpl) mod);
 			else old.add(LoaderAccess.candidate((ModContainerImpl) mod));
 		}
 		all.addAll(old);
@@ -192,15 +260,24 @@ public final class LiveLoader {
 		} catch (ModResolutionException | FormattedException e) {
 			throw NotLiveException.never(shorten(e.getMessage()), e);
 		}
-		Set<String> leaving = new HashSet<>(replaced);
+		Set<String> leaving = new HashSet<>(coming);
 		gone.forEach(mod -> leaving.addAll(mod.getMetadata().getProvides()));
+		stay.forEach(mod -> leaving.addAll(mod.getMetadata().getProvides()));
+		Set<String> brought = new LinkedHashSet<>();
 		for (ModCandidateImpl mod : added) {
-			if (isStaying(mod.getId(), leaving)) throw new NotLiveException("It brings another version of " + mod.getMetadata().getName() + ", which needs a restart");
+			if (isStaying(mod.getId(), leaving)) {
+				ModContainer twin = running.get(mod.getId());
+				if (twin == null || !canComeTwice(twin) || mod.getVersion().compareTo(twin.getMetadata().getVersion()) <= 0) {
+					throw new NotLiveException("It brings another version of " + mod.getMetadata().getName() + ", which needs a restart");
+				}
+				brought.add(mod.getId());
+				continue;
+			}
 			for (String name : mod.getProvides()) {
 				if (isStaying(name, leaving)) throw new NotLiveException(mod.getMetadata().getName() + " replaces " + name + ", which needs a restart");
 			}
 		}
-		return added;
+		return new Resolved(added, List.copyOf(gone), List.copyOf(stay), brought, Set.copyOf(arrivals.renamed), Map.copyOf(arrivals.names));
 	}
 
 	/** Nothing gets replaced without asking for it. */
@@ -208,7 +285,9 @@ public final class LiveLoader {
 		for (ModCandidateImpl one : found) {
 			if (!one.isRoot() || !one.getId().equals(mod.getMetadata().getId())) continue;
 			String running = mod.getMetadata().getName() + " " + mod.getMetadata().getVersion() + " is running already";
-			if (one.getVersion().equals(mod.getMetadata().getVersion())) throw NotLiveException.never(running, null);
+			int order = one.getVersion().compareTo(mod.getMetadata().getVersion());
+			if (order == 0) throw NotLiveException.never(running, null);
+			if (order < 0) throw NotLiveException.never(running + ", which is newer than " + one.getVersion(), null);
 			throw new NotLiveException(running + ", changing to " + one.getVersion() + " needs a restart");
 		}
 	}
@@ -259,10 +338,9 @@ public final class LiveLoader {
 		return type.equals("builtin");
 	}
 
-	private List<ModCandidateImpl> discover(Collection<Path> jars, Map<String, Set<ModCandidateImpl>> otherSide, Map<String, ModContainer> running, Set<String> replaced)
+	private List<ModCandidateImpl> discover(Arrivals arrivals, Collection<Path> jars, Map<String, Set<ModCandidateImpl>> otherSide)
 			throws IOException, NotLiveException, ReflectiveOperationException {
-		Map<Path, Path> originals = new LinkedHashMap<>();
-		for (Path jar : jars) originals.put(copy(jar, running, replaced), jar.toAbsolutePath().normalize());
+		Map<Path, Path> originals = arrivals.copy(jars, MOVED);
 		ModDiscoverer discoverer = new ModDiscoverer(new VersionOverrides(), new DependencyOverrides(FabricLoader.getInstance().getConfigDir()));
 		for (Path copy : originals.keySet()) discoverer.addCandidateFinder(new DirectoryModCandidateFinder(copy.getParent(), false));
 		List<ModCandidateImpl> found;
@@ -280,76 +358,6 @@ public final class LiveLoader {
 		return found;
 	}
 
-	/**
-	 * The same content always gets the same path, so a second try finds the classes of the first one. Only the copy of a
-	 * mod that runs is another one each time.
-	 */
-	private Path copy(Path jar, Map<String, ModContainer> running, Set<String> replaced) throws IOException {
-		byte[] content = Files.readAllBytes(jar);
-		ModContainer old = running.get(id(content));
-		String name = jar.getFileName().toString();
-		String file = name.endsWith(".jar") && !name.startsWith(".") ? name : "mod.jar";
-		int number = old == null ? 0 : NUMBER.incrementAndGet();
-		Path folder = Files.createDirectories(copies.resolve(old == null ? hash(content) : hash(content) + RENAMED + number));
-		try (Stream<Path> known = Files.list(folder)) {
-			Path earlier = known.filter(each -> each.toString().endsWith(".jar")).findFirst().orElse(null);
-			if (earlier != null) return LoaderUtil.normalizeExistingPath(earlier);
-		}
-		Path part = Files.write(folder.resolve("part"), content);
-		if (old != null) {
-			replaced.add(old.getMetadata().getId());
-			Path renamed = folder.resolve("renamed");
-			Renamer.rename(part, renamed, number, inner -> isOwnAndChanged(inner, old, running, replaced));
-			Files.delete(part);
-			part = renamed;
-		}
-		return LoaderUtil.normalizeExistingPath(Files.move(part, folder.resolve(file), StandardCopyOption.ATOMIC_MOVE));
-	}
-
-	/** Whether a jar inside is another one than what runs, and only the replaced mod has it. Then it gets replaced too. */
-	private static boolean isOwnAndChanged(byte[] jar, ModContainer outer, Map<String, ModContainer> running, Set<String> replaced) {
-		try {
-			ModContainer inner = running.get(id(jar));
-			if (inner == null || !isInside(inner, outer)) return false;
-			for (Path file : ((ModContainerImpl) inner).getCodeSourcePaths()) {
-				if (Arrays.equals(Files.readAllBytes(file), jar)) return false;
-			}
-			replaced.add(inner.getMetadata().getId());
-			return true;
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
-		}
-	}
-
-	private static boolean isInside(ModContainer inner, ModContainer outer) {
-		for (Optional<ModContainer> each = inner.getContainingMod(); each.isPresent(); each = each.get().getContainingMod()) {
-			if (each.get().getMetadata().getId().equals(outer.getMetadata().getId())) return true;
-		}
-		return false;
-	}
-
-	/** @return empty if this is no mod, the loader says then what is wrong */
-	private static String id(byte[] jar) throws IOException {
-		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(jar))) {
-			for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
-				if (!entry.getName().equals("fabric.mod.json")) continue;
-				JsonElement id = JsonParser.parseString(new String(zip.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject().get("id");
-				return id == null ? "" : id.getAsString();
-			}
-		} catch (JsonParseException | IllegalStateException | UnsupportedOperationException e) {
-			return "";
-		}
-		return "";
-	}
-
-	private static String hash(byte[] content) {
-		try {
-			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content), 0, 16);
-		} catch (NoSuchAlgorithmException e) {
-			throw new IllegalStateException(e); // every Java has it
-		}
-	}
-
 	/** What the loader would accept at the start, but not later. */
 	private static void check(List<ModContainerImpl> mods) throws NotLiveException, ReflectiveOperationException {
 		Set<String> languages = new HashSet<>(LoaderAccess.adapters().keySet());
@@ -361,6 +369,7 @@ public final class LiveLoader {
 		for (ModContainerImpl mod : mods) {
 			LoaderModMetadata about = mod.getMetadata();
 			if (AlwaysOn.isByName(about.getId()) && !about.getId().equals(KOTLIN)) throw new NotLiveException(about.getName() + " only works from the start of the game");
+			if (CHUNKS.contains(about.getId())) throw new NotLiveException(about.getName() + " replaces how the game keeps its chunks, which would crash an open world");
 			if (about.getEntrypoints("preLaunch").stream().anyMatch(entry -> LOADERS.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
 			if (about.containsCustomValue(COMPONENTS) && FabricLoader.getInstance().isModLoaded(COMPONENTS + "-base")) throw new NotLiveException(about.getName() + " adds components, which only works from the start");
 			if (!about.getOldInitializers().isEmpty()) throw new NotLiveException(about.getName() + " is made for a very old Fabric Loader");
@@ -389,18 +398,24 @@ public final class LiveLoader {
 		} catch (IOException e) {
 			throw new NotLiveException("Its files cannot be read", e);
 		}
-		List<Path> jars = addToClassPath(fresh.mods());
+		List<Path> jars = addToClassPath(fresh);
 		Replacement replacement = new Replacement(fresh.gone());
+		StandIn standIn = new StandIn(fresh);
 		Start first = new Start(fresh, jars);
 		boolean isIn = false;
 		try {
 			replacement.start();
-			enter(fresh, jars, tweaks, first);
+			standIn.leave();
+			enter(fresh, jars, tweaks, first, standIn);
 			isIn = true;
 		} finally {
-			if (!isIn) replacement.undo();
+			if (!isIn) {
+				standIn.undo();
+				replacement.undo();
+			}
 		}
 		REPLACED.addAll(classes);
+		MOVED.putAll(fresh.moved());
 		List<String> problems = replacement.clear();
 		Joined joined = first.run(start);
 		List<String> after = new ArrayList<>(problems);
@@ -425,11 +440,12 @@ public final class LiveLoader {
 		return tweaks;
 	}
 
-	private static List<Path> addToClassPath(List<ModContainerImpl> mods) throws NotLiveException {
+	private static List<Path> addToClassPath(NewMods fresh) throws NotLiveException {
+		List<ModContainerImpl> mods = fresh.mods();
 		for (ModContainerImpl mod : mods) {
-			Path earlier = ON_CLASS_PATH.get(mod.getMetadata().getId());
-			boolean isRenamed = mod.getCodeSourcePaths().stream().allMatch(jar -> String.valueOf(jar.getParent().getFileName()).contains(RENAMED));
-			if (earlier != null && !isRenamed && !mod.getCodeSourcePaths().contains(earlier)) throw new NotLiveException("Another version of " + mod.getMetadata().getName() + " was tried before, this one needs a restart");
+			String id = mod.getMetadata().getId();
+			Path earlier = ON_CLASS_PATH.get(id);
+			if (earlier != null && !fresh.renamed().contains(id) && !mod.getCodeSourcePaths().contains(earlier)) throw new NotLiveException("Another version of " + mod.getMetadata().getName() + " was tried before, this one needs a restart");
 		}
 		List<Path> jars = new ArrayList<>();
 		for (ModContainerImpl mod : mods) {
@@ -443,27 +459,33 @@ public final class LiveLoader {
 	}
 
 	/** They stay off until they have started, because other threads already run into their mixins. */
-	private static void enter(NewMods fresh, List<Path> jars, LateTweaks tweaks, Start start) throws NotLiveException {
+	private static void enter(NewMods fresh, List<Path> jars, LateTweaks tweaks, Start start, StandIn standIn) throws NotLiveException {
+		// a second copy shares the switch of the one that runs, which stays as it is
+		Set<String> first = fresh.ids();
+		fresh.beside().forEach(mod -> first.remove(mod.getMetadata().getId()));
 		for (ModContainerImpl mod : fresh.mods()) {
 			String id = mod.getMetadata().getId();
-			AlwaysOn.MODS.joins(id);
+			boolean isFirst = first.contains(id);
+			if (isFirst) AlwaysOn.MODS.joins(id);
 			mod.getCodeSourcePaths().forEach(jar -> ModOwners.add(jar, mod.getMetadata()));
-			if (!AlwaysOn.MODS.test(id)) Gates.set(id, false);
+			if (isFirst && !AlwaysOn.MODS.test(id)) Gates.set(id, false);
 		}
 		Runnable forget = () -> { };
 		boolean isIn = false;
 		try {
-			forget = LoaderAccess.register(fresh.mods(), fresh.gone());
+			forget = LoaderAccess.register(fresh.mods(), fresh.gone(), fresh.beside());
 			start.open();
-			LateMods.join(fresh.mixins(), jars, tweaks);
+			SwitchBoard.joining();
+			LateMods.join(fresh.mixins(), jars, tweaks, standIn.mixins());
 			isIn = true;
+			standIn.free();
 		} catch (ReflectiveOperationException e) {
 			throw unknownLoader(e);
 		} finally {
 			if (!isIn) {
 				start.close();
 				forget.run();
-				fresh.ids().forEach(AlwaysOn.MODS::leaves);
+				first.forEach(AlwaysOn.MODS::leaves);
 			}
 		}
 	}

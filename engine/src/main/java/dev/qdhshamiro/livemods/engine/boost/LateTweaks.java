@@ -53,6 +53,8 @@ public final class LateTweaks {
 	private final Set<Member> members = new HashSet<>();
 	private final Set<Member> fixed = new HashSet<>();
 	private final Map<String, Set<String>> interfaces = new HashMap<>();
+	/** By enum the values it should have. The file only tells their names, a mixin has to make them. */
+	private final Map<String, Set<String>> values = new HashMap<>();
 
 	/** @param text the whole file */
 	public void read(byte[] text, String namespace) throws NotLiveException {
@@ -87,7 +89,7 @@ public final class LateTweaks {
 		LATE.putAll(flags);
 		for (String target : wanted.getTargets()) {
 			if (!isLoaded(target)) continue;
-			if (!wanted.getEnumExtensions(target).isEmpty()) throw new NotLiveException("It adds a value to " + CodeChanger.shortName(target) + ", which only works at the start");
+			for (var added : wanted.getEnumExtensions(target)) values.computeIfAbsent(target, any -> new HashSet<>()).add(added.getAddedConstant());
 			for (var added : wanted.getInjectedInterfaces(target)) {
 				if (!game.isImplemented(target, added.getInterfaceName())) interfaces.computeIfAbsent(target, any -> new HashSet<>()).add(added.getInterfaceName());
 			}
@@ -191,11 +193,23 @@ public final class LateTweaks {
 	/** Puts the members that need links into a world that already has the new mixins. */
 	void addTo(World world) throws NotLiveException {
 		for (Member member : members) world.widen(member.owner, member.name, member.desc);
+		checkValues(world);
 		for (var each : interfaces.entrySet()) {
 			Shape shape = world.shape(each.getKey());
 			for (String type : each.getValue()) {
 				if (shape == null || !shape.interfaces.contains(type)) {
 					throw new NotLiveException("It makes " + CodeChanger.shortName(each.getKey()) + " a " + CodeChanger.shortName(type) + ", which only works at the start");
+				}
+			}
+		}
+	}
+
+	private void checkValues(World world) throws NotLiveException {
+		for (var each : values.entrySet()) {
+			Shape shape = world.shape(each.getKey());
+			for (String name : each.getValue()) {
+				if (shape == null || shape.slotsWith(name, 'L' + each.getKey() + ';') == null) {
+					throw new NotLiveException("It adds a value to " + CodeChanger.shortName(each.getKey()) + ", which only works at the start");
 				}
 			}
 		}

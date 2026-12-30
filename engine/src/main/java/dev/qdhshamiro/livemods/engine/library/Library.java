@@ -29,6 +29,7 @@ import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 
 import dev.qdhshamiro.livemods.engine.change.Changes;
+import dev.qdhshamiro.livemods.engine.profile.Profiles.Origin;
 import dev.qdhshamiro.livemods.engine.source.Modrinth;
 import dev.qdhshamiro.livemods.engine.source.Release;
 
@@ -165,6 +166,43 @@ public final class Library {
 		return updates;
 	}
 
+	/** @return the SHA-1 of the jars of running mods, by the id of the mod */
+	public Map<String, String> hashes() throws IOException {
+		Map<String, String> hashes = new HashMap<>();
+		running().forEach((sha1, mod) -> hashes.put(mod, sha1));
+		return hashes;
+	}
+
+	/**
+	 * The mods in the folder of another launcher.
+	 *
+	 * @param on      by their id
+	 * @param off     ids of those the player has turned off there
+	 * @param strange files that are no Fabric mods
+	 */
+	public record Folder(Map<String, Origin> on, Set<String> off, List<String> strange) {
+	}
+
+	public static Folder read(Path mods) throws IOException {
+		Folder found = new Folder(new LinkedHashMap<>(), new HashSet<>(), new ArrayList<>());
+		List<Path> files;
+		try (Stream<Path> all = Files.list(mods)) {
+			files = all.filter(file -> file.toString().endsWith(".jar") || isStored(file)).sorted().toList();
+		}
+		for (Path file : files) {
+			try {
+				String id = JarInfo.read(file).id();
+				if (id.equals("livemods")) continue;
+				if (isStored(file)) found.off().add(id);
+				else found.on().put(id, new Origin(sha1(file), file.toAbsolutePath().normalize().toString()));
+			} catch (IOException e) {
+				found.strange().add(file.getFileName().toString());
+			}
+		}
+		found.off().removeAll(found.on().keySet());
+		return found;
+	}
+
 	/** Ids of the mods with a jar in the folder, by the SHA-1 of that jar. */
 	private synchronized Map<String, String> running() throws IOException {
 		Map<String, String> ids = new LinkedHashMap<>();
@@ -182,7 +220,7 @@ public final class Library {
 		return ids;
 	}
 
-	private static String sha1(Path file) throws IOException {
+	static String sha1(Path file) throws IOException {
 		try (InputStream in = Files.newInputStream(file); DigestInputStream digest = new DigestInputStream(in, MessageDigest.getInstance("SHA-1"))) {
 			digest.transferTo(OutputStream.nullOutputStream());
 			return HexFormat.of().formatHex(digest.getMessageDigest().digest());

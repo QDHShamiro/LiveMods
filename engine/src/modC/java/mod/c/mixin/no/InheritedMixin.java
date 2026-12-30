@@ -9,7 +9,7 @@ import mini.game.Room;
 @Mixin(Room.class)
 abstract class InheritedMixin extends Body {
 	@Override
-	public String toString() {
-		return "room";
+	public int hashCode() {
+		return 4;
 	}
 }

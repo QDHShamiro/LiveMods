@@ -32,8 +32,13 @@ final class ProfilesTab implements Tab {
 	public void draw(Ui ui, Area area) {
 		String label = "Save what is on now";
 		float width = ui.buttonWidth(Icon.SAVE, label);
-		boolean save = ui.field("field:profile", new Area(area.x(), area.y(), area.width() - width - 4, Look.ROW), name, null, "Name, for example PvP", false, true);
-		save |= ui.button("profile/save", area.right() - width, area.y(), Icon.SAVE, label, name.text().isBlank() ? Style.NORMAL : Style.MAIN);
+		String other = "From a launcher";
+		boolean isWide = area.width() - width - ui.buttonWidth(Icon.FOLDER, other) - 8 >= Menu.FIELD;
+		float right = area.right() - (isWide ? ui.buttonWidth(Icon.FOLDER, other) : Look.ROW);
+		if (isWide ? ui.button("profile/load", right, area.y(), Icon.FOLDER, other, Style.NORMAL) : ui.iconButton("profile/load", right, area.y(), Icon.FOLDER, other)) menu.show(new LauncherDialog(menu));
+		right -= 4;
+		boolean save = ui.field("field:profile", new Area(area.x(), area.y(), right - area.x() - width - 4, Look.ROW), name, null, "Name, for example PvP", false, true);
+		save |= ui.button("profile/save", right - width, area.y(), Icon.SAVE, label, name.text().isBlank() ? Style.NORMAL : Style.MAIN);
 		if (save && name.text().isBlank()) ui.focus("field:profile");
 		else if (save) {
 			desk.save(name.text().strip());
@@ -42,7 +47,7 @@ final class ProfilesTab implements Tab {
 		Area list = area.withoutTop(Look.ROW + Look.GAP + 2);
 		List<Profile> profiles = desk.profiles();
 		if (profiles.isEmpty()) {
-			List<String> lines = ui.wrap(Font.BODY, "Turn your mods on and off the way you want them, then save that here. A profile can also go on by itself when you join a server.", Math.min(330, list.width()), 5);
+			List<String> lines = ui.wrap(Font.BODY, "Turn your mods on and off the way you want them, then save that here. Or load a profile of another launcher, its mods join while you play. A profile can also go on by itself when you join a server.", Math.min(330, list.width()), 7);
 			for (int i = 0; i < lines.size(); i++) ui.text(Font.BODY, lines.get(i), list.x(), list.y() + 10 + i * 11, Look.MUTED);
 			return;
 		}
@@ -62,9 +67,12 @@ final class ProfilesTab implements Tab {
 		float y = row.y() + (ROW - Look.ROW) / 2;
 		float x = row.right() - 8 - Look.ROW;
 		if (ui.iconButton(id + "/more", x, y, Icon.MORE, "Servers, save again, delete")) menu.show(new ProfileDetails(menu, profile.name()));
+		boolean busy = desk.isBusy(id);
 		String label = active ? "On" : "Turn on";
 		x -= ui.buttonWidth(active ? Icon.CHECK : null, label) + 4;
-		if (active) {
+		if (busy) {
+			menu.dots(ui, x + 12, row.middle());
+		} else if (active) {
 			ui.icon(Icon.CHECK, x + 8, row.middle(), Look.GREEN);
 			ui.text(Font.BODY, label, x + 21, row.middle(), Look.MUTED);
 		} else if (ui.button(id, x, y, null, label, Style.MAIN)) {
@@ -72,7 +80,8 @@ final class ProfilesTab implements Tab {
 		}
 		float room = x - row.x() - 18;
 		ui.text(Font.BOLD, profile.name(), row.x() + 9, row.y() + 12, room, Look.TEXT);
+		int missing = desk.missing(profile).size();
 		String servers = profile.servers().isEmpty() ? "" : ", by itself on " + String.join(", ", profile.servers());
-		ui.text(Font.SMALL, profile.on().size() + " on, " + profile.off().size() + " off" + servers, row.x() + 9, row.y() + 25, room, Look.MUTED);
+		ui.text(Font.SMALL, profile.on().size() + " on, " + profile.off().size() + " off" + (missing == 0 ? "" : ", " + missing + " to get") + servers, row.x() + 9, row.y() + 25, room, Look.MUTED);
 	}
 }

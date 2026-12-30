@@ -229,6 +229,7 @@ public final class Changes {
 	 * @return with the mods that failed at their start as missing
 	 */
 	public Outcome replace(NewMods found, List<Move> moved) throws NotLiveException {
+		if (found.gone().isEmpty()) return add(found, moved); // it came beside the one that runs
 		List<Move> leaving = found.gone().stream().map(mod -> jarOf(mod.getMetadata().getId())).flatMap(Optional::stream)
 				.filter(jar -> !found.jars().contains(jar) && !journal.pending().containsKey(jar))
 				.map(jar -> new Move(name(jar), freeName(REMOVED, jar.getFileName().toString()))).toList();

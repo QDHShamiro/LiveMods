@@ -3,15 +3,18 @@ package dev.qdhshamiro.livemods.engine.boost;
 import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandles.Lookup;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -35,10 +38,12 @@ import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.mixin.FabricUtil;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.spongepowered.asm.mixin.injection.throwables.InjectionError;
+import org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException;
 import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.transformers.MixinClassWriter;
 import org.spongepowered.asm.util.asm.MarkerNode;
 
+import dev.qdhshamiro.livemods.engine.gate.GateExtension;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
@@ -55,6 +60,13 @@ final class Reshaper {
 			MethodType.methodType(CallSite.class, Lookup.class, String.class, MethodType.class, String.class, String.class).toMethodDescriptorString(), false);
 	private static final Handle CREATED = new Handle(Opcodes.H_INVOKESTATIC, Type.getInternalName(Links.class), "created",
 			MethodType.methodType(CallSite.class, Lookup.class, String.class, MethodType.class, String.class, String.class).toMethodDescriptorString(), false);
+	/**
+	 * What Java writes for everything. An own version of a class may only be faster or read better, so where the game asks
+	 * for it by the name of the class, it gets that one, and Java itself goes on with its own.
+	 */
+	private static final Set<String> SHORTCUTS = Set.of("toString()Ljava/lang/String;", "removeIf(Ljava/util/function/Predicate;)Z",
+			"forEach(Ljava/util/function/Consumer;)V", "spliterator()Ljava/util/Spliterator;", "stream()Ljava/util/stream/Stream;",
+			"parallelStream()Ljava/util/stream/Stream;", "toArray()[Ljava/lang/Object;", "toArray([Ljava/lang/Object;)[Ljava/lang/Object;");
 	private static final int NOT_FORWARDED = Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE;
 	private static final int ADDED = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC;
 
@@ -72,6 +84,18 @@ final class Reshaper {
 	private final Map<String, List<String>> filling = new HashMap<>();
 	/** The ones of them that every object would have gone through. */
 	private final List<Missed> filled = new ArrayList<>();
+	/** By mixin the hooks in the constructors that old objects have missed for good. */
+	private final Map<String, List<String>> lost = new HashMap<>();
+	/** By mixin the hooks that could run now if a world has opened without them, see {@link MissedOpening}. */
+	private final Map<String, List<String>> opening = new HashMap<>();
+	private final Map<String, Missed> opened = new HashMap<>();
+	private MissedOpening.Order openingOrder;
+	/** For the class that starts the game, see {@link MissedMain}. */
+	private final Map<MethodNode, MissedStart.Hook> first = new LinkedHashMap<>();
+	/** By mixin the hooks in what the game runs once at its start, see {@link MissedBoot}. */
+	private final Map<String, List<String>> boot = new HashMap<>();
+	private final Map<String, Missed> booted = new HashMap<>();
+	private Map<String, Integer> bootOrder = Map.of();
 	/** What the new mods do when the class starts, null if there is nothing to do. */
 	private MissedStart start;
 	/** What prepares the added fields of an object, null if there is nothing to do. */
@@ -80,8 +104,14 @@ final class Reshaper {
 	private final InsnList preparation = new InsnList();
 	private Slots slots;
 	private byte[] newCode;
+	/** See {@link #asLoaded()}. */
+	private ClassNode asLoaded;
 
-	private record Missed(String name, String desc, String mod) {
+	/** @param turn see {@link LateObjects.Missed} */
+	private record Missed(String name, String desc, String mod, int turn) {
+		Missed at(int turn) {
+			return new Missed(name, desc, mod, turn);
+		}
 	}
 
 	/** @param isNew whether a class belongs to the new mods */
@@ -110,11 +140,15 @@ final class Reshaper {
 		return writer.toByteArray();
 	}
 
-	/** Step 1: finds out what the class would look like and what is new. */
-	void merge(LateMixins mixin) throws NotLiveException {
+	/**
+	 * Step 1: finds out what the class would look like and what is new.
+	 *
+	 * @param leaves whether a mod without a switch goes out of the class
+	 */
+	void merge(LateMixins mixin, boolean leaves) throws NotLiveException {
 		ClassNode file = members.raw(shape.loaded.name);
 		members.know(shape.loaded);
-		if (mixins.isEmpty()) { // only here because of what a child gets
+		if (mixins.isEmpty() && !leaves) { // only here because of what a child gets
 			accept(mixin, read(shape.complete, ClassReader.EXPAND_FRAMES));
 			return;
 		}
@@ -125,12 +159,24 @@ final class Reshaper {
 		// on top of the old copy, mixins would find places taken, so only the whole class new will do
 		boolean replaces = mixin.hasRetired(node);
 		if (replaces) mixin.removeRetired(node);
-		NotLiveException problem = layer(mixin, node);
 		SortedSet<IMixinInfo> all = mixin.mixinsFor(shape.type.getName());
-		if (replaces || all.size() > mixins.size()) {
+		Rebuild rebuild = replaces || all.size() > mixins.size() ? new Rebuild(shape, mixin, all, mixins) : null;
+		NotLiveException problem = null;
+		if (!mixins.isEmpty()) {
+			try {
+				problem = layer(mixin, node);
+			} catch (NotLiveException e) {
+				if (rebuild == null) throw e;
+				// what the others have made of the class is in the way, so it only shows on a clean one what to prepare
+				problem = e;
+				node = rebuild.before();
+				layer(mixin, node);
+			}
+		}
+		if (rebuild != null) {
 			Map<String, List<Hook>> layered = HookRegistry.all();
 			try {
-				node = rebuild(new Rebuild(shape, mixin, all, mixins), node, untouched);
+				node = rebuild(rebuild, node, untouched);
 			} catch (NotLiveException e) {
 				if (replaces) throw e;
 				if (problem != null) {
@@ -183,8 +229,8 @@ final class Reshaper {
 		try {
 			mixin.apply(node, mixins);
 		} catch (NotLiveException e) {
-			// this one comes at the very end, when everything to prepare is there already
-			if (!(e.getCause() instanceof InjectionError)) throw e;
+			// hooks have their turn at the very end, when everything to prepare is there already
+			if (!(e.getCause() instanceof InjectionError || e.getCause() instanceof InvalidInjectionException)) throw e;
 			problem = e;
 		}
 		node.methods.remove(probe);
@@ -212,13 +258,28 @@ final class Reshaper {
 	private void accept(LateMixins mixin, ClassNode node) throws NotLiveException {
 		List<FieldNode> added = new ArrayList<>();
 		if (!tooLate.isEmpty()) findMissed(node);
+		if (!opening.isEmpty()) {
+			find(node, opening, opened);
+			openingOrder = MissedOpening.order(shape.type, node, opened::containsKey);
+		}
+		if (!boot.isEmpty()) {
+			find(node, boot, booted);
+			bootOrder = MissedBoot.order(node, booted::containsKey);
+			// they run before their mod is on, and the game never calls them
+			for (MethodNode method : node.methods) {
+				if (bootOrder.containsKey(method.name + method.desc)) GateExtension.open(method);
+			}
+		}
 		if (start != null) start.look(node, hooks(node));
+		if (MissedMain.isStartOfGame(shape.loaded.name)) openFirst(node);
 		for (FieldNode field : node.fields) {
 			if (Members.field(shape.loaded, field.name, field.desc) == null && shape.slotsWith(field.name, field.desc) == null) added.add(field);
 		}
 		if (!added.isEmpty()) {
-			findFilled(node);
-			shape.slots.add(slots = new Slots(added, !filled.isEmpty()));
+			List<Set<String>> constructors = findFilled(node);
+			Map<String, Lacking.Needs> lacking = findLacking(node, constructors, added);
+			shape.lacking.putAll(lacking);
+			shape.slots.add(slots = new Slots(added, !filled.isEmpty() || !lacking.isEmpty()));
 		}
 		for (String type : node.interfaces) addInterface(type);
 		for (MethodNode method : node.methods) {
@@ -235,6 +296,15 @@ final class Reshaper {
 					&& Members.method(node, method.name, method.desc) == null) throw new NotLiveException("It removes " + method.name + " from " + name());
 		}
 		shape.complete = write(node);
+	}
+
+	/** The mods are still off when these run, and main never will again. */
+	private void openFirst(ClassNode node) {
+		Map<String, MissedStart.Hook> hooks = hooks(node);
+		for (MethodNode hook : MissedMain.atHead(node, hooks::containsKey)) {
+			GateExtension.open(hook);
+			first.put(hook, hooks.get(hook.name + hook.desc));
+		}
 	}
 
 	private String name() {
@@ -292,16 +362,40 @@ final class Reshaper {
 	private void check(IMixinInfo mixin) throws NotLiveException {
 		ClassNode node = mixin.getClassNode(ClassReader.SKIP_DEBUG);
 		for (MethodNode method : node.methods) {
+			if (MissedOpening.canRun(shape.type, method)) note(opening, mixin, method);
+			if (MissedBoot.canRun(shape.type, method)) note(boot, mixin, method);
+			String once = LateObjects.calledOnce(shape.type);
+			if (once != null && mentions(method, once)) {
+				if (LateObjects.canWaitForCall(method, once)) note(tooLate, mixin, method);
+				else skipped.add(new MissedStart.Hook(modOf(mixin), method.name));
+			}
 			if (!mentions(method, "<init>") || LateObjects.isOver(node, method)) continue;
 			if (LateObjects.isThereForGood(shape.type)) {
-				if (LateObjects.canWait(method)) note(tooLate, mixin, method);
-				else skipped.add(new MissedStart.Hook(modOf(mixin), method.name));
-			} else if (LateObjects.fills(node, method, isNew)) {
+				if (LateObjects.canWait(method, kept(method.desc))) {
+					note(tooLate, mixin, method);
+				} else {
+					skipped.add(new MissedStart.Hook(modOf(mixin), method.name));
+					note(lost, mixin, method);
+				}
+			} else if (LateObjects.fills(node, method, kept(method.desc), members, isNew)) {
 				note(filling, mixin, method);
-			} else if (LateObjects.comesAndGoes(shape.type) && LateObjects.canComeLate(node, method, isNew)) {
+			} else if (LateObjects.comesAndGoes(shape.type) && LateObjects.canComeLate(node, method, kept(method.desc), members, isNew)) {
 				note(tooLate, mixin, method);
+			} else {
+				note(lost, mixin, method);
 			}
 		}
+	}
+
+	/** @return for each argument of a hook in a constructor the field that still has it, or null */
+	private List<KeptField> kept(String hook) {
+		return KeptField.of(asLoaded(), hook);
+	}
+
+	/** The class with the code that has made the old objects. */
+	private ClassNode asLoaded() {
+		if (asLoaded == null) asLoaded = read(shape.original, ClassReader.SKIP_DEBUG);
+		return asLoaded;
 	}
 
 	private static void note(Map<String, List<String>> hooks, IMixinInfo mixin, MethodNode hook) {
@@ -331,22 +425,54 @@ final class Reshaper {
 		List<MissedStart.Hook> lost = find(node, tooLate, hooks);
 		if (LateObjects.isThereForGood(shape.type)) skipped.addAll(lost);
 		for (MethodNode constructor : node.methods) {
-			if (constructor.name.equals("<init>")) hooksIn(node, constructor, hooks).forEach(name -> missed.add(hooks.remove(name)));
+			if (!LateObjects.isOnlyAtTheStart(shape.type, constructor)) continue;
+			LateObjects.Turns turns = new LateObjects.Turns(shape.type, constructor);
+			for (AbstractInsnNode insn : constructor.instructions) {
+				turns.pass(insn);
+				called(node, insn, name -> {
+					Missed hook = hooks.remove(name);
+					if (hook != null) missed.add(hook.at(turns.now()));
+				});
+			}
 		}
 	}
 
-	/** Nobody knows which constructor has made an old object. So only what all of them do is sure. */
-	private void findFilled(ClassNode node) {
+	/** @param found gets name and desc. Of several hooks around the same call, each one is handed to the one further out */
+	private static void called(ClassNode node, AbstractInsnNode insn, Consumer<String> found) {
+		if (insn instanceof MethodInsnNode call && call.owner.equals(node.name)) found.accept(call.name + call.desc);
+		if (!(insn instanceof InvokeDynamicInsnNode dynamic)) return;
+		for (Object value : dynamic.bsmArgs) {
+			if (!(value instanceof Handle handle) || !handle.getOwner().equals(node.name) || !handle.getName().startsWith("mixinextras$bridge$")) continue;
+			for (AbstractInsnNode inner : Members.method(node, handle.getName(), handle.getDesc()).instructions) called(node, inner, found);
+		}
+	}
+
+	/**
+	 * Nobody knows which constructor has made an old object. So only what all of them do is sure.
+	 *
+	 * @return for each of them the hooks that fill fields
+	 */
+	private List<Set<String>> findFilled(ClassNode node) {
 		Map<String, Missed> hooks = new HashMap<>();
 		find(node, filling, hooks);
-		Set<String> all = null;
+		List<Set<String>> constructors = new ArrayList<>();
 		for (MethodNode constructor : node.methods) {
 			if (!constructor.name.equals("<init>") || startOfParent(constructor) == null) continue;
-			Set<String> here = hooksIn(node, constructor, hooks);
-			if (all == null) all = here;
-			else all.retainAll(here);
+			constructors.add(hooksIn(node, constructor, hooks));
 		}
-		if (all != null) all.forEach(name -> filled.add(hooks.get(name)));
+		if (constructors.isEmpty()) return constructors;
+		Set<String> all = new LinkedHashSet<>(constructors.get(0));
+		constructors.forEach(all::retainAll);
+		all.forEach(name -> filled.add(hooks.get(name)));
+		return constructors;
+	}
+
+	private Map<String, Lacking.Needs> findLacking(ClassNode node, List<Set<String>> constructors, List<FieldNode> added) {
+		Map<String, Missed> hooks = new HashMap<>();
+		find(node, lost, hooks);
+		Set<String> sure = filled.stream().map(each -> each.name + each.desc).collect(Collectors.toSet());
+		Set<String> fields = added.stream().filter(field -> (field.access & Opcodes.ACC_STATIC) == 0).map(field -> field.name + field.desc).collect(Collectors.toSet());
+		return new Lacking(node, fields).find(hooks.keySet(), sure, constructors);
 	}
 
 	/** @return name and desc of those that the constructor calls */
@@ -382,7 +508,7 @@ final class Reshaper {
 				String hook = mixin.getClassName().equals(Rebuild.mixinOf(method.visibleAnnotations)) ? Names.hook(method.name, names) : null;
 				if (!mine.contains(hook)) continue;
 				found.add(hook);
-				hooks.put(method.name + method.desc, new Missed(method.name, method.desc, modOf(mixin)));
+				hooks.put(method.name + method.desc, new Missed(method.name, method.desc, modOf(mixin), 0));
 			}
 			for (String name : mine) {
 				if (!found.contains(name)) lost.add(new MissedStart.Hook(modOf(mixin), name));
@@ -410,6 +536,7 @@ final class Reshaper {
 		shape.interfaces.add(type);
 		ClassNode node = members.raw(type);
 		if (node == null) throw new NotLiveException(CodeChanger.shortName(type) + " is missing");
+		for (MethodNode method : node.methods) shape.duckMethods.add(method.name + method.desc);
 		for (String parent : node.interfaces) addInterface(parent);
 	}
 
@@ -426,6 +553,7 @@ final class Reshaper {
 		// every child that Java makes objects of has to have its own anyway
 		if (inherited.has(Opcodes.ACC_ABSTRACT) && (shape.loaded.access & Opcodes.ACC_ABSTRACT) != 0) return;
 		ClassNode parent = inherited.owner();
+		if (parent.name.startsWith("java/") && SHORTCUTS.contains(method.name + method.desc)) return;
 		boolean isInterface = (parent.access & Opcodes.ACC_INTERFACE) != 0;
 		if (parent.name.startsWith("java/") || inherited.has(NOT_FORWARDED) || !inherited.has(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)
 				|| isInterface && !isOnlyIn(parent.name, shape.loaded.name, method.name, method.desc)) throw tooLateFor(method.name);
@@ -494,6 +622,8 @@ final class Reshaper {
 		if (start != null) start.open(complete);
 		for (MethodNode method : complete.methods) {
 			if (method.name.equals(MissedStart.METHOD)) continue;
+			Lacking.Needs needs = shape.lacking.get(method.name + method.desc);
+			if (needs != null) needs.close(method, shape.loaded.name);
 			Shape.Added added = shape.added(method.name, method.desc);
 			if (added == null) {
 				Shape.Added own = shape.forwards.get(method.name + method.desc);
@@ -615,10 +745,45 @@ final class Reshaper {
 		return hooks(missed);
 	}
 
+	/** @return what has to run once the mods are on, if a world is open then */
+	List<MissedOpening.Hook> opening() throws ReflectiveOperationException {
+		List<MissedOpening.Hook> hooks = new ArrayList<>();
+		if (openingOrder == null) return hooks;
+		for (String each : openingOrder.early()) hooks.add(opening(opened.get(each), true));
+		for (String each : openingOrder.late()) hooks.add(opening(opened.get(each), false));
+		return hooks;
+	}
+
+	/** @return what has to run before the new mods start, because main has run without them */
+	List<MissedMain.Hook> first() throws ReflectiveOperationException {
+		List<MissedMain.Hook> hooks = new ArrayList<>();
+		for (var each : first.entrySet()) {
+			MethodNode code = each.getKey();
+			hooks.add(new MissedMain.Hook(each.getValue(), name(), shape.find(shape.added(code.name, code.desc))));
+		}
+		return hooks;
+	}
+
+	/** @return what has to run before the mods start */
+	List<MissedBoot.Hook> boot() throws ReflectiveOperationException {
+		List<MissedBoot.Hook> hooks = new ArrayList<>();
+		for (Map.Entry<String, Integer> each : bootOrder.entrySet()) {
+			Missed hook = booted.get(each.getKey());
+			hooks.add(new MissedBoot.Hook(new MissedStart.Hook(hook.mod, hook.name), name(), shape.find(shape.added(hook.name, hook.desc)), each.getValue()));
+		}
+		return hooks;
+	}
+
+	private MissedOpening.Hook opening(Missed hook, boolean isEarly) throws ReflectiveOperationException {
+		return new MissedOpening.Hook(new MissedStart.Hook(hook.mod, hook.name), shape.type, shape.find(shape.added(hook.name, hook.desc)), isEarly);
+	}
+
 	private List<LateObjects.Missed> hooks(List<Missed> names) throws ReflectiveOperationException {
 		List<LateObjects.Missed> hooks = new ArrayList<>();
 		for (Missed each : names) {
-			hooks.add(new LateObjects.Missed(Gates.gateOf(each.mod), shape.type, name() + '.' + each.name, shape.find(shape.added(each.name, each.desc))));
+			List<Field> kept = new ArrayList<>();
+			for (KeptField field : kept(each.desc)) kept.add(field == null ? null : field.open(shape.type));
+			hooks.add(new LateObjects.Missed(Gates.gateOf(each.mod), shape.type, each.turn, name() + '.' + each.name, shape.find(shape.added(each.name, each.desc)), kept));
 		}
 		return hooks;
 	}

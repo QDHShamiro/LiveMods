@@ -68,7 +68,7 @@ class MenuTest {
 				tab(page);
 				stage.frame(stage.last.width() / 2, stage.last.height() / 2);
 			}
-			for (Dialog dialog : List.of(new ModDetails(stage.menu, mod(A)), new ProjectDetails(stage.menu, stage.projects.get(1)), new ProfileDetails(stage.menu, stage.desk.profiles().get(0).name()))) {
+			for (Dialog dialog : List.of(new ModDetails(stage.menu, mod(A)), new ProjectDetails(stage.menu, stage.projects.get(1)), new ProfileDetails(stage.menu, stage.desk.profiles().get(0).name()), new LauncherDialog(stage.menu))) {
 				stage.menu.show(dialog);
 				stage.frame(stage.last.width() / 2, stage.last.height() / 2);
 				if (size[0] >= 640) {
@@ -77,6 +77,30 @@ class MenuTest {
 			}
 			stage.menu.close();
 		}
+	}
+
+	/** The mods of another launcher come into the running game, what it does not have goes off. */
+	@Test
+	void aProfileOfAnotherLauncherIsLoaded() throws IOException, InterruptedException {
+		Path mods = Files.createDirectories(temp.resolve("other/PvP/mods"));
+		for (String name : List.of("k-one", "k-two")) {
+			try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(mods.resolve(name + ".jar")))) {
+				zip.putNextEntry(new ZipEntry("fabric.mod.json"));
+				zip.write(("{\"schemaVersion\": 1, \"id\": \"" + name + "\", \"version\": \"1\"}").getBytes());
+			}
+		}
+		stage.menu.drop(List.of(mods.getParent()));
+		stage.settle(-1, -1); // the question slides in
+		stage.click("Add");
+		look();
+		assertTrue(stage.desk.missing(stage.desk.profiles().get(0)).isEmpty());
+		assertTrue(Gates.isOn("k-one") && Gates.isOn("k-two"));
+		assertFalse(Gates.isOn(A));
+		assertEquals("PvP", stage.desk.profiles().get(0).name());
+		assertTrue(stage.desk.isActive(stage.desk.profiles().get(0)));
+		assertTrue(stage.shows("2 mods came into the game"));
+		stage.desk.load(mods, "PvP");
+		assertEquals(1, stage.desk.profiles().size(), "the same folder is the same profile");
 	}
 
 	private Desk.Mod mod(String id) {

@@ -20,6 +20,8 @@ import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
 /** Turns mods off and on. Belongs to the main thread of the game, between two ticks. */
 public final class SwitchBoard {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
+	/** From this many nanoseconds on the player notices a step of switching, the log says which one it was. */
+	private static final long NOTICED = 50_000_000;
 	private static final List<Part> PARTS = new CopyOnWriteArrayList<>();
 	private static ModGraph graph;
 
@@ -27,8 +29,20 @@ public final class SwitchBoard {
 	public interface Part {
 		String name();
 
+		/** New mods are about to come into the running game, nothing has changed yet. */
+		default void joining() throws ReflectiveOperationException {
+		}
+
 		/** New mods came into the running game and have their first moment next. */
 		default void starting(BitSet gates) throws ReflectiveOperationException {
+		}
+
+		/**
+		 * New mods in the running game have done what they do at one of the moments of a start.
+		 *
+		 * @param key the name of the entrypoints that have just run, like {@code main}
+		 */
+		default void started(BitSet gates, String key) throws ReflectiveOperationException {
 		}
 
 		/** New mods have just had their first moment in the running game. They are still off and go on next. */
@@ -115,7 +129,7 @@ public final class SwitchBoard {
 		List<String> problems = new ArrayList<>();
 		long start = System.nanoTime();
 		if (!mods.isEmpty()) {
-			SafetyNet.changed(mods);
+			attempt("the safety net", problems, () -> SafetyNet.changed(mods));
 			BitSet gates = gatesOf(mods);
 			if (!on) PARTS.forEach(part -> attempt(part.name(), problems, () -> part.beforeOff(gates)));
 			mods.forEach(mod -> Gates.set(mod, on));
@@ -125,6 +139,11 @@ public final class SwitchBoard {
 		return new SwitchResult(mods, on, System.nanoTime() - start, List.copyOf(problems));
 	}
 
+	/** New mods are about to come into the running game. They also do if a part has a problem with that. */
+	public static void joining() {
+		PARTS.forEach(part -> attempt(part.name(), new ArrayList<>(), part::joining));
+	}
+
 	/**
 	 * New mods came into the running game and start next.
 	 *
@@ -132,6 +151,15 @@ public final class SwitchBoard {
 	 */
 	public static List<String> starting(Set<String> mods) {
 		return tell(mods, Part::starting);
+	}
+
+	/**
+	 * All entrypoints of new mods with this key have run.
+	 *
+	 * @return what went wrong, empty if everything worked
+	 */
+	public static List<String> started(Set<String> mods, String key) {
+		return tell(mods, (part, gates) -> part.started(gates, key));
 	}
 
 	/**
@@ -200,11 +228,14 @@ public final class SwitchBoard {
 
 	/** One broken mod must not keep the others from switching. */
 	private static void attempt(String name, List<String> problems, Step step) {
+		long start = System.nanoTime();
 		try {
 			step.run();
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			LOG.error("Switching {} failed", name, e);
 			problems.add(name + ": " + e);
 		}
+		long took = System.nanoTime() - start;
+		if (took >= NOTICED) LOG.info("Switching {} took {} ms", name, took / 1_000_000);
 	}
 }

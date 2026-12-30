@@ -44,13 +44,19 @@ OLD, NEW = "0.19.5", "0.20.1"
 # the Java and the loader for each version of Minecraft
 GAMES = {"1.20.1": (17, OLD), "1.21.1": (21, OLD), "1.21.4": (21, OLD), "1.21.8": (21, OLD), "1.21.11": (21, OLD), "26.1.2": (25, OLD), "26.2": (25, NEW),
          "26.4.1": (25, NEW)}
-POPULAR = ("1.21.11", "26.4.1")
-PARTS = 10
+# how many computers share the popular mods: GitHub runs 20 at once, and 26.4.1 takes longer to start
+PARTS = {"1.21.11": 9, "26.4.1": 11}
 GAMES_AT_ONCE = 3
 ENDED = "the game ended when it was added"
 # a mod that came inside of another one
 RUNS = "is running already"
+# the test prints it before it turns the first mod off
+TOUCHED = "LiveMods test: from here on mods go off and on"
 # what the loader brings itself, or the test
+# the same broken pack.mcmeta is reported for every section that the game reads from it
+METADATA = r"(Couldn't load \S+) \w+ (metadata)"
+# the two checks of the game against drawing from another thread, which one stops the thread depends on the moment
+OFF_THREAD = r"Close the existing render pass before performing additional commands|Rendersystem called from wrong thread"
 BUILT_IN = r"minecraft|java|fabricloader|fabric|fabric-api.*|fabric-.*-v\d+|mixinextras|livemods.*"
 # projects with another name than their mod
 NAMES = {"cloth-config2": "cloth-config", "yet_another_config_lib_v3": "yacl", "yet_another_config_lib": "yacl", "player_animation_library": "playeranimationlibrary"}
@@ -97,12 +103,23 @@ def plan(options):
         plays = [{"minecraft": minecraft, "name": f"{number}", "wanted": "--mods " + " ".join(word for word in words if word not in ASKED),
                   "kinds": " ".join(kind for kind in ASKED if kind in words) or " ".join(KINDS)} for number, (minecraft, *words) in enumerate(lines, 1)]
     else:
-        plays = [{"minecraft": minecraft, "name": f"{part}", "wanted": f"--count 200 --part {part}/{PARTS}", "kinds": " ".join(KINDS)}
-                 for part in range(1, PARTS + 1) for minecraft in POPULAR]
+        plays = [{"minecraft": minecraft, "name": f"{part}", "wanted": f"--count 200 --part {part}/{parts}", "kinds": " ".join(KINDS)}
+                 for minecraft, parts in PARTS.items() for part in range(1, parts + 1)]
     for play in plays:
         play["java"], play["loader"] = GAMES[play["minecraft"]]
     print("games=" + json.dumps(sorted({play["minecraft"] for play in plays})))
     print("plays=" + json.dumps(plays))
+
+
+def named(name):
+    """The project with this name in its web address. A wrong one must not end the test of all others."""
+    try:
+        return ask(f"project/{name}")["id"]
+    except urllib.error.HTTPError as problem:
+        if problem.code != 404:
+            raise
+        print(f"no mod is called {name}", flush=True)
+        return None
 
 
 def project_of(mod):
@@ -152,7 +169,7 @@ def fetch(minecraft, options):
     share, parts = map(int, options.part.split("/"))
     index = read(INDEX, {})
     facets = [["project_type:mod"], ["categories:fabric"], [f"versions:{minecraft}"], ["client_side:required", "client_side:optional"]]
-    wanted = [ask(f"project/{name}")["id"] for name in options.mods] or [
+    wanted = [found for found in map(named, options.mods) if found] or [
         hit["project_id"] for offset in range(0, options.count, 100)
         for hit in ask("search", facets=facets, index="downloads", limit=min(100, options.count - offset), offset=offset)["hits"]][share - 1::parts]
     todo = [(project, True) for project in wanted]
@@ -174,8 +191,12 @@ def fetch(minecraft, options):
         needs = [entry["project_id"] for entry in version["dependencies"] if entry["dependency_type"] == "required" and entry["project_id"]]
         with zipfile.ZipFile(jar) as content:
             mod = json.loads(content.read("fabric.mod.json"), strict=False)
-            known = {name for entry in index.values() for name in (entry["mod"], *entry["brings"])} | set(brings := list(inside(content)))
-        needs += [need for need in map(project_of, set(mod.get("depends", {})) - known) if need and need not in needs]
+            brings = list(inside(content))
+        known = {entry["mod"]: other for other, entry in index.items()}
+        for name in sorted(set(mod.get("depends", {})) - set(brings)):
+            need = known.get(name) or project_of(name)
+            if need and need not in (project, *needs):
+                needs.append(need)
         index[project] = {"title": about["title"], "slug": about["slug"], "mod": mod["id"], "version": version["version_number"],
                           "jar": jar.name, "needs": needs, "brings": brings + mod.get("provides", []), "popular": popular}
         before = version_before(versions, version) if popular and options.mods else None
@@ -215,11 +236,15 @@ def play(index, projects, kind, options, place):
     else:
         command += ["--join"] if kind == "join" else ["--join-world"] if kind == "world" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
     if options.screens and kind != "join":
-        command = ["xvfb-run", "-n", str(98 + place), "-s", "-screen 0 1280x720x24", *command]
-    (folder / "output.log").unlink(missing_ok=True)
+        command = ["xvfb-run", "-a", "-n", str(100 + 20 * place), "-s", "-screen 0 1280x720x24", *command]
+    log = folder / "output.log"
+    log.unlink(missing_ok=True)
     (folder / "livemods" / "crashed.json").unlink(missing_ok=True)  # else a mod that was there when another one crashed never gets its turn
-    subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return read(folder / "report.json", [] if kind == "toggle" else {}), folder / "output.log"
+    for _ in range(2):
+        subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if log.exists():  # else there was no screen for it
+            break
+    return read(folder / "report.json", [] if kind == "toggle" else {}), log
 
 
 def lines_of(log):
@@ -227,11 +252,40 @@ def lines_of(log):
     return [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if "flite" not in line] if log.exists() else []
 
 
+def complaint(lines):
+    """What makes a message the same as one of another game: its first line with a word in it, and the error below."""
+    other = rf"\b({'|'.join(ASKED)})-\d+\b|0x[0-9a-f]+|@[0-9a-f]{{4,}}|\d+"  # each game has a folder of its own
+    words = [re.sub(other, "#", " ".join(line.split()))[:300] for line in lines if re.search(r"[^\W\d_]", line)]
+    error = next((line for line in words[1:] if re.match(r"[\w$]+(\.[\w$#]+)+(:|$)", line)), None)
+    first = [re.sub(METADATA, r"\1 \2", line) for line in words[:1]]
+    if error and first and "Uncaught exception in thread" in first[0]:
+        error = re.sub(OFF_THREAD, "drawing from another thread", error)
+    return " | ".join(filter(None, (*first, error)))
+
+
+def complaints(log):
+    """What the mods complain about when the game starts with them. That is no fault of LiveMods."""
+    messages = re.split(r"^\[[\d:.]+\] \[[^\n]*?/(\w+)\]:? ?", "\n".join(lines_of(log)).split(TOUCHED)[0], flags=re.MULTILINE)
+    return {complaint(text.splitlines()): 1 for level, text in zip(messages[1::2], messages[2::2]) if level in ("WARN", "ERROR", "FATAL")}
+
+
+def new_in(notes, usual):
+    """The notes that are not there when the game starts with the mod."""
+    found = []
+    for note in notes:
+        text = note.split(": ", 1)[-1]
+        message, _, error = text.rpartition(" | ")
+        lines = [*message.splitlines(), error] if re.match(r"[\w$]+(\.[\w$]+)+(:|$)", error) and message else text.splitlines()
+        if complaint(lines) not in usual:
+            found.append(note)
+    return found
+
+
 def reason(log):
     """The line of the log that says best why the game has ended."""
     if not log.exists():
         return "the game did not start"
-    lines = lines_of(log)
+    lines = [line for line in lines_of(log) if not re.search(r"\b(recommends|suggests)\b", line)]
     for pattern in (r"^\s+- (Mod|Install|Replace|Remove) .*", r"^Caused by: .*", r".*(Exception|Error): .*"):
         found = [line.strip() for line in lines if re.match(pattern, line)]
         if found:
@@ -248,6 +302,7 @@ def suspect(index, projects, log):
 def run(options):
     index = read(INDEX, {})
     known = {kind: read(HERE / f"{kind}.json", {}) for kind in options.only}
+    usual = read(HERE / "usual.json", {})
     waiting = {kind: [project for project, entry in index.items() if project not in known[kind] and (kind != "update" or "old" in entry)]
                for kind in options.only}
     todo = [(kind, waiting[kind][start:start + options.batch]) for start in range(0, len(index), options.batch) for kind in options.only]
@@ -262,7 +317,11 @@ def run(options):
                     playing[pool.submit(play, index, projects, kind, options, place)] = kind, projects, place, time.monotonic()
             for game in concurrent.futures.wait(playing, return_when=concurrent.futures.FIRST_COMPLETED).done:
                 kind, projects, place, start = playing.pop(game)
-                again = learn(index, known[kind], kind, projects, *game.result())
+                report, log = game.result()
+                if kind == "toggle":
+                    usual.update(complaints(log))
+                    write(HERE / "usual.json", usual)
+                again = learn(index, known[kind], kind, projects, report, log)
                 places.append(place)
                 todo[:0] = [(kind, part) for part in again]
                 write(HERE / f"{kind}.json", known[kind])
@@ -285,7 +344,7 @@ def learn(index, known, kind, projects, report, log):
             entry["crash"] = f"{ENDED}: {reason(log)}"
     known.update(found)
     rest = [project for project in projects if project not in found]
-    ended = next((project for project, entry in found.items() if entry.get("crash")), None)
+    ended = next((project for project, entry in found.items() if entry.get("crash") or entry.get("over")), None)
     guilty = ended or suspect(index, rest, log)
     if (ended or rest) and log.exists():
         (HERE / "logs").mkdir(exist_ok=True)
@@ -317,8 +376,11 @@ def turning(found):
     return "live" if found["runsOn"] or found["callbacks"] else "live, the test saw nothing of it"
 
 
-def adding(found, world):
-    """@param found what the test without a window says, it looks at every changed class"""
+def adding(found, world, usual):
+    """
+    @param found what the test without a window says, it looks at every changed class
+    @param usual what the mods complain about when the game starts with them
+    """
     found, world = ({**result, "problem": None} if RUNS in (result.get("problem") or "") else result for result in (found, world))
     if "crash" in found:
         return "not tested: " + cell(found["crash"])
@@ -329,34 +391,38 @@ def adding(found, world):
     if not found["problem"] and not world["problem"]:
         waits = len(world.get("waits") or [])
         live = f"live, {waits} hook{'s' * (waits > 1)} from the next start on" if waits else "live"
-        return f"{live}, with errors: {cell(world['notes'][0])}" if world["notes"] else live
+        notes = new_in(world["notes"], usual)
+        return f"{live}, with errors: {cell(notes[0])}" if notes else live
     problem = found["problem"] or world["problem"]
     missing = sorted(set(re.findall(r" of (?:mod '[^']*' \()?([\w-]+)\)?, which is missing", problem)))
     return "restart: " + (f"it needs {' and '.join(missing)}, which is not in the game" if missing else cell(problem))
 
 
-def updating(found):
+def updating(found, usual):
     if found.get("crash"):
         return "problem: " + cell(found["crash"])
     if found["problem"]:
         return "restart: " + cell(found["problem"])
-    return "live, with errors: " + cell(found["notes"][0]) if found["notes"] else "live"
+    notes = new_in(found["notes"], usual)
+    return "live, with errors: " + cell(notes[0]) if notes else "live"
 
 
 def table(options):
     index = read_all("index.json")
     results = {kind: read_all(f"{kind}.json") for kind in KINDS}
+    usual = read_all("usual.json")
     rows = []
     for project, entry in sorted(index.items(), key=lambda item: item[1]["title"].lower()):
         toggled, joined, world = (results[kind].get(project) for kind in KINDS)
         if toggled and joined and world:
-            rows.append((entry, turning(toggled), adding(joined, world)))
+            rows.append((entry, turning(toggled), adding(joined, world, usual)))
     live = [sum(row[column].startswith("live") for row in rows) for column in (1, 2)]
     print(f"# Compatibility\n\n{len(rows)} popular mods from Modrinth in Minecraft {options.version.split('-')[0]}, tried by `scripts/compat.py`. "
           f"{live[0]} of them turn off and on live, {live[1]} can be added while the game runs.\n")
     print("\"live\" works right away, \"restart\" waits for the next start. A mod that needs another one can be added together with it, "
           "if that one is live too. \"The test saw nothing of it\" means that the mod did nothing while the test ran, so nobody could see it stop. "
-          "\"With errors\" means that the game went on, but the mod or another one complained in the log within a second.\n")
+          "\"With errors\" means that the game went on, but within a second there was an error in the log that is not there when the game starts "
+          "with the mod.\n")
     print("| Mod | Version | Off and on | Adding |\n|---|---|---|---|")
     for entry, off, new in rows:
         print(f"| [{cell(entry['title'])}](https://modrinth.com/mod/{entry['slug']}) | {cell(entry['version'])} | {off} | {new} |")
@@ -366,15 +432,18 @@ def show(options):
     """One line for each mod, for people who want to repair something."""
     index = read_all("index.json")
     results = {kind: read_all(f"{kind}.json") for kind in ASKED}
+    usual = read_all("usual.json")
     for project, entry in sorted(index.items(), key=lambda item: item[1]["slug"]):
         toggled, joined, world, updated = (results[kind].get(project) for kind in ASKED)
         words = [f"off and on: {turning(toggled)}"] if toggled else []
         fine = {"broken": [], "problem": None, "notes": []}
-        words += [f"adding: {adding(joined or fine, world or fine)}"] if joined or world else []
+        words += [f"adding: {adding(joined or fine, world or fine, usual)}"] if joined or world else []
         words += [f"waits: {cell(hook)}" for hook in sorted({hook for result in (joined, world) for hook in (result or fine).get("waits", [])})]
-        words += [f"{when}: {cell(note)}" for when, result in (("start", joined), ("world", world)) for note in (result or fine).get("notes", [])[:3]]
+        words += [f"{when}: {cell(note)}" for when, result in (("start", joined), ("world", world))
+                  for note in new_in((result or fine).get("notes", []), usual)[:3]]
         if updated:
-            words += [f"update from {entry['old']}: {updating(updated)}"] + [f"update: {cell(note)}" for note in updated.get("notes", [])[:3]]
+            words += [f"update from {entry['old']}: {updating(updated, usual)}"]
+            words += [f"update: {cell(note)}" for note in new_in(updated.get("notes", []), usual)[:3]]
         print(f"{entry['slug']} {entry['version']}\n    " + "\n    ".join(words))
 
 

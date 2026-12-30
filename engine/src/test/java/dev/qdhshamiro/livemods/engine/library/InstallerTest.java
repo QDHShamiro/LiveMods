@@ -33,7 +33,9 @@ import net.fabricmc.loader.api.FabricLoader;
 import dev.qdhshamiro.livemods.engine.change.Change.Kind;
 import dev.qdhshamiro.livemods.engine.change.Changes;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
+import dev.qdhshamiro.livemods.engine.library.Installer.Arrival;
 import dev.qdhshamiro.livemods.engine.library.Installer.Report;
+import dev.qdhshamiro.livemods.engine.library.Installer.Wanted;
 import dev.qdhshamiro.livemods.engine.library.Library.Item;
 import dev.qdhshamiro.livemods.engine.library.Library.Place;
 import dev.qdhshamiro.livemods.engine.source.Project;
@@ -56,6 +58,13 @@ class InstallerTest {
 			releases.put(project, release);
 			files.put(project, jar);
 			return release;
+		}
+
+		@Override
+		public Map<String, Release> identify(java.util.Collection<String> hashes) {
+			Map<String, Release> known = new HashMap<>();
+			for (String hash : hashes) if (releases.containsKey(hash)) known.put(hash, releases.get(hash));
+			return known;
 		}
 
 		Path get(Release release, Path folder) throws IOException {
@@ -85,6 +94,11 @@ class InstallerTest {
 		@Override
 		public Optional<Release> release(Need need, String game) {
 			return Optional.ofNullable(releases.get(need.project()));
+		}
+
+		@Override
+		public Optional<Release> named(String mod, String game) {
+			return Optional.ofNullable(releases.get(mod));
 		}
 	}
 
@@ -153,6 +167,73 @@ class InstallerTest {
 		changes.undo();
 		assertEquals(2, changes.movesAtExit().size());
 		assertFalse(Gates.isOn("i-main"));
+	}
+
+	private static String isFor(String game) {
+		return ", \"depends\": {\"minecraft\": \"" + game + "\"}";
+	}
+
+	private Path elsewhere(String name, byte[] jar) throws IOException {
+		return Files.write(Files.createDirectories(temp.resolve("elsewhere")).resolve(name), jar);
+	}
+
+	@Test
+	void aProfileBringsWhatIsMissing() throws IOException {
+		shop.put("g-hash", mod("g-known", "1", ""));
+		shop.put("g-named", mod("g-named", "1", needs("g-need")));
+		shop.put("g-need", mod("g-need", "1", ""));
+		shop.put("g-other", mod("g-wrong", "1", ""));
+		Path file = elsewhere("file.jar", mod("g-file", "1", ""));
+		Arrival arrival = installer.gather(shop, List.of(new Wanted("g-file", "x", file), new Wanted("g-known", "g-hash", null), new Wanted("g-named", null, null), new Wanted("g-other", null, null),
+				new Wanted("g-nowhere", "y", temp.resolve("gone.jar")))).join();
+		for (String mod : List.of("g-file", "g-known", "g-named", "g-need")) assertTrue(Gates.isOn(mod), mod);
+		assertEquals(1, arrival.reports().size(), "all of them joined together");
+		assertEquals(2, arrival.problems().size(), arrival.problems().toString());
+		assertEquals(List.of("file.jar", "g-hash.jar", "g-named.jar", "g-need.jar"), files());
+		assertTrue(Files.exists(file), "the other launcher keeps its file");
+		try (Stream<Path> rest = Files.list(temp.resolve("livemods/downloads"))) {
+			assertEquals(0, rest.count());
+		}
+	}
+
+	@Test
+	void whatCannotJoinDoesNotStopTheOthers() throws IOException {
+		Path early = elsewhere("early.jar", mod("h-early", "1", ", \"depends\": {\"h-lib\": \"*\"}, \"entrypoints\": {\"preLaunch\": [\"gg.essential.loader.stage0.EssentialSetupPreLaunch\"]}"));
+		Path lib = elsewhere("lib.jar", mod("h-lib", "1", ""));
+		Path good = elsewhere("good.jar", mod("h-good", "1", ""));
+		Path lonely = elsewhere("lonely.jar", mod("h-lonely", "1", needs("h-nowhere")));
+		Arrival arrival = installer.gather(shop, List.of(new Wanted("h-early", null, early), new Wanted("h-lib", null, lib), new Wanted("h-lonely", null, lonely), new Wanted("h-good", null, good))).join();
+		assertTrue(Gates.isOn("h-lib") && Gates.isOn("h-good"));
+		assertEquals(1, arrival.reports().stream().filter(report -> report.later() != null).count());
+		assertEquals(1, arrival.problems().size(), arrival.problems().toString());
+		assertTrue(arrival.problems().get(0).contains("h-nowhere"), arrival.problems().toString());
+		assertEquals(List.of("early.jar", "good.jar", "lib.jar"), files());
+	}
+
+	@Test
+	void aJarForAnotherMinecraftIsReplaced() throws IOException {
+		Path old = elsewhere("old.jar", mod("j-old", "1", isFor("0.5")));
+		shop.put("j-old", mod("j-old", "2", ""));
+		assertEquals(List.of(), installer.gather(shop, List.of(new Wanted("j-old", "z", old))).join().problems());
+		assertEquals("2", FabricLoader.getInstance().getModContainer("j-old").orElseThrow().getMetadata().getVersion().getFriendlyString());
+	}
+
+	@Test
+	void findsWhatTheAuthorDidNotList() throws IOException {
+		shop.put("i-unlisted", mod("i-unlisted", "1", needs("i-deeper")));
+		shop.put("i-deeper", mod("i-deeper", "1", ""));
+		Release wanted = shop.put("quiet", mod("i-quiet", "1", needs("i-unlisted")));
+		assertNull(installer.install(shop, wanted).join().later());
+		assertTrue(Gates.isOn("i-quiet") && Gates.isOn("i-unlisted") && Gates.isOn("i-deeper"));
+		assertEquals(List.of("i-deeper.jar", "i-unlisted.jar", "quiet.jar"), files());
+	}
+
+	@Test
+	void takesNoStrangerThatOnlyHasTheName() throws IOException {
+		shop.put("i-wanted", mod("i-stranger", "1", ""));
+		Release wanted = shop.put("fooled", mod("i-fooled", "1", needs("i-wanted")));
+		assertTrue(problem(installer.install(shop, wanted)).contains("i-wanted"));
+		assertEquals(List.of(), files());
 	}
 
 	@Test

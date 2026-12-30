@@ -4,6 +4,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,12 +28,39 @@ public final class Gates {
 	/** Switches of copies that have been replaced. */
 	private static final BitSet RETIRED = new BitSet();
 
+	/** New mods that start right now. Their hooks work, but only for themselves. */
+	private static volatile Starter starter;
+
+	private record Starter(Thread thread, BitSet gates) {
+	}
+
 	private Gates() {
 	}
 
 	/** Called by transformed code. Opaque, so another thread sees a flip at its next call and a loop cannot cache it. */
 	public static boolean on(int gate) {
+		return isOpen(gate) || isStarting(gate);
+	}
+
+	/** @return whether it is on for everybody */
+	public static boolean isOpen(int gate) {
 		return (byte) CELL.getOpaque(OFF, gate) == 0;
+	}
+
+	private static boolean isStarting(int gate) {
+		Starter now = starter;
+		return now != null && now.gates.get(gate) && now.thread == Thread.currentThread();
+	}
+
+	/** A mod may count on its hooks when it starts, while the rest of the game does not see them yet. */
+	public static void starting(Collection<String> mods) {
+		BitSet gates = new BitSet();
+		for (String mod : mods) gates.set(gateOf(mod));
+		starter = new Starter(Thread.currentThread(), gates);
+	}
+
+	public static void started() {
+		starter = null;
 	}
 
 	/** Called by transformed code behind an open gate, only with {@code -Dlivemods.trace=true}. */
@@ -89,14 +117,19 @@ public final class Gates {
 	}
 
 	public static void set(String modId, boolean on) {
-		CELL.setVolatile(OFF, gateOf(modId), (byte) (on ? 0 : 1));
+		int gate = gateOf(modId);
+		if (!on) Taken.giveBack(gate);
+		CELL.setVolatile(OFF, gate, (byte) (on ? 0 : 1));
+		// other threads may have made something just before the switch
+		if (on) Taken.takeAgain(gate);
+		else Taken.giveBack(gate);
 	}
 
 	/** Turns everybody on who can. @return who was off */
 	public static synchronized BitSet openAll() {
 		BitSet closed = new BitSet();
 		for (int gate = 0; gate < NAMES.size(); gate++) {
-			if (on(gate) || RETIRED.get(gate) || HookRegistry.isStuck(NAMES.get(gate))) continue;
+			if (isOpen(gate) || RETIRED.get(gate) || HookRegistry.isStuck(NAMES.get(gate))) continue;
 			closed.set(gate);
 			CELL.setVolatile(OFF, gate, (byte) 0);
 		}
@@ -105,10 +138,10 @@ public final class Gates {
 
 	/** @return the mods that are off */
 	public static synchronized List<String> off() {
-		return NAMES.stream().filter(name -> !on(INDEX.get(name)) && !RETIRED.get(INDEX.get(name))).toList();
+		return NAMES.stream().filter(name -> !isOpen(INDEX.get(name)) && !RETIRED.get(INDEX.get(name))).toList();
 	}
 
 	public static boolean isOn(String modId) {
-		return on(gateOf(modId));
+		return isOpen(gateOf(modId));
 	}
 }

@@ -13,6 +13,8 @@ Press **F12**, or use the LiveMods button on the title screen and in the pause m
 - Drop a jar, a resource pack or a shader pack onto the window, or put a jar into the mods folder.
 - Turn resource packs on and off, and shader packs if you have Iris.
 - Save which mods are on as a profile. It can turn itself on when you join a certain server, and back when you leave.
+- Turn a profile on and mods you do not have any more come back into the running game: from the removed ones, or the same file from Modrinth.
+- Load a profile of another launcher (Modrinth App, Prism, CurseForge and others), a Modrinth pack (`.mrpack`) or any mods folder. Its mods join while you play, the ones it does not have go off. The other launcher keeps its files.
 - Take back the last change with Ctrl + Z. Removed mods wait in `livemods/removed`, nothing is deleted.
 
 ## When a restart is needed
@@ -50,11 +52,12 @@ Boost is a setting that is off at first. With it LiveMods may change parts of th
 - If two mods replace the same piece of the game, only one of them has it. Turning that one off gives you the original, not the other mod's.
 - Commands that a mod adds to a world may only show up after `/reload`.
 - A mod that looks for other mods only at the start does not see one that joined later.
+- A profile made for another version of Minecraft gets each mod in the version for yours, if Modrinth has it. The settings of a pack only come in where you have none yet.
 - If the game crashes at the start right after a change, LiveMods takes the file changes back. That does not help with a mod that has joined live and only crashes at a later start.
 
 ## What it sends
 
-No statistics and no accounts. LiveMods talks to Modrinth, CurseForge and GitHub, and only for what you do in the menu. While the menu is open it looks for updates. For that it sends checksums of your mod files to Modrinth. The key for CurseForge is your own and stays on your computer.
+No statistics and no accounts. LiveMods talks to Modrinth, CurseForge and GitHub, and only for what you do in the menu. While the menu is open it looks for updates. For that it sends checksums of your mod files to Modrinth. A profile with mods you do not have asks Modrinth for them, by their checksum or their name, also when it turns itself on for a server. The key for CurseForge is your own and stays on your computer.
 
 Downloads are compared with their checksum if the site has one. LiveMods cannot tell whether a mod is harmless, so only add what you trust.
 

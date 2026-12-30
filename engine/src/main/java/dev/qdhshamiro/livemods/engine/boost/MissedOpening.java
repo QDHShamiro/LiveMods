@@ -1,0 +1,165 @@
+package dev.qdhshamiro.livemods.engine.boost;
+
+import java.lang.invoke.MethodHandle;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.spongepowered.asm.logging.ILogger;
+import org.spongepowered.asm.service.MixinService;
+
+/**
+ * What mods do when a world opens. If one is open already when a mod joins, its hooks from there run once, in the order in
+ * which the game would have called them. Nothing of the game itself happens again.
+ */
+public final class MissedOpening {
+	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
+	private static final List<Place> PLACES = new ArrayList<>();
+	private static final List<Hook> MISSED = new ArrayList<>();
+
+	/**
+	 * A method that opens a world. It is found by what it gets, because its name is another one in every version.
+	 *
+	 * @param known what is still there of that
+	 * @param start how the desc of the method starts
+	 */
+	private record Place(Class<?> type, Class<?> known, String start) {
+	}
+
+	/** @param isEarly whether the game puts the world into its field only after it */
+	record Hook(MissedStart.Hook name, Class<?> type, MethodHandle code, boolean isEarly) {
+		private void run(Object object, Object known) {
+			try {
+				code.invokeWithArguments(LateObjects.arguments(code, object, known));
+			} catch (Throwable e) {
+				LOG.warn("{} of {} does not work in an open world", name.name(), name.mod(), e);
+				MissedStart.skipped(type.getSimpleName(), name);
+			}
+		}
+	}
+
+	/** The hooks in the methods of one class, by name and desc. */
+	record Order(Set<String> early, Set<String> late) {
+	}
+
+	private final List<Hook> hooks;
+
+	private MissedOpening(List<Hook> hooks) {
+		this.hooks = hooks;
+	}
+
+	/**
+	 * Tells where the game opens a world.
+	 *
+	 * @param known which of the first arguments {@link #run} can give
+	 * @param first the first arguments of the methods
+	 */
+	public static void know(Class<?> type, Class<?> known, Class<?>... first) {
+		PLACES.add(new Place(type, known, Stream.of(first).map(Type::getDescriptor).collect(Collectors.joining("", "(", ""))));
+	}
+
+	/** Whether the hook can run later. It must not need anything that is gone by then. */
+	static boolean canRun(Class<?> type, MethodNode hook) {
+		return PLACES.stream().anyMatch(place -> place.type == type && LateObjects.isPlain(hook) && LateObjects.readsOnly(hook, Type.getDescriptor(place.known)::equals));
+	}
+
+	/** @param isHook whether a method with this name and desc is one of the hooks */
+	static Order order(Class<?> type, ClassNode node, Predicate<String> isHook) {
+		Order order = new Order(new LinkedHashSet<>(), new LinkedHashSet<>());
+		for (Place place : PLACES) {
+			if (place.type == type) new Walk(node, place, isHook, order).run();
+		}
+		return order;
+	}
+
+	/** Goes through the methods like the game does. */
+	private static final class Walk {
+		private final ClassNode node;
+		private final Place place;
+		private final Predicate<String> isHook;
+		private final Order order;
+		private final List<MethodNode> methods;
+		private final Set<MethodNode> seen = new HashSet<>();
+		/** Before the world is in its field. */
+		private boolean isEarly;
+
+		Walk(ClassNode node, Place place, Predicate<String> isHook, Order order) {
+			this.node = node;
+			this.place = place;
+			this.isHook = isHook;
+			this.order = order;
+			methods = node.methods.stream().filter(method -> method.desc.startsWith(place.start) && Rebuild.mixinOf(method.visibleAnnotations) == null).toList();
+		}
+
+		void run() {
+			Set<MethodNode> inner = new HashSet<>();
+			for (MethodNode method : methods) {
+				for (AbstractInsnNode insn : method.instructions) {
+					MethodNode called = called(insn);
+					if (called != method) inner.add(called);
+				}
+			}
+			for (MethodNode method : methods) {
+				if (inner.contains(method)) continue;
+				isEarly = Stream.of(method.instructions.toArray()).anyMatch(this::isEntry);
+				follow(method);
+			}
+		}
+
+		private void follow(MethodNode method) {
+			if (!seen.add(method)) return;
+			for (AbstractInsnNode insn : method.instructions) {
+				MethodNode called = called(insn);
+				if (called != null) follow(called);
+				else if (isEntry(insn)) isEarly = false;
+				else if (insn instanceof MethodInsnNode call && call.owner.equals(node.name) && isHook.test(call.name + call.desc)) (isEarly ? order.early : order.late).add(call.name + call.desc);
+			}
+		}
+
+		private MethodNode called(AbstractInsnNode insn) {
+			if (!(insn instanceof MethodInsnNode call) || !call.owner.equals(node.name)) return null;
+			return methods.stream().filter(method -> method.name.equals(call.name) && method.desc.equals(call.desc)).findFirst().orElse(null);
+		}
+
+		private boolean isEntry(AbstractInsnNode insn) {
+			return insn.getOpcode() == Opcodes.PUTFIELD && insn instanceof FieldInsnNode field && field.owner.equals(node.name) && field.desc.equals(Type.getDescriptor(place.known));
+		}
+	}
+
+	static void add(List<Hook> hooks) {
+		MISSED.addAll(hooks);
+	}
+
+	/** Takes what these mods have missed. If no world is open, that is nothing: the game will call them. */
+	public static MissedOpening of(BitSet gates) {
+		List<Hook> hooks = MISSED.stream().filter(hook -> gates.get(hook.name.gate())).toList();
+		MISSED.removeAll(hooks);
+		return new MissedOpening(hooks);
+	}
+
+	/**
+	 * Runs the hooks in the class of this object, in the thread that works with it. The mods have to be on.
+	 *
+	 * @param known what they get
+	 * @param enter puts it into the object, where only the later hooks find it
+	 */
+	public void run(Object object, Object known, Runnable enter) {
+		List<Hook> mine = hooks.stream().filter(hook -> hook.type.isInstance(object)).toList();
+		mine.stream().filter(Hook::isEarly).forEach(hook -> hook.run(object, known));
+		enter.run();
+		mine.stream().filter(hook -> !hook.isEarly).forEach(hook -> hook.run(object, known));
+	}
+}

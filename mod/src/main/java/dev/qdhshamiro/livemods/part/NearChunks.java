@@ -9,9 +9,11 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
-/** The chunks the game has in memory right now. */
+/** The chunks the game has in memory right now, also those that are too far away to be shown. */
 final class NearChunks {
-	/** The game keeps a few more chunks than it shows. */
+	/** A server sends no more, whatever the player has set. */
+	private static final int FURTHEST = 32;
+	/** The game keeps a few more chunks than the server says. */
 	private static final int MORE = 3;
 
 	private NearChunks() {
@@ -20,7 +22,7 @@ final class NearChunks {
 	static Stream<LevelChunk> of(Minecraft client) {
 		ClientLevel level = client.level;
 		if (level == null || client.player == null) return Stream.empty();
-		int distance = client.options.getEffectiveRenderDistance() + MORE;
+		int distance = Math.max(client.options.getEffectiveRenderDistance(), FURTHEST) + MORE;
 		return ChunkPos.rangeClosed(client.player.chunkPosition(), distance)
 				.map(place -> level.getChunkSource().getChunk(place.x, place.z, ChunkStatus.FULL, false))
 				.filter(Objects::nonNull);

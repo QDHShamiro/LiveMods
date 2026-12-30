@@ -14,6 +14,7 @@ import org.spongepowered.asm.service.MixinService;
 
 import dev.qdhshamiro.livemods.engine.gate.GateExtension;
 import dev.qdhshamiro.livemods.engine.gate.GatedRedirectInfo;
+import dev.qdhshamiro.livemods.engine.gate.HookPlaces;
 
 /** Connects the switches to Mixin. If a loader version does not fit, the game still starts, only without live switching. */
 public final class LiveEngine {
@@ -31,7 +32,9 @@ public final class LiveEngine {
 	static synchronized void install() {
 		if (problem == null) return;
 		try {
-			addExtension(new GateExtension(AlwaysOn.MODS));
+			// first, so that a wrapped method takes the switch of an overwrite along
+			addExtension(new GateExtension(AlwaysOn.MODS), true);
+			addExtension(new HookPlaces(LiveEngine::toTheEnd), false);
 			InjectionInfo.register(GatedRedirectInfo.class);
 			problem = null;
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
@@ -47,22 +50,39 @@ public final class LiveEngine {
 	}
 
 	/** The registry is closed at this point, so the list has to be swapped the way MixinExtras does it. */
-	private static void addExtension(IExtension extension) throws ReflectiveOperationException {
-		IMixinTransformer transformer = (IMixinTransformer) MixinEnvironment.getDefaultEnvironment().getActiveTransformer();
-		Extensions registry = (Extensions) transformer.getExtensions();
-		for (String name : new String[] {"extensions", "activeExtensions"}) {
-			Field field = Extensions.class.getDeclaredField(name);
-			field.setAccessible(true);
-			@SuppressWarnings("unchecked")
-			List<IExtension> current = (List<IExtension>) field.get(registry);
-			if (name.equals("extensions")) {
-				current.add(0, extension);
-			} else {
-				// first, so that a wrapped method takes the switch of an overwrite along
-				List<IExtension> active = new ArrayList<>(current);
-				active.add(0, extension);
-				field.set(registry, List.copyOf(active));
-			}
+	private static void addExtension(IExtension extension, boolean isFirst) throws ReflectiveOperationException {
+		Extensions registry = extensions();
+		@SuppressWarnings("unchecked")
+		List<IExtension> all = (List<IExtension>) field("extensions").get(registry);
+		all.add(isFirst ? 0 : all.size(), extension);
+		setActive(registry, extension, isFirst);
+	}
+
+	private static void toTheEnd(IExtension extension) {
+		Extensions registry = extensions();
+		List<IExtension> active = registry.getActiveExtensions();
+		if (active.get(active.size() - 1) == extension) return;
+		try {
+			setActive(registry, extension, false);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
 		}
+	}
+
+	private static void setActive(Extensions registry, IExtension extension, boolean isFirst) throws ReflectiveOperationException {
+		List<IExtension> active = new ArrayList<>(registry.getActiveExtensions());
+		active.remove(extension);
+		active.add(isFirst ? 0 : active.size(), extension);
+		field("activeExtensions").set(registry, List.copyOf(active));
+	}
+
+	private static Extensions extensions() {
+		return (Extensions) ((IMixinTransformer) MixinEnvironment.getDefaultEnvironment().getActiveTransformer()).getExtensions();
+	}
+
+	private static Field field(String name) throws ReflectiveOperationException {
+		Field field = Extensions.class.getDeclaredField(name);
+		field.setAccessible(true);
+		return field;
 	}
 }

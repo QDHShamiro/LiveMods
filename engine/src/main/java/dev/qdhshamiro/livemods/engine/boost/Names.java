@@ -3,6 +3,7 @@ package dev.qdhshamiro.livemods.engine.boost;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,7 +19,7 @@ import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
-/** Names that Mixin and MixinExtras invent. They end with a number that is another one each time. */
+/** Names that Mixin, MixinExtras and {@link #free} invent. They end with a number that is another one each time. */
 final class Names {
 	private static final Pattern MIXIN = Pattern.compile("^((?:md|fd)[0-9a-f]{6}\\$.+?)\\$[0-9a-f]+(?=$|\\$mixinextras\\$)");
 	private static final Pattern MIXIN_AT_THE_END = Pattern.compile("(_\\$md\\$[0-9a-f]{6})\\$[0-9a-f]+(?=$|\\$mixinextras\\$)");
@@ -27,17 +28,34 @@ final class Names {
 	private static final String BRIDGE = "mixinextras$bridge$";
 	private static final Pattern HANDLER = Pattern.compile("^[a-zA-Z]+\\$[0-9a-z]+\\$(.+)$");
 	private static final Pattern NUMBER = Pattern.compile("\\$\\d+$");
+	private static final Pattern FREE = Pattern.compile("\\$livemods\\$\\d+$");
 
 	private Names() {
 	}
 
 	/** @return the name without the changing numbers */
 	static String plain(String name) {
+		if (isFree(name)) return plain(FREE.matcher(name).replaceFirst(""));
 		if (name.startsWith(BRIDGE)) return BRIDGE + plain(NUMBER.matcher(name.substring(BRIDGE.length())).replaceFirst(""));
 		if (name.indexOf('$') < 0) return name;
 		String plain = EXTRAS.matcher(name).replaceAll("$1");
 		plain = MIXIN.matcher(plain).replaceFirst("$1");
 		return MIXIN_AT_THE_END.matcher(plain).replaceFirst("$1");
+	}
+
+	/**
+	 * @param taken the names and descs that are there, gets the new one
+	 * @return a name for a member of a mod whose own one belongs to another mod
+	 */
+	static String free(String name, String desc, Set<String> taken) {
+		int number = 0;
+		while (!taken.add(name + "$livemods$" + number + desc)) number++;
+		return name + "$livemods$" + number;
+	}
+
+	/** Whether the name is from {@link #free}. */
+	static boolean isFree(String name) {
+		return FREE.matcher(name).find();
 	}
 
 	static boolean isInvented(String name) {
