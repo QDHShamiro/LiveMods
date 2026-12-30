@@ -284,6 +284,19 @@ final class Reshaper {
 			shape.lacking.putAll(lacking);
 			shape.slots.add(slots = new Slots(added, !filled.isEmpty() || !lacking.isEmpty()));
 		}
+		if (name().equals("Level")) {
+			System.out.println("DIAG level filling=" + filling + " tooLate=" + tooLate + " lost=" + lost + " missed=" + missed + " filled=" + filled + " added=" + added.stream().map(field -> field.name).toList());
+			for (MethodNode method : node.methods) {
+				if (method.name.contains("initLithiumData")) System.out.println("DIAG hook " + method.name + method.desc + " kept=" + kept(method.desc) + " annotations=" + (method.visibleAnnotations == null ? null : method.visibleAnnotations.stream().map(each -> each.desc).toList()));
+				if (!method.name.equals("<init>")) continue;
+				System.out.println("DIAG constructor " + method.desc);
+				for (AbstractInsnNode insn : method.instructions) if (insn instanceof MethodInsnNode call) System.out.println("DIAG   calls " + call.owner + '.' + call.name + call.desc);
+			}
+			for (IMixinInfo each : mixins) for (MethodNode method : each.getClassNode(ClassReader.SKIP_DEBUG).methods) {
+				if (!mentions(method, "<init>")) continue;
+				System.out.println("DIAG mixin " + each.getClassName() + '.' + method.name + method.desc + " canWait=" + LateObjects.canWait(method, kept(method.desc)) + " parameters=" + (method.invisibleParameterAnnotations == null ? null : java.util.Arrays.stream(method.invisibleParameterAnnotations).map(list -> list == null ? "null" : list.stream().map(one -> one.desc + one.values).toList().toString()).toList()));
+			}
+		}
 		for (String type : node.interfaces) addInterface(type);
 		for (MethodNode method : node.methods) {
 			if (method.name.equals(MissedStart.METHOD)) continue;

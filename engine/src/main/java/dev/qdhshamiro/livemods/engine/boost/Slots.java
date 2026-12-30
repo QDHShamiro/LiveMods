@@ -196,6 +196,10 @@ final class Slots {
 				throw new IllegalStateException(e);
 			} finally {
 				entry.ready = true;
+				if (fields.stream().anyMatch(field -> field.name.contains("storage"))) {
+					System.out.println("DIAG fill " + owner.getClass().getName() + '@' + System.identityHashCode(owner) + " old=" + isOld + " hooks=" + hooks.size() + " missed=" + missed.size() + " broken=" + entry.isBroken + " fields=" + names() + " values=" + java.util.Arrays.stream(entry.values).map(value -> value == null ? "null" : value.getClass().getSimpleName()).toList());
+					new Throwable("DIAG").printStackTrace(System.out);
+				}
 			}
 			return entry;
 		}

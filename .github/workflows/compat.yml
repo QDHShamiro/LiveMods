@@ -92,6 +92,7 @@ jobs:
             run/compat/*.json
             run/compat/logs
             run/compat/*/output.log
+            run/compat/*/threads.txt
   table:
     name: table (${{ matrix.minecraft }})
     needs: [plan, play]
