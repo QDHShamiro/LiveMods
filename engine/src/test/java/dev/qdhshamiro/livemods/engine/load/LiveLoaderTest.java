@@ -671,6 +671,13 @@ class LiveLoaderTest {
 
 	@Test
 	@Order(10)
+	void whatReplacesTheChunksWaitsForARestart() throws Exception {
+		Path jar = jar("chunks", null, Map.of("fabric.mod.json", text(about("c2me-rewrites-chunk-system", ""))));
+		assertTrue(refuse(jar).getMessage().contains("how the game keeps its chunks"));
+	}
+
+	@Test
+	@Order(10)
 	void joinsWhileAThreadOfTheModLoadsAClass() throws Exception {
 		Path jar = jar("mod-busy", "mod/busy", Map.of(
 				"mod-busy.mixins.json", text("{\"required\": true, \"package\": \"mod.busy.mixin\", \"plugin\": \"mod.busy.Busy\", \"mixins\": [\"KettleMixin\"]}"),
