@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -550,6 +551,45 @@ final class LateMixins implements IExtension {
 		for (ClassInfo.Method method : info.getMethods()) {
 			if (!method.isSynthetic() && Names.isMixin(method.getName())) method.renameTo(method.getOriginalName());
 		}
+	}
+
+	/**
+	 * Mixin writes the calls of a static accessor when somebody uses it for the first time. By then its method in the class
+	 * has to be known by the name it has there.
+	 *
+	 * @param names see {@link Names#change}
+	 */
+	void rename(IMixinInfo mixin, Map<String, String> names) {
+		ClassInfo info = ClassInfo.fromCache(mixin.getClassRef());
+		if (info == null) return;
+		for (ClassInfo.Method method : info.getMethods()) {
+			String name = method.isStatic() && Names.isMixin(method.getName()) ? names.get(method.getName() + method.getDesc()) : null;
+			if (name != null) fix(method, name);
+		}
+	}
+
+	/** Mixin invents another name for a method when it does not know that this one is final. */
+	private static void fix(ClassInfo.Method method, String name) {
+		method.renameTo(method.getOriginalName());
+		method.conform(name);
+	}
+
+	/** @return what the static accessors of these mixins are called now, for {@link #restore} */
+	Map<ClassInfo.Method, String> accessors(Collection<IMixinInfo> mixins) {
+		Map<ClassInfo.Method, String> names = new IdentityHashMap<>();
+		for (IMixinInfo mixin : mixins) {
+			ClassInfo info = ClassInfo.fromCache(mixin.getClassRef());
+			if (info == null) continue;
+			for (ClassInfo.Method method : info.getMethods()) {
+				if (method.isStatic() && method.isConformed() && Names.isMixin(method.getName())) names.put(method, method.getName());
+			}
+		}
+		return names;
+	}
+
+	/** The class stays as it was, so its accessors do, too. */
+	void restore(Map<ClassInfo.Method, String> accessors) {
+		accessors.forEach(LateMixins::fix);
 	}
 
 	/** @return internal names of the classes that went through Mixin on their own since somebody has cleared this */

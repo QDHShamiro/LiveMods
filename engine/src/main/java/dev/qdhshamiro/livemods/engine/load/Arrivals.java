@@ -52,7 +52,10 @@ final class Arrivals {
 	}
 
 	private final Path copies;
+	/** Those of the running mods that may come again. */
 	private final Map<String, ModContainer> running;
+	/** Ids of all running mods. */
+	private final Set<String> inUse;
 	/** By the id of a mod, the class path file of an earlier time. */
 	private final Map<String, Path> onClassPath;
 	/** Running mods that make room for the copy. */
@@ -64,9 +67,10 @@ final class Arrivals {
 	/** Internal names of classes and what they are called in the newest copy, only from these jars. */
 	final Map<String, String> names = new HashMap<>();
 
-	Arrivals(Path copies, Map<String, ModContainer> running, Map<String, Path> onClassPath, Set<String> beside) {
+	Arrivals(Path copies, Map<String, ModContainer> running, Set<String> inUse, Map<String, Path> onClassPath, Set<String> beside) {
 		this.copies = copies;
 		this.running = running;
+		this.inUse = Set.copyOf(inUse);
 		this.onClassPath = onClassPath;
 		this.beside = new LinkedHashSet<>(beside);
 	}
@@ -165,11 +169,11 @@ final class Arrivals {
 		}
 	}
 
-	/** Java knows the classes of an earlier try, but not from this file. */
+	/** Java knows the classes of an earlier try, but not from this file. What runs is no try, a new mod shares it. */
 	private boolean isTried(byte[] jar) {
 		try {
 			String id = id(jar);
-			Path earlier = running.containsKey(id) ? null : onClassPath.get(id);
+			Path earlier = inUse.contains(id) ? null : onClassPath.get(id);
 			if (earlier == null || !Files.isRegularFile(earlier) || Arrays.equals(Files.readAllBytes(earlier), jar)) return false;
 			renamed.add(id);
 			return true;

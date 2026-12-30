@@ -187,7 +187,8 @@ public final class LateObjects {
 	static boolean isPlain(MethodNode hook) {
 		AnnotationNode inject = Annotations.getVisible(hook, Inject.class);
 		if (inject == null || !hook.desc.endsWith(CALLBACK + ")V")) return false;
-		return Annotations.getValue(inject, "locals") == null && !Annotations.getValue(inject, "cancellable", Boolean.FALSE);
+		// some ask for the locals and then take none, those would come after the callback
+		return !Annotations.getValue(inject, "cancellable", Boolean.FALSE);
 	}
 
 	private static boolean isInConstructor(MethodNode hook) {

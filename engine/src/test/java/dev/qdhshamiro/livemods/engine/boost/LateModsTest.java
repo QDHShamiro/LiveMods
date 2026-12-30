@@ -43,6 +43,7 @@ import dev.qdhshamiro.livemods.engine.boot.LiveEngine;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.gate.Hook;
 import dev.qdhshamiro.livemods.engine.gate.HookRegistry;
+import mini.game.Bank;
 import mini.game.Alley;
 import mini.game.Bell;
 import mini.game.Body;
@@ -966,5 +967,17 @@ class LateModsTest {
 		} finally {
 			Gates.set("own-c", true);
 		}
+	}
+
+	/** Mixin writes the call when somebody uses it for the first time, and until then another mod can have changed the class. */
+	@Order(24)
+	@Test
+	void callsAStaticMethodAfterAnotherModCame() throws Exception {
+		Bank bank = new Bank();
+		assertEquals("open 2", bank.open());
+		join("bank-c.mixins.json", "bank-c", C);
+		join("guard-c.mixins.json", "guard-c", C);
+		assertEquals("open 2, guarded", bank.open());
+		assertEquals(6, ModC.doubled(3));
 	}
 }

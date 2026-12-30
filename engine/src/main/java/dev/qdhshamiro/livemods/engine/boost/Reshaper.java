@@ -42,6 +42,7 @@ import org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionExceptio
 import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.transformers.MixinClassWriter;
 import org.spongepowered.asm.util.asm.MarkerNode;
+import org.spongepowered.asm.mixin.transformer.ClassInfo;
 
 import dev.qdhshamiro.livemods.engine.gate.GateExtension;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
@@ -175,9 +176,11 @@ final class Reshaper {
 		}
 		if (rebuild != null) {
 			Map<String, List<Hook>> layered = HookRegistry.all();
+			Map<ClassInfo.Method, String> accessors = mixin.accessors(all);
 			try {
 				node = rebuild(rebuild, node, untouched);
 			} catch (NotLiveException e) {
+				mixin.restore(accessors);
 				if (replaces) throw e;
 				if (problem != null) {
 					problem.addSuppressed(e);

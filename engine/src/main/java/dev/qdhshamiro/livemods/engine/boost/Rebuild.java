@@ -111,6 +111,7 @@ final class Rebuild {
 		Map<String, String> old = oldNames(node);
 		Map<String, String> names = namesIn(node, old, layered);
 		Names.change(node, old);
+		for (IMixinInfo each : all) mixin.rename(each, old);
 
 		List<Step> steps = new ArrayList<>();
 		for (Prepared each : shape.prepared) {
