@@ -8,6 +8,9 @@ public final class Menu {
 	private static final List<String> DISHES = new ArrayList<>();
 	private static final String FIRST = add("soup");
 	private static int limit = 10;
+	private static final String TITLE = " menu ".strip();
+	private static final String NOTE = " fresh ".strip();
+	private static final String PRICE = " cheap ".strip();
 
 	private Menu() {
 	}
@@ -23,6 +26,10 @@ public final class Menu {
 
 	public static String first() {
 		return FIRST;
+	}
+
+	public static String texts() {
+		return TITLE + ", " + NOTE + ", " + PRICE;
 	}
 
 	public static int limit() {

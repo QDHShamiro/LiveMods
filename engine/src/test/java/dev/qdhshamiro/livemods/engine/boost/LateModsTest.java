@@ -525,11 +525,14 @@ class LateModsTest {
 		Gates.set("menu-c", true);
 		assertEquals(1100, Menu.limit());
 		assertEquals("room", Room.kind());
+		assertEquals("c menu, fresh, cheap", Menu.texts());
 
 		join("menu-d.mixins.json", "menu-d", D);
 		assertEquals(List.of("soup", "cake", "tea"), Menu.dishes());
 		assertEquals(1100, Menu.limit());
 		assertEquals("soup", Menu.first());
+		assertEquals("c menu, d fresh, very cheap", Menu.texts());
+		assertEquals(List.of(), LateMods.skipped("menu-d"));
 	}
 
 	/** Lithium and MaLiLib, that many others need, would ask for a restart because of one mixin that changes nothing any more. */

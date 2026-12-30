@@ -223,7 +223,26 @@ final class Rebuild {
 			if (added.contains(mixinOf(field.visibleAnnotations))) rename(names, field.name, field.desc, there.get(key(field)));
 		}
 		if (names.containsValue(null)) throw new NotLiveException("the names of what the mod adds are not clear");
+		for (MethodNode method : from.methods) {
+			if (!isHelper(method)) continue;
+			String next = sameHelper(method, wanted, old);
+			if (next != null && !next.equals(method.name)) names.put(method.name + method.desc, next);
+		}
 		return names;
+	}
+
+	/** MixinExtras makes methods that only hand on to the original call. They have a number, but do not say which mod they are for. */
+	private static boolean isHelper(MethodNode method) {
+		return Names.isInvented(method.name) && mixinOf(method.visibleAnnotations) == null;
+	}
+
+	/** @return one that does the same, no matter which of several it is */
+	private static String sameHelper(MethodNode method, ClassNode wanted, Map<String, String> old) {
+		String code = Fingerprint.of(method);
+		return wanted.methods.stream()
+				.filter(each -> each.desc.equals(method.desc) && isHelper(each) && Names.plain(each.name).equals(Names.plain(method.name)) && Fingerprint.of(each).equals(code))
+				.map(each -> old.getOrDefault(each.name + each.desc, each.name))
+				.min(Comparator.comparing((String name) -> !name.equals(method.name))).orElse(null);
 	}
 
 	private static void rename(Map<String, String> names, String name, String desc, String next) {

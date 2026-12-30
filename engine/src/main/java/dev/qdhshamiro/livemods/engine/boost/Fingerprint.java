@@ -53,7 +53,8 @@ final class Fingerprint {
 		return all;
 	}
 
-	private static String of(MethodNode method) {
+	/** @return what the method does, the same text for every method that does the same */
+	static String of(MethodNode method) {
 		StringBuilder text = new StringBuilder();
 		int last = 0;
 		for (AbstractInsnNode insn : method.instructions) {
