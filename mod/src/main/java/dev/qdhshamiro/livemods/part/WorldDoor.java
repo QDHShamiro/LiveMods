@@ -11,7 +11,6 @@ import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkTracker;
 import net.minecraft.server.level.DistanceManager;
-import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.storage.LevelResource;
 
 import dev.qdhshamiro.livemods.LiveMods;
@@ -37,7 +36,7 @@ public final class WorldDoor implements OpenWorld.Door {
 	@Override
 	public Set<String> heart() {
 		if (heart == null) {
-			Set<String> names = new HashSet<>(Set.of(DistanceManager.class.getName(), ChunkHolder.class.getName(), LevelLightEngine.class.getName()));
+			Set<String> names = new HashSet<>(Set.of(DistanceManager.class.getName(), ChunkHolder.class.getName()));
 			for (Field field : DistanceManager.class.getDeclaredFields()) {
 				if (ChunkTracker.class.isAssignableFrom(field.getType())) names.add(field.getType().getName());
 			}

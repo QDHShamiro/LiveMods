@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 import org.spongepowered.asm.logging.ILogger;
@@ -63,6 +64,9 @@ public final class LiveLoader {
 			"com.illusivesoulworks.spectrelib.SpectrePreLaunchFabricMod");
 	/** Chunks that are loaded already are lost to these, so the world crashes sooner or later. */
 	private static final Set<String> CHUNKS = Set.of("c2me-rewrites-chunk-system");
+	/** These keep the light of a world in their own way from the moment it opens. They can only join while none is open. */
+	private static final Set<String> LIGHT = Set.of("scalablelux");
+	private static volatile BooleanSupplier world = () -> false;
 	/** What brings mods of its own into the loader before the game starts. Nobody can check and switch those. */
 	private static final Set<String> LOADERS = Set.of("gg.essential.loader.stage0.EssentialSetupPreLaunch");
 	/** Under this name mods list their components. The library builds one class for all of them, the first time somebody needs it. */
@@ -358,6 +362,11 @@ public final class LiveLoader {
 		return found;
 	}
 
+	/** @param open tells whether the player is in a world, from any thread */
+	public static void knowWorld(BooleanSupplier open) {
+		world = open;
+	}
+
 	/** What the loader would accept at the start, but not later. */
 	private static void check(List<ModContainerImpl> mods) throws NotLiveException, ReflectiveOperationException {
 		Set<String> languages = new HashSet<>(LoaderAccess.adapters().keySet());
@@ -370,6 +379,7 @@ public final class LiveLoader {
 			LoaderModMetadata about = mod.getMetadata();
 			if (AlwaysOn.isByName(about.getId()) && !about.getId().equals(KOTLIN)) throw new NotLiveException(about.getName() + " only works from the start of the game");
 			if (CHUNKS.contains(about.getId())) throw new NotLiveException(about.getName() + " replaces how the game keeps its chunks, which would crash an open world");
+			if (LIGHT.contains(about.getId()) && world.getAsBoolean()) throw new NotLiveException(about.getName() + " replaces the light of a world, which does not work in an open one");
 			if (about.getEntrypoints("preLaunch").stream().anyMatch(entry -> LOADERS.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
 			if (about.containsCustomValue(COMPONENTS) && FabricLoader.getInstance().isModLoaded(COMPONENTS + "-base")) throw new NotLiveException(about.getName() + " adds components, which only works from the start");
 			if (!about.getOldInitializers().isEmpty()) throw new NotLiveException(about.getName() + " is made for a very old Fabric Loader");

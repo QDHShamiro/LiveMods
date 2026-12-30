@@ -4,7 +4,7 @@ import java.util.Collection;
 import java.util.Set;
 
 /**
- * Some mods bring their own way to keep track of the chunks or the light of a world. Neither way knows what the other one has done, so
+ * Some mods bring their own way to keep track of the chunks of a world. Neither way knows what the other one has done, so
  * an open world has to close before such a mod goes on or off. It opens again right after that.
  */
 public final class OpenWorld {
@@ -12,7 +12,7 @@ public final class OpenWorld {
 	public interface Door {
 		boolean isOpen();
 
-		/** @return names of the classes that keep track of the chunks and the light */
+		/** @return names of the classes that keep track of the chunks */
 		Set<String> heart();
 
 		/**

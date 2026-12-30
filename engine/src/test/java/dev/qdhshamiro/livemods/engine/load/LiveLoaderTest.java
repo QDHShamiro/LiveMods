@@ -678,6 +678,18 @@ class LiveLoaderTest {
 
 	@Test
 	@Order(10)
+	void whatReplacesTheLightCannotJoinAnOpenWorld() throws Exception {
+		Path jar = jar("light", null, Map.of("fabric.mod.json", text(about("scalablelux", ""))));
+		LiveLoader.knowWorld(() -> true);
+		try {
+			assertTrue(refuse(jar).getMessage().contains("the light of a world"));
+		} finally {
+			LiveLoader.knowWorld(() -> false);
+		}
+	}
+
+	@Test
+	@Order(10)
 	void joinsWhileAThreadOfTheModLoadsAClass() throws Exception {
 		Path jar = jar("mod-busy", "mod/busy", Map.of(
 				"mod-busy.mixins.json", text("{\"required\": true, \"package\": \"mod.busy.mixin\", \"plugin\": \"mod.busy.Busy\", \"mixins\": [\"KettleMixin\"]}"),
