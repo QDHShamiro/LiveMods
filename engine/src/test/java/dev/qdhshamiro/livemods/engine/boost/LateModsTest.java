@@ -74,6 +74,7 @@ import mini.game.Shelf;
 import mini.game.Spice;
 import mini.game.Tap;
 import mini.game.Stage;
+import mini.game.Stove;
 import mini.game.Street;
 import mini.game.Ticket;
 import mini.game.Taste;
@@ -825,7 +826,9 @@ class LateModsTest {
 		Kettle old = new Kettle(List.of("ann"), "red", 3);
 		Kettle painted = new Kettle(List.of("ann"), "red", 3);
 		painted.paint("blue");
+		assertFalse(Stove.isOn(old));
 		join("lack-c.mixins.json", "lack-c", C);
+		assertTrue(Stove.isOn(old));
 		assertEquals(2, old.pour());
 		assertEquals("red kettle, red 3 red, 0, old", old.describe());
 		assertEquals("blue kettle, blue 3 blue, 0, old", painted.describe());

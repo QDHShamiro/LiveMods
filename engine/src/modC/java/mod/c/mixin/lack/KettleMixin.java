@@ -12,11 +12,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import mini.game.Heated;
 import mini.game.Kettle;
 
-/** Keeps what only the constructor gets. */
+/** Keeps what only the constructor gets. The interface makes the mod join in two tries. */
 @Mixin(Kettle.class)
-abstract class KettleMixin {
+abstract class KettleMixin implements Heated {
 	@Unique
 	private List<String> makers;
 	@Unique
