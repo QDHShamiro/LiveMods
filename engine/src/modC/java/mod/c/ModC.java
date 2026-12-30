@@ -11,6 +11,7 @@ import mini.game.Body;
 import mini.game.Cellar;
 import mini.game.Room;
 import mod.c.mixin.RoomAccess;
+import mod.c.mixin.bank.BankAccess;
 
 /** Uses what its mixins add in all the ways a mod does. This class is loaded after the mixins have joined. */
 public final class ModC {
@@ -133,5 +134,9 @@ public final class ModC {
 
 	public static String body(Body body) {
 		return body.describe();
+	}
+
+	public static int doubled(int coins) {
+		return BankAccess.callDoubled(coins);
 	}
 }

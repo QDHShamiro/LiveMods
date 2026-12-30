@@ -552,6 +552,21 @@ final class LateMixins implements IExtension {
 		}
 	}
 
+	/**
+	 * Mixin writes the calls of a static accessor when somebody uses it for the first time. By then its method in the class
+	 * has to be known by the name it has there.
+	 *
+	 * @param names see {@link Names#change}
+	 */
+	void rename(IMixinInfo mixin, Map<String, String> names) {
+		ClassInfo info = ClassInfo.fromCache(mixin.getClassRef());
+		if (info == null) return;
+		for (ClassInfo.Method method : info.getMethods()) {
+			String name = method.isStatic() && Names.isMixin(method.getName()) ? names.get(method.getName() + method.getDesc()) : null;
+			if (name != null) method.renameTo(name);
+		}
+	}
+
 	/** @return internal names of the classes that went through Mixin on their own since somebody has cleared this */
 	Set<String> passed() {
 		return passed;
