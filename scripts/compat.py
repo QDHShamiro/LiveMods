@@ -342,6 +342,13 @@ def learn(index, known, kind, projects, report, log):
     for entry in found.values():
         if entry.get("crash") == ENDED:
             entry["crash"] = f"{ENDED}: {reason(log)}"
+    # the test has its answer before the world closes, and new chunks only show up in the log
+    broken = next((line for line in lines_of(log) if "Error executing task on Chunk source" in line), None) if kind == "world" else None
+    if broken and len(projects) == 1:
+        for entry in found.values():
+            entry["crash"] = entry.get("crash") or f"new chunks break: {reason(log)}"
+    elif broken:
+        print(f"new chunks break with one of {', '.join(index[project]['slug'] for project in projects)}: {reason(log)}", flush=True)
     known.update(found)
     rest = [project for project in projects if project not in found]
     ended = next((project for project, entry in found.items() if entry.get("crash") or entry.get("over")), None)

@@ -19,6 +19,7 @@ import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
@@ -113,6 +114,10 @@ final class CodeChanger {
 			method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, Type.getInternalName(Copies.class), "of", "(L" + OBJECT + ";)L" + OBJECT + ';', false));
 			return true;
 		}
+		if (call.owner.equals("java/lang/Class") && call.name.equals("isAssignableFrom") && asksForDuck(method)) {
+			method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, METHOD.getOwner(), "isAbove", "(Ljava/lang/Class;Ljava/lang/Class;)Z", false));
+			return true;
+		}
 		if (world.hasFields() && FieldsByName.concerns(call)) {
 			method.instructions.set(call, new InvokeDynamicInsnNode(call.name, withReceiver(call.owner, call.desc), BY_NAME));
 			return true;
@@ -178,6 +183,14 @@ final class CodeChanger {
 	}
 
 	/** Java only copies objects that were Cloneable from the start, and says no to all others. */
+	/** Whether it names an added interface as a class. */
+	private boolean asksForDuck(MethodNode method) {
+		for (AbstractInsnNode insn : method.instructions) {
+			if (insn instanceof LdcInsnNode constant && constant.cst instanceof Type type && isDuck(type)) return true;
+		}
+		return false;
+	}
+
 	private boolean isCopy(MethodInsnNode call) {
 		if (call.getOpcode() != Opcodes.INVOKESPECIAL || !call.owner.equals(OBJECT) || !call.name.equals("clone")) return false;
 		Shape shape = world.shape(user.name);

@@ -10,6 +10,7 @@
     "HolderAccess",
     "IntegratedServerMixin",
     "KeyMappingMixin",
+    "LevelChunkSectionMixin",
     "MappedRegistryMixin",
     "MinecraftMixin",
     "MinecraftServerMixin",

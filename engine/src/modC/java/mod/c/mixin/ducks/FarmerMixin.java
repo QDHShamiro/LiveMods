@@ -19,7 +19,8 @@ abstract class FarmerMixin {
 	private String looked(String text, Object thing) {
 		if (!(thing instanceof Moss moss)) return text;
 		Moss twin = (Moss) ((Twin) thing).twin();
-		return text + " " + ((Twin) thing).colour() + " " + held(twin).colour() + " " + twin.height + " " + (twin != moss);
+		return text + " " + ((Twin) thing).colour() + " " + held(twin).colour() + " " + twin.height + " " + (twin != moss)
+				+ " " + Twin.class.isAssignableFrom(Moss.class) + " " + Twin.class.isAssignableFrom(Farmer.class);
 	}
 
 	/** A handle casts what it returns by itself. */

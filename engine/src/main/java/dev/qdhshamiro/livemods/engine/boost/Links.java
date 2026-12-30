@@ -251,6 +251,12 @@ public final class Links {
 		return new ConstantCallSite(IMPLEMENTS.bindTo(new Implements(load(caller, owner))).asType(type));
 	}
 
+	/** What {@link Class#isAssignableFrom} would say if the mod had been there from the start. */
+	public static boolean isAbove(Class<?> parent, Class<?> child) {
+		if (parent.isAssignableFrom(child)) return true;
+		return parent.isInterface() && !child.isPrimitive() && !child.isArray() && new Implements(parent).has(child);
+	}
+
 	/** A switch over the class of an object, where some of the interfaces it asks for are added ones. */
 	public static CallSite typeSwitch(Lookup caller, String name, MethodType type, MethodHandle bootstrap, String ducks, Object... labels) throws Throwable {
 		Object[] all = Stream.concat(Stream.of(caller, name, type), Arrays.stream(labels)).toArray();
@@ -325,11 +331,15 @@ public final class Links {
 				known = now = new Known(current(), new ClassValue<>() {
 					@Override
 					protected Boolean computeValue(Class<?> type) {
-						return family(type).stream().map(Shape::of).anyMatch(shape -> shape != null && shape.interfaces.contains(duck.getName().replace('.', '/')));
+						return has(type);
 					}
 				});
 			}
 			return now.types().get(thing.getClass());
+		}
+
+		boolean has(Class<?> type) {
+			return family(type).stream().map(Shape::of).anyMatch(shape -> shape != null && shape.interfaces.contains(duck.getName().replace('.', '/')));
 		}
 	}
 
