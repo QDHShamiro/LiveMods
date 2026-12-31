@@ -2,6 +2,8 @@ package dev.qdhshamiro.livemods.engine.boost;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -11,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -46,19 +49,13 @@ public final class MissedBoot {
 	private static final Map<String, Filled> FILLED = new HashMap<>();
 
 	/**
-	 * A static field with a list of the game.
+	 * A list of the game.
 	 *
 	 * @param desc of the method that fills it
 	 */
-	private record Filled(Class<?> owner, String field, String desc) {
+	private record Filled(String desc, Callable<?> list) {
 		String argument() {
 			return Type.getArgumentTypes(desc)[0].getDescriptor();
-		}
-
-		Object list() throws ReflectiveOperationException {
-			Field list = owner.getDeclaredField(field);
-			list.setAccessible(true);
-			return list.get(null);
 		}
 	}
 
@@ -67,7 +64,7 @@ public final class MissedBoot {
 		private void run() {
 			try {
 				Filled filled = FILLED.get(method);
-				code.invokeWithArguments(LateObjects.arguments(code, null, filled == null ? null : filled.list()));
+				code.invokeWithArguments(LateObjects.arguments(code, null, filled == null ? null : filled.list().call()));
 			} catch (Throwable e) {
 				LOG.warn("{} of {} does not work in a running game", name.name(), name.mod(), e);
 				MissedStart.skipped(type, name);
@@ -90,8 +87,19 @@ public final class MissedBoot {
 		methods = Set.of();
 	}
 
+	/** Tells which class has filled a list that is in no static field, but only went to its static method. */
+	public static synchronized void knowList(Class<?> filler, Object list) {
+		for (Method method : filler.getDeclaredMethods()) {
+			String desc = Type.getMethodDescriptor(method);
+			if (Modifier.isStatic(method.getModifiers()) && isFilling(desc) && method.getParameterTypes()[0].isInstance(list)) {
+				FILLED.put(Type.getInternalName(filler) + '.' + method.getName(), new Filled(desc, () -> list));
+			}
+		}
+		methods = Set.of();
+	}
+
 	private static synchronized Set<String> methods() {
-		if (!methods.isEmpty() || ROOTS.isEmpty() && LISTS.isEmpty()) return methods;
+		if (!methods.isEmpty() || ROOTS.isEmpty() && LISTS.isEmpty() && FILLED.isEmpty()) return methods;
 		Set<String> found = new LinkedHashSet<>();
 		Map<String, ClassNode> read = new HashMap<>();
 		for (String root : ROOTS) {
@@ -122,10 +130,16 @@ public final class MissedBoot {
 					if (value instanceof Handle handle && handle.getTag() == Opcodes.H_INVOKESTATIC && isFilling(handle.getDesc())) fills = handle;
 				}
 			} else if (insn instanceof FieldInsnNode field && field.getOpcode() == Opcodes.PUTSTATIC) {
-				if (fills != null && !fills.getOwner().equals(node.name)) FILLED.put(fills.getOwner() + '.' + fills.getName(), new Filled(owner, field.name, fills.getDesc()));
+				if (fills != null && !fills.getOwner().equals(node.name)) FILLED.put(fills.getOwner() + '.' + fills.getName(), new Filled(fills.getDesc(), () -> read(owner, field.name)));
 				fills = null;
 			}
 		}
+	}
+
+	private static Object read(Class<?> owner, String field) throws ReflectiveOperationException {
+		Field list = owner.getDeclaredField(field);
+		list.setAccessible(true);
+		return list.get(null);
 	}
 
 	private static boolean isFilling(String desc) {

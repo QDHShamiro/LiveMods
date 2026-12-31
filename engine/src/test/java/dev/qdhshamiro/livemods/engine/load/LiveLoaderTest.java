@@ -58,6 +58,7 @@ import mini.game.Gong;
 import mini.game.Porch;
 import mini.game.Room;
 import mini.game.Safe;
+import mini.game.Spoons;
 import mod.e.ModE;
 import mod.f.Shelf;
 import mod.carrier.Carrier;
@@ -343,16 +344,19 @@ class LiveLoaderTest {
 	void hooksInTheStartOfTheGameRunBeforeTheMod() throws Exception {
 		MissedBoot.know(Depot.class);
 		MissedBoot.knowLists(Larder.class);
+		ArrayList<String> spoons = new ArrayList<>(List.of("tea"));
+		MissedBoot.knowList(Spoons.class, spoons);
 		LateObjects.knowLast(Buffet.class);
 		Depot.start();
 		assertEquals(List.of("soup"), Buffet.DISHES);
 		assertEquals(List.of("jam"), Larder.JARS);
 		assertEquals("none", Crown.WORN.label());
-		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "NamedMixin\", \"PlatformMixin\", \"RackMixin\", \"JarsMixin\", \"BuffetMixin")),
+		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "NamedMixin\", \"PlatformMixin\", \"RackMixin\", \"JarsMixin\", \"SpoonsMixin\", \"BuffetMixin")),
 				"fabric.mod.json", text(about("mod-t", "\"entrypoints\": {\"main\": [\"mod.t.ModT\"]}, \"mixins\": [\"mod-t.mixins.json\"]"))));
 		assertEquals(List.of(), bring(jar).problems());
 		assertEquals(List.of("saw", "drill", "fabric", "gold"), Depot.TOOLS);
 		assertEquals(List.of("jam", "honey"), Larder.JARS);
+		assertEquals(List.of("tea", "soup"), spoons, "a list that only the test knows");
 		assertEquals(List.of("soup", "cake"), Buffet.DISHES, "the class starts after the mod");
 	}
 

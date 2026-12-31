@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
 import dev.qdhshamiro.livemods.part.TextKinds;
 
 /** The game collects the kinds of text once at its start. The collection stays open for more. */
@@ -20,6 +21,7 @@ abstract class ComponentSerializationMixin {
 	@Inject(method = "bootstrap", at = @At("TAIL"))
 	private static void livemods$keep(ExtraCodecs.LateBoundIdMapper<String, MapCodec<? extends ComponentContents>> kinds, CallbackInfo info) {
 		TextKinds.keep(kinds);
+		MissedBoot.knowList(ComponentSerialization.class, kinds);
 	}
 }
 //?}

@@ -15,7 +15,14 @@ import net.minecraft.client.main.GameConfig;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.renderer.GameRenderer;
+//? if >=1.21.3
+import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
+//? if >=1.21.3 {
+import net.minecraft.client.renderer.SkyRenderer;
+import net.minecraft.client.renderer.WeatherEffectRenderer;
+import net.minecraft.client.renderer.WorldBorderRenderer;
+//?}
 //? if <26.2
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -83,6 +90,8 @@ public final class MissedCreation extends LatePart {
 		//? if >=1.21.3
 		LateObjects.know(MissedCreation::holders, MapTextureManager.class);
 		LateObjects.know(MissedCreation::holders, SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
+		//? if >=1.21.3
+		LateObjects.know(MissedCreation::holders, SkyRenderer.class, CloudRenderer.class, WorldBorderRenderer.class, WeatherEffectRenderer.class);
 		LateObjects.knowCall(RenderSystem.class, "initRenderer");
 		LiveLoader.knowWorld(() -> Minecraft.getInstance() != null && Minecraft.getInstance().level != null);
 		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class, ServerScoreboard.class); // MissedStart tells them
@@ -114,7 +123,7 @@ public final class MissedCreation extends LatePart {
 
 	private static Stream<?> holders() {
 		Minecraft client = Minecraft.getInstance();
-		return client == null ? Stream.empty() : Stream.of(client, client.getSingleplayerServer());
+		return client == null ? Stream.empty() : Stream.of(client, client.getSingleplayerServer(), client.levelRenderer);
 	}
 
 	@Override
