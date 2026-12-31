@@ -318,6 +318,11 @@ public final class LateObjects {
 		return canComeLate(mixin, hook, kept, members, isNew) && writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD && field.owner.equals(mixin.name) && adds(mixin, field));
 	}
 
+	/** Whether the hook also gives a value to a static field of the mod. */
+	static boolean fillsStatic(ClassNode mixin, MethodNode hook) {
+		return writes(mixin, hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTSTATIC && field.owner.equals(mixin.name) && adds(mixin, field));
+	}
+
 	/** @return every place where the hook or something else in the mixin that it calls writes a field */
 	private static List<FieldInsnNode> writes(ClassNode mixin, MethodNode hook) {
 		List<FieldInsnNode> found = new ArrayList<>();

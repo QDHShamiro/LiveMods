@@ -16,6 +16,7 @@
     "MinecraftMixin",
     "MinecraftServerMixin",
     "OptionsAccess",
+    "ParticleEngineMixin",
     "RendererContextMixin",
     "ResourceLoaderMixin",
     "ResourceManagerAccess",

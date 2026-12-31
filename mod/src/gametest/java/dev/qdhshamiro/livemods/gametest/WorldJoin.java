@@ -56,6 +56,7 @@ final class WorldJoin {
 	}
 
 	private static final int TICKS = 20;
+	private static final Duration RETURN = Duration.ofSeconds(30);
 	/** Even many textures are there after a part of it. */
 	private static final Duration STILL = Duration.ofSeconds(90);
 	private static final int DEEP = 12;
@@ -169,6 +170,9 @@ final class WorldJoin {
 		}
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);
+		// new content sends the player through the start of the connection again, and on a slow computer that takes a while
+		long end = System.nanoTime() + RETURN.toNanos();
+		AddingChecks.await(context, "the player", () -> System.nanoTime() > end || context.computeOnClient(client -> client.level != null || client.getSingleplayerServer() == null));
 		boolean left = context.computeOnClient(client -> client.level == null);
 		boolean over = left || !ToggleTest.isDrawn(context);
 		if (over) notes.add(left ? "the player is not in the world any more" : "nothing is drawn any more");
