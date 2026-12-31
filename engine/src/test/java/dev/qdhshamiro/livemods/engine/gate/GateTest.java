@@ -117,6 +117,15 @@ class GateTest {
 	}
 
 	@Test
+	void constructorHookOfAFailedModStops() {
+		Gates.set(A, false);
+		Gates.fail(A);
+		assertNull(((mod.a.Tagged) (Object) new Game()).modATag());
+		Gates.set(A, true);
+		assertEquals("ready", ((mod.a.Tagged) (Object) new Game()).modATag());
+	}
+
+	@Test
 	void overwriteSaysWhoElsePauses() {
 		Hook hook = only(A, "busy()");
 		assertEquals(Hook.Outcome.PARTIAL, hook.outcome());

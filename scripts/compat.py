@@ -92,8 +92,8 @@ def read(path, empty):
 
 
 def read_all(name):
-    """What all parts have found, put together."""
-    return {key: value for path in sorted(HERE.rglob(name)) for key, value in read(path, {}).items()}
+    """What all parts have found, put together. The games have files with such names as well."""
+    return {key: value for path in [HERE / name, *sorted(HERE.glob(f"part-*/{name}"))] for key, value in read(path, {}).items()}
 
 
 def write(path, value):

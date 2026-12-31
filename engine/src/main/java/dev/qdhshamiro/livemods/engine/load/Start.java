@@ -84,7 +84,10 @@ final class Start {
 		Set<String> on = new LinkedHashSet<>();
 		Set<String> broken = new LinkedHashSet<>();
 		for (String id : ids) (isBroken(id) ? broken : on).add(id);
-		for (String id : broken) leaveEvents(id);
+		for (String id : broken) {
+			Gates.fail(id);
+			leaveEvents(id);
+		}
 		LateObjects.runLast(on);
 		if (!on.isEmpty()) problems.addAll(SwitchBoard.joined(on));
 		for (String id : on) problems.addAll(SwitchBoard.set(id, true).problems());

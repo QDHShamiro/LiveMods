@@ -42,6 +42,18 @@ final class GateWriter {
 		method.instructions.insert(head);
 	}
 
+	/** For a hook without a switch, it only stops if its mod could not start. */
+	static void guardFailed(MethodNode method, int gate) {
+		LabelNode open = new LabelNode();
+		InsnList head = new InsnList();
+		head.add(number(gate));
+		head.add(new MethodInsnNode(Opcodes.INVOKESTATIC, GATES, "hasNotFailed", "(I)Z", false));
+		head.add(new JumpInsnNode(Opcodes.IFNE, open));
+		head.add(returnVoid());
+		head.add(open);
+		method.instructions.insert(head);
+	}
+
 	/** Takes away what {@link #guard} has written, if it is there. */
 	static void unguard(MethodNode method) {
 		JumpInsnNode gate = gate(method);
