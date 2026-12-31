@@ -133,6 +133,8 @@ final class Finals {
 					});
 				}
 				set.invokeExact(object, value);
+				// the next class may ask for a new constant by its name at once
+				if (isValues()) forgetConstants(owner);
 				if (isFinal) changed(this);
 			}
 		}
