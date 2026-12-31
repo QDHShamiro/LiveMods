@@ -4,3 +4,5 @@
 26.4.1 world lithium sodium iris
 26.4.1 world physicsmod pick-up-notifier leaves-be-gone
 26.4.1 world controlify zoomify subtle-effects
+1.21.11 world owo-lib durability-tooltip rechiseled
+26.4.1 world durability-tooltip rechiseled carpet
