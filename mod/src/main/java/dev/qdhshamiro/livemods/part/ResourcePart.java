@@ -92,7 +92,8 @@ public final class ResourcePart implements SwitchBoard.Part {
 
 	/** Whether pictures of new mods can still be missing. */
 	public static boolean isLoading() {
-		return next != null || Minecraft.getInstance().getOverlay() != null;
+		Minecraft client = Minecraft.getInstance();
+		return next != null || client.getOverlay() != null;
 	}
 
 	/** Everything loads again in a moment. Who asks for it until then gets the same one. */
