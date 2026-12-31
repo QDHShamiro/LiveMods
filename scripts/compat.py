@@ -50,7 +50,7 @@ PARTS = {"1.21.11": 9, "26.4.1": 11}
 GAMES_AT_ONCE = 3
 ENDED = "the game ended when it was added"
 STOPPED = "the test took too long and was stopped"
-KILLED = "the computer has killed the game"
+KILLED = "something has killed the game from outside"
 TOO_EARLY = "Java does not take its code while the game runs"
 # a mod that came inside of another one
 RUNS = "is running already"
@@ -252,7 +252,9 @@ def play(index, projects, kind, options, place):
             with log.open("a", encoding="utf-8") as output:
                 output.write(f"\n{STOPPED}\n")
         killed = "exit -9 after" in said and log.exists()
-        if killed:  # it had no memory left for all games, that is no fault of a mod either
+        if killed:  # no memory left, or the rescue of LiveMods took it for frozen, then livemods/rescue.log says so
+            rescue = folder / "livemods" / "rescue.log"
+            print(rescue.read_text(encoding="utf-8", errors="replace")[-300:] if rescue.exists() else "no rescue.log", flush=True)
             print(f"{KILLED} with {', '.join(index[project]['slug'] for project in projects)}", flush=True)
             with log.open("a", encoding="utf-8") as output:
                 output.write(f"\n{KILLED}\n")

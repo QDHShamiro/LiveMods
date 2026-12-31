@@ -121,7 +121,10 @@ public final class Rescue {
 			if (secondGame != 0) send(to.out(), RescueHelper.SECOND, String.valueOf(secondGame));
 			told = null;
 			tellPlace(to);
+			// no frame until they are in, and hundreds of new blocks take a slow computer longer than a frozen game gets
+			to.out().writeByte(RescueHelper.LOADING);
 			to.out().flush();
+			wasLoading = true;
 			beats = 0;
 			last = System.nanoTime();
 		} catch (IOException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {

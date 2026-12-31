@@ -32,7 +32,7 @@ public final class RescueHelper {
 
 	/** Without a sign of life for this long, the game is frozen. */
 	private static final long HANG = seconds("livemods.rescue.hangSeconds", 30);
-	/** A loading screen may stand still much longer. */
+	/** A loading screen may stand still much longer, and so may a game that takes new mods. */
 	private static final long LOADING_HANG = seconds("livemods.rescue.loadingSeconds", 180);
 	/** One step of the clock never counts for more, so the time a computer sleeps does not count. */
 	private static final long LARGEST_STEP = TimeUnit.SECONDS.toNanos(2);
