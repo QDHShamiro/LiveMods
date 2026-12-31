@@ -92,6 +92,31 @@ class EventSwitchTest {
 		}
 	}
 
+	/** Some mods start with an event of their own. Nobody else has to hear from them yet. */
+	@ParameterizedTest
+	@EnumSource
+	void newModsHearTheirOwnEventsAtTheirStart(Style style) {
+		if (!style.exists()) return;
+		Event<Listener> old = style.create();
+		set(A, false);
+		Gates.starting(List.of(A));
+		Event<Listener> own;
+		try {
+			own = style.create();
+			own.register(ModA.listener("a"));
+			old.register(ModA.listener("a"));
+			assertEquals(List.of("a"), heard(own));
+			assertEquals(List.of(), heard(old));
+		} finally {
+			Gates.started();
+		}
+		set(A, true);
+		assertEquals(List.of("a"), heard(own));
+		assertEquals(List.of("a"), heard(old));
+		set(A, false);
+		assertEquals(List.of(), heard(own));
+	}
+
 	/** The invoker is a constant for the JIT compiler since Minecraft 26.4, so an old one must never answer. */
 	@ParameterizedTest
 	@EnumSource

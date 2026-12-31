@@ -176,7 +176,8 @@ def main():
         (game / "restart-check.txt").unlink(missing_ok=True)
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.restart={report}"]
     if args.join:
-        command[1:1] = ["-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=2", f"-Dlivemods.join={report}"]
+        command[1:1] = ["-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=2", f"-Dlivemods.join={report}",
+                        "-Dfabric.client.gametest.disableNetworkSynchronizer=true"]  # it stops the world when a mod sends packets in its own way
     if args.short and "-XX:TieredStopAtLevel=1" not in command:
         command[1:1] = ["-XX:TieredStopAtLevel=1"]
     if args.print:

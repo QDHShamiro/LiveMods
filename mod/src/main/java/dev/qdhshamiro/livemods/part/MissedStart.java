@@ -207,17 +207,16 @@ public final class MissedStart extends LatePart {
 	//?}
 
 	/** Some mods fill what they need here while the world reads its data, which it does again after this. */
-	private static void started(MinecraftServer server, int mod) {
+	private static void tellOrRetry(MinecraftServer server, int mod, Consumer<BitSet> telling) {
 		BitSet only = new BitSet();
 		only.set(mod);
-		ServerLifecycleEvents.ServerStarted listeners = Listeners.of(ServerLifecycleEvents.SERVER_STARTED, only);
 		try {
-			listeners.onServerStarted(server);
+			telling.accept(only);
 		} catch (RuntimeException e) {
 			LOG.info("{} hears about the open world again when it has read its data: {}", Gates.nameOf(mod), e.toString());
 			tellLater(server, () -> {
 				if (!MissedData.hasData(only)) MissedData.reload(server);
-				listeners.onServerStarted(server);
+				telling.accept(only);
 			});
 		}
 	}
@@ -229,9 +228,9 @@ public final class MissedStart extends LatePart {
 		OpenWorld.withFiles(server, mods, () -> opening.run(server, server, () -> { }));
 		for (ServerLevel level : server.getAllLevels()) {
 			missed.accept(level);
-			Listeners.of(ServerWorldEvents.LOAD, mods).onWorldLoad(server, level);
+			mods.stream().forEach(mod -> tellOrRetry(server, mod, only -> Listeners.of(ServerWorldEvents.LOAD, only).onWorldLoad(server, level)));
 		}
-		mods.stream().forEach(mod -> started(server, mod));
+		mods.stream().forEach(mod -> tellOrRetry(server, mod, only -> Listeners.of(ServerLifecycleEvents.SERVER_STARTED, only).onServerStarted(server)));
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			Listeners.of(ServerPlayConnectionEvents.INIT, mods).onPlayInit(player.connection, server);
 			Listeners.of(ServerPlayConnectionEvents.JOIN, mods).onPlayReady(player.connection, ServerPlayNetworking.getSender(player), server);

@@ -33,6 +33,7 @@ val versionMixins = buildList {
     // the game goes on after a frame with an error
     if (stonecutter.current.parsed >= "26.4") add("PreparedFrameMixin")
     if (stonecutter.current.parsed >= "26.4") add("GlStateManagerMixin")
+    if (stonecutter.current.parsed >= "26.4") add("ParticleProvidersMixin")
     if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
     if (stonecutter.current.parsed >= "1.21.2") {
         add("RegistryAccessAccess")

@@ -2,6 +2,7 @@ package dev.qdhshamiro.livemods.engine.load;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -17,6 +18,7 @@ import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.boost.MissedMain;
 import dev.qdhshamiro.livemods.engine.boost.LateObjects;
 import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
+import dev.qdhshamiro.livemods.engine.event.EventSwitch;
 import dev.qdhshamiro.livemods.engine.gate.Gates;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
@@ -82,6 +84,7 @@ final class Start {
 		Set<String> on = new LinkedHashSet<>();
 		Set<String> broken = new LinkedHashSet<>();
 		for (String id : ids) (isBroken(id) ? broken : on).add(id);
+		for (String id : broken) leaveEvents(id);
 		LateObjects.runLast(on);
 		if (!on.isEmpty()) problems.addAll(SwitchBoard.joined(on));
 		for (String id : on) problems.addAll(SwitchBoard.set(id, true).problems());
@@ -128,6 +131,17 @@ final class Start {
 		AFTER.clear();
 		running = false;
 		return failures;
+	}
+
+	/** It has heard its own events at its start and must not hear them any more. */
+	private void leaveEvents(String id) {
+		BitSet gate = new BitSet();
+		gate.set(Gates.gateOf(id));
+		try {
+			EventSwitch.refresh(gate);
+		} catch (ReflectiveOperationException e) {
+			problems.add(id + ": " + e);
+		}
 	}
 
 	private void wakeWhatItNeeds(String id) {

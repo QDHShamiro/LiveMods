@@ -35,6 +35,8 @@ import dev.qdhshamiro.livemods.part.EntityData;
 import dev.qdhshamiro.livemods.part.FirstReading;
 import dev.qdhshamiro.livemods.part.HeldWorld;
 import dev.qdhshamiro.livemods.part.HudPart;
+//? if >=26.4
+//import dev.qdhshamiro.livemods.part.LateParticles;
 import dev.qdhshamiro.livemods.part.KeyPart;
 import dev.qdhshamiro.livemods.part.LateRegistries;
 import dev.qdhshamiro.livemods.part.MissedAttributes;
@@ -107,6 +109,8 @@ public final class LiveMods implements ClientModInitializer {
 		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new TextKinds(), new ResourcePart(reading), new MovingPictures(), new KeyPart(), new PacketPart(),
 				//? if >=1.21.5
 				new PacketNumbers(),
+				//? if >=26.4
+				//new LateParticles(),
 				new HudPart(),
 				new RegistryPart(), new MissedCreation(), new IrisShaders(), reading,
 				//? if >=1.20.5

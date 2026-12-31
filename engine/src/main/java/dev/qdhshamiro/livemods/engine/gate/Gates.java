@@ -52,6 +52,12 @@ public final class Gates {
 		return now != null && now.gates.get(gate) && now.thread == Thread.currentThread();
 	}
 
+	/** @return whether new mods start right now, in this thread */
+	public static boolean isStarting() {
+		Starter now = starter;
+		return now != null && now.thread == Thread.currentThread();
+	}
+
 	/** A mod may count on its hooks when it starts, while the rest of the game does not see them yet. */
 	public static void starting(Collection<String> mods) {
 		BitSet gates = new BitSet();
