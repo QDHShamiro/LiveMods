@@ -93,6 +93,7 @@ val apiParts = buildList {
     if (stonecutter.current.parsed < "1.21.11") add("fabric-resource-loader-v0")
     if (stonecutter.current.parsed >= "1.21.9") add("fabric-resource-loader-v1")
     if (stonecutter.current.parsed >= "1.21.2") add("fabric-registry-sync-v0")
+    if (stonecutter.current.parsed >= "26.4") add("fabric-particles-v1")
 }
 
 /** The names in the game can be read since 26.1. Before, everything has to be translated. */

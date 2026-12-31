@@ -41,7 +41,7 @@ abstract class ArrayBackedEventMixin implements SwitchableEvent {
 	@Shadow
 	abstract void update();
 
-	@Inject(method = "<init>", at = @At("TAIL"))
+	@Inject(method = "<init>*", at = @At("TAIL"))
 	private void livemods$made(CallbackInfo info) {
 		livemods$isNew = Gates.isStarting();
 	}
