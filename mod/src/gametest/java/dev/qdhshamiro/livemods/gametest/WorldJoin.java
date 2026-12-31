@@ -36,6 +36,8 @@ import dev.qdhshamiro.livemods.engine.boost.LateMods;
 import dev.qdhshamiro.livemods.engine.library.Installer.Report;
 import dev.qdhshamiro.livemods.engine.library.Installer;
 import dev.qdhshamiro.livemods.engine.library.JarInfo;
+//? if >=1.21.2
+import dev.qdhshamiro.livemods.part.WorldRegistries;
 
 /**
  * Adds the mods in the folder {@code late} one after the other while a world is open, like a player. {@link JoinCheck} looks
@@ -183,6 +185,8 @@ final class WorldJoin {
 	private void save(List<String> notes) {
 		MinecraftServer server = context.computeOnClient(Minecraft::getSingleplayerServer);
 		if (server == null) return;
+		//? if >=1.21.2
+		if (WorldRegistries.lacksOne(server)) notes.add("the world does not have all lists of data packs");
 		CompletableFuture<Boolean> saved = server.submit(() -> {
 			// only chunks with something new are saved, and the new block has to come from one that was there before the mod
 			ServerPlayer player = server.getPlayerList().getPlayers().get(0);

@@ -2,6 +2,8 @@ package dev.qdhshamiro.livemods.part;
 
 //? if >=1.21.2 {
 //? if >=26.1
+//import java.lang.reflect.Field;
+//? if >=26.1
 //import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,6 +35,7 @@ import net.minecraft.resources.RegistryDataLoader;
 //? if >=26.1
 //import net.minecraft.resources.RegistryValidator;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.RegistryLayer;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
@@ -79,7 +82,7 @@ public final class WorldRegistries {
 	}
 
 	/** @return whether a mod has brought a list of its own that this world does not have */
-	static boolean lacksOne(IntegratedServer world) {
+	public static boolean lacksOne(MinecraftServer world) {
 		return all().stream().anyMatch(each -> !has(world.registryAccess(), each.key()));
 	}
 
@@ -127,7 +130,12 @@ public final class WorldRegistries {
 			if (codec != null) lists.add(new RegistryDataLoader.RegistryData<>(key, codec, RegistryValidator.none()));
 		};
 		try {
-			Class.forName("de.ambertation.wunderlib.core.impl.registry.DatapackRegistryBuilderImpl").getMethod("forEach", BiConsumer.class).invoke(null, take);
+			Class<?> lib = Class.forName("de.ambertation.wunderlib.core.impl.registry.DatapackRegistryBuilderImpl");
+			lib.getMethod("forEach", BiConsumer.class).invoke(null, take);
+			// it would say about the lists of the next mod that they come too late
+			Field told = lib.getDeclaredField("didCaptureRegistryList");
+			told.setAccessible(true);
+			told.setBoolean(null, false);
 		} catch (ClassNotFoundException | NoSuchMethodException notThere) {
 			return List.of();
 		} catch (ReflectiveOperationException e) {
