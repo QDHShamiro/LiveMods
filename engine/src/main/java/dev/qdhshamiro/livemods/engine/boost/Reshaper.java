@@ -622,7 +622,10 @@ final class Reshaper {
 				hidden.methods.add(copy);
 			}
 		}
-		if (start != null) start.open(complete);
+		if (start != null) {
+			start.open(complete);
+			world.put(shape); // it can have made copies of methods
+		}
 		for (MethodNode method : complete.methods) {
 			if (method.name.equals(MissedStart.METHOD)) continue;
 			Lacking.Needs needs = shape.lacking.get(method.name + method.desc);

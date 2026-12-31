@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "package": "mod.c.mixin.dish",
+  "plugin": "mod.c.DishPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["DishMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

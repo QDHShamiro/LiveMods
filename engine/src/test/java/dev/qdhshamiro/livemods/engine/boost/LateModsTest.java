@@ -52,6 +52,7 @@ import mini.game.Bridge;
 import mini.game.Castle;
 import mini.game.Cellar;
 import mini.game.Desk;
+import mini.game.Dish;
 import mini.game.Farmer;
 import mini.game.Game;
 import mini.game.Guest;
@@ -912,6 +913,17 @@ class LateModsTest {
 		assertEquals(5, Spice.find("CURRY").heat());
 		assertEquals(5, Spice.count());
 		assertSame(salt, Spice.find("SALT"));
+	}
+
+	/** Such a value is only in the hidden method that lists all of them, and that changes later than the steps run. */
+	@Order(24)
+	@Test
+	void addsAValueToAnEnumThroughAPlugin() throws Exception {
+		assertEquals("[SOUP, PASTA]", List.of(Dish.values()).toString());
+		join("dish-c.mixins.json", "dish-c", C);
+		assertEquals(2, Dish.valueOf("CAKE").ordinal());
+		assertEquals(3, Dish.values().length);
+		assertTrue(List.of(Dish.values()).contains(Dish.valueOf("CAKE")));
 	}
 
 	private static List<MixinFile> valuesOfD() {
