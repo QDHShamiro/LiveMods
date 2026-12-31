@@ -372,7 +372,7 @@ def learn(index, known, kind, projects, report, log):
         found = {project: seen[index[project]["mod"]] for project in projects if index[project]["mod"] in seen}
     else:
         found = {project: report[index[project]["jar"]] for project in projects if index[project]["jar"] in report}
-    if kind == "join" and len(projects) > len(found) > 0:
+    if kind != "toggle" and len(projects) > 1 and found and (len(projects) > len(found) or any(entry.get("crash") for entry in found.values())):
         # the game ended before what they need had its turn
         found = {project: entry for project, entry in found.items() if "which is missing" not in (entry.get("problem") or "")}
     for entry in found.values():
