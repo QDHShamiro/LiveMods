@@ -126,7 +126,9 @@ class InstallerTest {
 			entry.setTime(0);
 			out.putNextEntry(entry);
 			out.write(("{\"schemaVersion\": 1, \"id\": \"" + id + "\", \"version\": \"" + version + "\"" + more + "}").getBytes(StandardCharsets.UTF_8));
-			out.putNextEntry(new ZipEntry("icon.png"));
+			ZipEntry icon = new ZipEntry("icon.png");
+			icon.setTime(0);
+			out.putNextEntry(icon);
 			out.write(new byte[] {1, 2, 3});
 		}
 		return bytes.toByteArray();

@@ -143,6 +143,7 @@ final class Finals {
 			Object next = filled(value, old);
 			write(null, next);
 			if (old == next || old == null || next == null || type.isPrimitive()) return;
+			takeOver(old, next);
 			Swap swap = new Swap(old, next);
 			synchronized (Finals.class) {
 				if (held) SWAPS.push(swap);
@@ -206,6 +207,27 @@ final class Finals {
 			LOG.info("A list of the game stays as it is: {}", e.toString());
 			return old;
 		}
+	}
+
+	/**
+	 * An object that only holds on to what it was made from, like the packet codecs of the game. Others have kept the old
+	 * one, so it does from now on what the new one does.
+	 */
+	private static void takeOver(Object old, Object next) throws Throwable {
+		Class<?> type = old.getClass();
+		if (type != next.getClass() || type.getClassLoader() != GAME || type.isHidden() || type.getSuperclass() != Object.class) return;
+		List<Spot> spots = new ArrayList<>();
+		for (Field field : type.getDeclaredFields()) {
+			if (Modifier.isStatic(field.getModifiers())) continue;
+			if (!field.isSynthetic() || !Modifier.isFinal(field.getModifiers())) return;
+			Spot spot = Spot.of(type, field.getName(), field.getType(), false);
+			// it has the old one inside, and would only ask itself
+			Object inside = (Object) spot.get.invokeExact(next);
+			if (inside == old) return;
+			// nobody has such a field in the code as a fixed value
+			spots.add(new Spot(type, spot.name, spot.type, false, spot.get, spot.set));
+		}
+		for (Spot spot : spots) spot.write(old, (Object) spot.get.invokeExact(next));
 	}
 
 	/** From here on code may see old values, until {@link #release()}. */

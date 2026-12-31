@@ -526,12 +526,14 @@ class LateModsTest {
 		assertEquals(1100, Menu.limit());
 		assertEquals("room", Room.kind());
 		assertEquals("c menu, fresh, cheap", Menu.texts());
+		assertEquals("salt", Menu.spice());
 
 		join("menu-d.mixins.json", "menu-d", D);
 		assertEquals(List.of("soup", "cake", "tea"), Menu.dishes());
 		assertEquals(1100, Menu.limit());
 		assertEquals("soup", Menu.first());
 		assertEquals("c menu, d fresh, very cheap", Menu.texts());
+		assertEquals("much salt", Menu.spice());
 		assertEquals(List.of(), LateMods.skipped("menu-d"));
 	}
 
