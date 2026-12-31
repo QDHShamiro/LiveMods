@@ -38,13 +38,14 @@ import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 import dev.qdhshamiro.livemods.engine.util.Json;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
 
 /**
  * Some libraries call other mods without the events of Fabric API. For the ones that do it with plain lists there is a
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg", "glitchcore", "supermartijn642corelib", "papyrus", "owo", "bookshelf");
+	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg", "glitchcore", "supermartijn642corelib", "papyrus", "owo", "bookshelf", "create");
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final Set<String> CHANGED = ConcurrentHashMap.newKeySet();
 
@@ -60,9 +61,10 @@ public final class Libraries implements SwitchBoard.Part {
 	 * @param finished     maps that the library makes unchangeable when it needs them, by the field that is true from then on
 	 * @param again        what the library does once with all that the mods have brought
 	 * @param services     what the library finds in the jars of the mods once at the start of the game
+	 * @param plugins      what the library asks of other mods while the game fills its lists
 	 */
 	record Library(List<String> lists, String after, List<String> missed, List<String> missedEvents, List<String> closed, List<String> settings, Map<String, String> finished,
-			List<Again> again, List<Services> services) {
+			List<Again> again, List<Services> services, List<Plugins> plugins) {
 		Library {
 			lists = lists == null ? List.of() : lists;
 			missed = missed == null ? List.of() : missed;
@@ -72,6 +74,7 @@ public final class Libraries implements SwitchBoard.Part {
 			finished = finished == null ? Map.of() : finished;
 			again = again == null ? List.of() : again;
 			services = services == null ? List.of() : services;
+			plugins = plugins == null ? List.of() : plugins;
 		}
 	}
 
@@ -105,6 +108,16 @@ public final class Libraries implements SwitchBoard.Part {
 			}
 			throw new IllegalStateException(start + " looks different in this version of the library");
 		}
+	}
+
+	/**
+	 * Entrypoints with several methods. The library calls each one at a time that is long over when a mod joins later.
+	 *
+	 * @param key   under which mods name them
+	 * @param type  of the entrypoints, with a {@code #} at its end
+	 * @param calls the methods in the order of the game
+	 */
+	record Plugins(String key, String type, List<String> calls) {
 	}
 
 	private record Place(Object holder, Field field) {
@@ -228,10 +241,21 @@ public final class Libraries implements SwitchBoard.Part {
 				if (fresh == null) repeat(again);
 				else fresh.only(() -> repeat(again));
 			}
+			if (key.equals("preLaunch")) {
+				for (Plugins plugins : library.plugins()) ask(plugins, gates);
+			}
 			if (!key.equals("main")) continue;
 			for (Services services : library.services()) {
 				if (served.containsKey(services)) serve(services, served.get(services), gates);
 			}
+		}
+	}
+
+	private static void ask(Plugins plugins, BitSet gates) throws ReflectiveOperationException {
+		if (!runs(plugins.type(), gates)) return;
+		List<?> fresh = FabricLoader.getInstance().getEntrypointContainers(plugins.key(), type(plugins.type())).stream().map(EntrypointContainer::getEntrypoint).filter(each -> ModOwners.isFrom(each, gates)).toList();
+		for (String name : plugins.calls()) {
+			for (Object each : fresh) call(each, name);
 		}
 	}
 

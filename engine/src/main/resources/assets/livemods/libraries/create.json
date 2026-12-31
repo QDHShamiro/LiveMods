@@ -1,0 +1,9 @@
+{
+	"plugins": [
+		{
+			"key": "create_plugin",
+			"type": "com.zurrtum.create.api.registry.CreateRegisterPlugin#",
+			"calls": ["onFluidRegister", "onBlockRegister", "onDataLoaderRegister", "onEntityAttributeRegister"]
+		}
+	]
+}

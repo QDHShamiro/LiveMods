@@ -49,12 +49,13 @@ class LibrariesTest {
 	private static final String LIBRARY = Library.class.getName() + "#INSTANCE";
 	private static final String FAIR = Fair.class.getName() + "#";
 	private static final Libraries TESTED = new Libraries(List.of(
-			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null, null, null, null),
+			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null, null, null, null, null),
 			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"), List.of(Names.class.getName() + "#INSTANCE.closed.close", "mod.p.ModP$Names#INSTANCE.closed.close"),
-					List.of(Settings.class.getName() + "#INSTANCE.all.read"), null, null, null),
+					List.of(Settings.class.getName() + "#INSTANCE.all.read"), null, null, null, null),
 			new Libraries.Library(null, null, null, null, List.of(FAIR + "closed"), null, Map.of(FAIR + "finished", FAIR + "prices"),
 					List.of(new Libraries.Again("main", FAIR + "open", false, FAIR + "STANDS", false), new Libraries.Again("main", "not.There#open", false, null, false)),
-					List.of(new Libraries.Services(Market.class.getName() + "#FOUND", "forget", Market.class.getName()), new Libraries.Services("not.There#FOUND", "forget", "not.There")))), () -> LOG);
+					List.of(new Libraries.Services(Market.class.getName() + "#FOUND", "forget", Market.class.getName()), new Libraries.Services("not.There#FOUND", "forget", "not.There")),
+					List.of(new Libraries.Plugins("not_there", "not.There#", List.of("first"))))), () -> LOG);
 
 	/** Keeps its callbacks like MaLiLib. */
 	static final class Library {
