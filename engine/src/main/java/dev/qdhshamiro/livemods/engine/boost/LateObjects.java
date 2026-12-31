@@ -52,6 +52,7 @@ import org.spongepowered.asm.util.Annotations;
 public final class LateObjects {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final String CALLBACK = Type.getDescriptor(CallbackInfo.class);
+	private static final String INJECT = Type.getDescriptor(Inject.class);
 
 	/** Hooks that have nothing to do any more. */
 	static final Set<String> OVER = new HashSet<>(List.of(
@@ -171,7 +172,7 @@ public final class LateObjects {
 	/** Whether the hook is only in this method, and can do its work without what that got. */
 	static boolean canWaitForCall(MethodNode hook, String name) {
 		if (!isPlain(hook) || !readsOnly(hook, LateObjects::isKnown)) return false;
-		List<String> methods = Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true);
+		List<String> methods = Annotations.getValue(Marks.of(hook, INJECT), "method", true);
 		return !methods.isEmpty() && methods.stream().allMatch(method -> method.equals(name) || method.startsWith(name + '('));
 	}
 
@@ -190,21 +191,38 @@ public final class LateObjects {
 
 	/** One that only runs code and changes nothing about how the game goes on. */
 	static boolean isPlain(MethodNode hook) {
-		AnnotationNode inject = Annotations.getVisible(hook, Inject.class);
+		AnnotationNode inject = Marks.of(hook, INJECT);
 		if (inject == null || !hook.desc.endsWith(CALLBACK + ")V")) return false;
 		// some ask for the locals and then take none, those would come after the callback
 		return !Annotations.getValue(inject, "cancellable", Boolean.FALSE);
 	}
 
+	/** Like {@link #isPlain}, but after the callback it may ask for some of what the constructor gets. */
+	private static boolean isPlainInConstructor(MethodNode hook) {
+		AnnotationNode inject = Marks.of(hook, INJECT);
+		if (inject == null || Annotations.getValue(inject, "cancellable", Boolean.FALSE)) return false;
+		List<Type> arguments = List.of(Type.getArgumentTypes(hook.desc));
+		int callback = arguments.indexOf(Type.getType(CALLBACK));
+		if (callback < 0) return false;
+		for (int i = callback + 1; i < arguments.size(); i++) {
+			if (!isArgument(hook, i)) return false;
+		}
+		return true;
+	}
+
+	private static boolean isArgument(MethodNode hook, int index) {
+		return Marks.ofParameter(hook, index).stream().anyMatch(each -> each.desc.endsWith("/mixinextras/sugar/Local;") && Annotations.getValue(each, "argsOnly", Boolean.FALSE));
+	}
+
 	private static boolean isInConstructor(MethodNode hook) {
-		List<String> methods = isPlain(hook) ? Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true) : WrappedCall.places(hook);
+		List<String> methods = isPlainInConstructor(hook) ? Annotations.getValue(Marks.of(hook, INJECT), "method", true) : WrappedCall.places(hook);
 		return methods != null && !methods.isEmpty() && methods.stream().allMatch(method -> method.startsWith("<init>"));
 	}
 
 	/** Nothing of the constructor comes after it. */
 	private static boolean isAtTheEnd(MethodNode hook) {
-		if (!isPlain(hook)) return false;
-		for (AnnotationNode at : Annotations.<AnnotationNode>getValue(Annotations.getVisible(hook, Inject.class), "at", true)) {
+		if (!isPlainInConstructor(hook)) return false;
+		for (AnnotationNode at : Annotations.<AnnotationNode>getValue(Marks.of(hook, INJECT), "at", true)) {
 			String place = Annotations.getValue(at, "value");
 			if (!"RETURN".equals(place) && !"TAIL".equals(place) || Annotations.getValue(at, "shift") != null) return false;
 		}

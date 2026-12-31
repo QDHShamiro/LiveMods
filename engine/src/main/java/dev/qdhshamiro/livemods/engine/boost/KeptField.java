@@ -2,6 +2,7 @@ package dev.qdhshamiro.livemods.engine.boost;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -30,8 +31,15 @@ record KeptField(String owner, String name, String desc) {
 	 * @return for each of its arguments the field, or null if there is none
 	 */
 	static List<KeptField> of(ClassNode type, String hook) {
-		List<KeptField> fields = new ArrayList<>(Collections.nCopies(Type.getArgumentTypes(hook).length, null));
-		MethodNode constructor = Members.method(type, "<init>", hook.replace(CALLBACK, ""));
+		Type[] wanted = Type.getArgumentTypes(hook);
+		List<KeptField> fields = new ArrayList<>(Collections.nCopies(wanted.length, null));
+		int callback = List.of(wanted).indexOf(Type.getType(CALLBACK));
+		if (callback >= 0) {
+			// what comes after it are single arguments of the constructor
+			for (int i = callback + 1; i < wanted.length; i++) fields.set(i, findOnly(type, wanted[i]));
+			hook = Type.getMethodDescriptor(Type.VOID_TYPE, Arrays.copyOf(wanted, callback));
+		}
+		MethodNode constructor = Members.method(type, "<init>", hook);
 		if (constructor != null) {
 			int slot = 1;
 			int index = 0;
@@ -41,6 +49,27 @@ record KeptField(String owner, String name, String desc) {
 			}
 		}
 		return fields;
+	}
+
+	/** @return null if a constructor gets none or several of this type, or if they keep it in different places */
+	private static KeptField findOnly(ClassNode type, Type wanted) {
+		KeptField found = null;
+		for (MethodNode constructor : type.methods) {
+			if (!constructor.name.equals("<init>")) continue;
+			int slot = 1;
+			int only = 0;
+			for (Type argument : Type.getArgumentTypes(constructor.desc)) {
+				if (argument.equals(wanted)) {
+					if (only != 0) return null;
+					only = slot;
+				}
+				slot += argument.getSize();
+			}
+			KeptField field = only == 0 ? null : find(type, constructor, only, wanted);
+			if (field == null || found != null && !found.equals(field)) return null;
+			found = field;
+		}
+		return found;
 	}
 
 	private static KeptField find(ClassNode type, MethodNode constructor, int slot, Type argument) {

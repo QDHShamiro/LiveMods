@@ -74,6 +74,7 @@ import mini.game.Shelf;
 import mini.game.Spice;
 import mini.game.Tap;
 import mini.game.Stage;
+import mini.game.Stove;
 import mini.game.Street;
 import mini.game.Ticket;
 import mini.game.Taste;
@@ -524,11 +525,16 @@ class LateModsTest {
 		Gates.set("menu-c", true);
 		assertEquals(1100, Menu.limit());
 		assertEquals("room", Room.kind());
+		assertEquals("c menu, fresh, cheap", Menu.texts());
+		assertEquals("salt", Menu.spice());
 
 		join("menu-d.mixins.json", "menu-d", D);
 		assertEquals(List.of("soup", "cake", "tea"), Menu.dishes());
 		assertEquals(1100, Menu.limit());
 		assertEquals("soup", Menu.first());
+		assertEquals("c menu, d fresh, very cheap", Menu.texts());
+		assertEquals("much salt", Menu.spice());
+		assertEquals(List.of(), LateMods.skipped("menu-d"));
 	}
 
 	/** Lithium and MaLiLib, that many others need, would ask for a restart because of one mixin that changes nothing any more. */
@@ -825,17 +831,19 @@ class LateModsTest {
 		Kettle old = new Kettle(List.of("ann"), "red", 3);
 		Kettle painted = new Kettle(List.of("ann"), "red", 3);
 		painted.paint("blue");
+		assertFalse(Stove.isOn(old));
 		join("lack-c.mixins.json", "lack-c", C);
+		assertTrue(Stove.isOn(old));
 		assertEquals(2, old.pour());
-		assertEquals("red kettle, red 3, 0, old", old.describe());
-		assertEquals("blue kettle, blue 3, 0, old", painted.describe());
+		assertEquals("red kettle, red 3 red, 0, old", old.describe());
+		assertEquals("blue kettle, blue 3 blue, 0, old", painted.describe());
 		old.repair(List.of("ben"));
 		assertEquals(3, old.pour());
-		assertEquals("red kettle by ben, red 3, 1", old.describe());
+		assertEquals("red kettle by ben, red 3 red, 1", old.describe());
 
 		Kettle next = new Kettle(List.of(" "), "red", 5);
 		assertEquals(0, next.pour());
-		assertEquals("red kettle by , red 5, 1", next.describe());
+		assertEquals("red kettle by , red 5 red, 1", next.describe());
 	}
 
 	/** What one mod has made of a class is in the way of the next one, but in a new one there is room for both. */

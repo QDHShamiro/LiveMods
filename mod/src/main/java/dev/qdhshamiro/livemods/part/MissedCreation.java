@@ -43,6 +43,7 @@ import dev.qdhshamiro.livemods.engine.boost.LateObjects;
 import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
 import dev.qdhshamiro.livemods.engine.boost.MissedOpening;
 import dev.qdhshamiro.livemods.engine.load.LiveLoader;
+import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 
 /** The big parts of the game were created without the new mods. What those wanted to do then, they do now. */
 public final class MissedCreation extends LatePart {
@@ -71,6 +72,7 @@ public final class MissedCreation extends LatePart {
 		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, ReloadableResourceManager.class, Window.class, RenderSystem.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
 				SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
 		LateObjects.knowCall(RenderSystem.class, "initRenderer");
+		LiveLoader.knowWorld(() -> Minecraft.getInstance() != null && Minecraft.getInstance().level != null);
 		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class, ServerScoreboard.class); // MissedStart tells them
 		//? if >=1.20
 		LateObjects.knowLast(RegistryDataLoader.class, VanillaRegistries.class);

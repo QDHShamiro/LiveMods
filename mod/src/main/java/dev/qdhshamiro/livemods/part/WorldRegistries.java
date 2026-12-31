@@ -1,6 +1,8 @@
 package dev.qdhshamiro.livemods.part;
 
 //? if >=1.21.2 {
+//? if >=26.1
+//import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -9,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+//? if >=26.1
+//import java.util.function.BiConsumer;
 //? if <26.3
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -26,6 +30,8 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.RegistryDataLoader;
+//? if >=26.1
+//import net.minecraft.resources.RegistryValidator;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.RegistryLayer;
 import net.minecraft.server.packs.PackResources;
@@ -38,6 +44,8 @@ import net.minecraft.tags.TagLoader;
 import net.minecraft.tags.TagNetworkSerialization;
 //? if >=26.1
 //import net.minecraft.util.Util;
+//? if >=26.1
+//import com.mojang.serialization.Codec;
 
 import net.fabricmc.fabric.impl.registry.sync.DynamicRegistriesImpl;
 
@@ -101,12 +109,33 @@ public final class WorldRegistries {
 		List<RegistryDataLoader.RegistryData<?>> game = RegistryDataLoader.WORLDGEN_REGISTRIES;
 		Set<ResourceKey<?>> known = new HashSet<>();
 		all().forEach(each -> known.add(each.key()));
+		//? if >=26.1
+		//List<RegistryDataLoader.RegistryData<?>> added = Stream.concat(game.stream(), ofWunderLib().stream()).filter(each -> known.add(each.key())).toList();
+		//? else
 		List<RegistryDataLoader.RegistryData<?>> added = game.stream().filter(each -> !known.contains(each.key())).toList();
 		if (added.isEmpty()) return;
 		for (Object field : Insides.fields(DynamicRegistriesImpl.class, null)) {
 			if (field instanceof List<?> list && list.contains(game.get(0))) ((List<Object>) list).addAll(added);
 		}
 	}
+
+	//? if >=26.1 {
+	/*// WunderLib keeps the lists of its mods for itself and gives them to the game only once.
+	private static List<RegistryDataLoader.RegistryData<?>> ofWunderLib() {
+		List<RegistryDataLoader.RegistryData<?>> lists = new ArrayList<>();
+		BiConsumer<ResourceKey<? extends Registry<Object>>, Codec<Object>> take = (key, codec) -> {
+			if (codec != null) lists.add(new RegistryDataLoader.RegistryData<>(key, codec, RegistryValidator.none()));
+		};
+		try {
+			Class.forName("de.ambertation.wunderlib.core.impl.registry.DatapackRegistryBuilderImpl").getMethod("forEach", BiConsumer.class).invoke(null, take);
+		} catch (ClassNotFoundException | NoSuchMethodException notThere) {
+			return List.of();
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("WunderLib does not tell its lists", e);
+		}
+		return lists;
+	}
+	*///?}
 
 	private static boolean has(RegistryAccess lists, ResourceKey<?> key) {
 		return lists.registries().anyMatch(each -> each.key().equals(key));

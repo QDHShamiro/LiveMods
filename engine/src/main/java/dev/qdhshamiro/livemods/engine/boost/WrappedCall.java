@@ -33,13 +33,8 @@ final class WrappedCall {
 
 	/** @return where the hook is, or null if it is no such hook or changes something about the call */
 	static List<String> places(MethodNode hook) {
-		AnnotationNode wrap = annotation(hook);
+		AnnotationNode wrap = Marks.of(hook, ANNOTATION);
 		return wrap == null || !hook.desc.endsWith(")V") || handedOn(hook) == null ? null : Annotations.getValue(wrap, "method", true);
-	}
-
-	private static AnnotationNode annotation(MethodNode hook) {
-		if (hook.visibleAnnotations == null) return null;
-		return hook.visibleAnnotations.stream().filter(annotation -> annotation.desc.endsWith(ANNOTATION)).findFirst().orElse(null);
 	}
 
 	/** @return the instructions that only read an argument for the call, or null if that is not all that happens to it */
