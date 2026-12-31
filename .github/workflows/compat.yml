@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: plan
-        run: python scripts/compat.py plan ${{ startsWith(github.ref_name, 'try/') && '--list .github/try.txt' || '' }} | tee -a $GITHUB_OUTPUT
+        run: python scripts/compat.py plan --branch "$GITHUB_REF_NAME" ${{ startsWith(github.ref_name, 'try/') && '--list .github/try.txt' || '' }} | tee -a $GITHUB_OUTPUT
   build:
     name: build (${{ matrix.minecraft }})
     needs: plan

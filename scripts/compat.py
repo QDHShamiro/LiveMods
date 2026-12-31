@@ -10,7 +10,7 @@ With --part 3/20 a computer only does its share, the table reads the results of 
 "fetch --mods sodium iris" takes these mods and not the popular ones, "show" says what was found out about each of them.
 
 GitHub does the same: "plan" tells its computers what to do. A push to a branch below mass/ tries the popular mods, a push
-to one below try/ only those in .github/try.txt. Each line there is one computer: 1.21.11 join world sodium iris
+to mass/from-200 the hundred after the first 200, and one below try/ only those in .github/try.txt. Each line there is one computer: 1.21.11 join world sodium iris
 The list in there now has the mods that broke most often: push to try/quick for an answer within two minutes.
 
 "update" on such a line starts the game with the version before of each named mod and puts the newest one in its place.
@@ -110,8 +110,10 @@ def plan(options):
         plays = [{"minecraft": minecraft, "name": f"{number}", "wanted": "--mods " + " ".join(word for word in words if word not in ASKED),
                   "kinds": " ".join(kind for kind in ASKED if kind in words) or " ".join(KINDS)} for number, (minecraft, *words) in enumerate(lines, 1)]
     else:
-        plays = [{"minecraft": minecraft, "name": f"{part}", "wanted": f"--count 200 --part {part}/{parts}", "kinds": " ".join(KINDS)}
-                 for minecraft, parts in PARTS.items() for part in range(1, parts + 1)]
+        later = re.match(r"mass/from-(\d+)", options.branch)
+        wanted = f"--from {later[1]} --count 100" if later else "--count 200"
+        plays = [{"minecraft": minecraft, "name": f"{part}", "wanted": f"{wanted} --part {part}/{parts}", "kinds": " ".join(KINDS)}
+                 for minecraft, all_parts in PARTS.items() for parts in [(all_parts + 1) // 2 if later else all_parts] for part in range(1, parts + 1)]
     for play in plays:
         play["java"], play["loader"] = GAMES[play["minecraft"]]
     print("games=" + json.dumps(sorted({play["minecraft"] for play in plays})))
@@ -177,8 +179,8 @@ def fetch(minecraft, options):
     index = read(INDEX, {})
     facets = [["project_type:mod"], ["categories:fabric"], [f"versions:{minecraft}"], ["client_side:required", "client_side:optional"]]
     wanted = [found for found in map(named, options.mods) if found] or [
-        hit["project_id"] for offset in range(0, options.count, 100)
-        for hit in ask("search", facets=facets, index="downloads", limit=min(100, options.count - offset), offset=offset)["hits"]][share - 1::parts]
+        hit["project_id"] for offset in range(options.first, options.first + options.count, 100)
+        for hit in ask("search", facets=facets, index="downloads", limit=min(100, options.first + options.count - offset), offset=offset)["hits"]][share - 1::parts]
     todo = [(project, True) for project in wanted]
     # it may have been stopped between a mod and what that needs
     todo += [(need, False) for entry in index.values() for need in entry["needs"]]
@@ -498,6 +500,8 @@ def main():
     parser.add_argument("action", choices=("plan", "fetch", "run", "show", "table"))
     parser.add_argument("--version", default="1.21.11-0.19.5", help="folder in the launcher's versions")
     parser.add_argument("--count", type=int, default=100)
+    parser.add_argument("--from", dest="first", type=int, default=0, help="leave out this many of the most popular ones")
+    parser.add_argument("--branch", default="", help="what plan was started by")
     parser.add_argument("--part", default="1/1", help="like 3/20")
     parser.add_argument("--mods", nargs="+", default=[], help="names of projects on Modrinth, not the popular ones")
     parser.add_argument("--list", type=Path, help="a file with mods for plan")
