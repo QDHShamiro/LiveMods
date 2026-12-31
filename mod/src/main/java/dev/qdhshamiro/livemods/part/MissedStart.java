@@ -147,6 +147,7 @@ public final class MissedStart extends LatePart {
 		tellTags(client, mods);
 		if (client.level == null) return;
 		missed.accept(client.level);
+		client.level.clearTintCaches(); // the game does this for every world it opens, and mods with their own colors prepare them then
 		opened(client, opening);
 		//? if >=1.21
 		worldChanged(client, mods);
