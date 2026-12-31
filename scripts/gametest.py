@@ -163,7 +163,8 @@ def main():
     if args.only_toggle:
         command[1:1] = ["-Dlivemods.test.only=true"]
     if args.join_world:
-        command[1:1] = ["-Dlivemods.test.only=true", "-Dlivemods.test.join=true"]
+        command[1:1] = ["-Dlivemods.test.only=true", "-Dlivemods.test.join=true",
+                        "-Dfabric.client.gametest.disableNetworkSynchronizer=true"]  # it stops the world when a mod sends packets in its own way
     if args.beside:
         (game / "beside-check.txt").unlink(missing_ok=True)
         command[1:1] = ["-Dlivemods.test.beside=true"]
@@ -176,8 +177,7 @@ def main():
         (game / "restart-check.txt").unlink(missing_ok=True)
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.restart={report}"]
     if args.join:
-        command[1:1] = ["-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=2", f"-Dlivemods.join={report}",
-                        "-Dfabric.client.gametest.disableNetworkSynchronizer=true"]  # it stops the world when a mod sends packets in its own way
+        command[1:1] = ["-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=2", f"-Dlivemods.join={report}"]
     if args.short and "-XX:TieredStopAtLevel=1" not in command:
         command[1:1] = ["-XX:TieredStopAtLevel=1"]
     if args.print:
