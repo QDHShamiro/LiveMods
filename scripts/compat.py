@@ -20,6 +20,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -231,6 +232,8 @@ def play(index, projects, kind, options, place):
     jars = sorted(entry["old"] if kind == "update" and project in projects else entry["jar"] for project, entry in needed.items())
     command = [sys.executable, "-I", str(ROOT / "scripts" / "gametest.py"), "--version", options.version, "--mods", str(MODS), "--with", *jars,
                "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout)]
+    if options.together:  # a computer of GitHub has 16 GB for all of them
+        command += ["--ram", "2560m"]
     if options.java:
         command += ["--java", options.java]
     if kind == "update":
@@ -241,9 +244,9 @@ def play(index, projects, kind, options, place):
         command = ["xvfb-run", "-a", "-n", str(100 + 20 * place), "-s", "-screen 0 1280x720x24", *command]
     log = folder / "output.log"
     log.unlink(missing_ok=True)
-    (folder / "livemods" / "crashed.json").unlink(missing_ok=True)  # else a mod that was there when another one crashed never gets its turn
     for _ in range(2):
-        said = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace").stdout
+        (folder / "livemods" / "crashed.json").unlink(missing_ok=True)  # else a mod that was there when another one crashed never gets its turn
+        said = subprocess.run(command, env={**os.environ, "MALLOC_ARENA_MAX": "2"}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace").stdout
         if "exit no end after" in said and log.exists():  # that is no fault of the mod it was busy with
             with log.open("a", encoding="utf-8") as output:
                 output.write(f"\n{STOPPED}\n")
