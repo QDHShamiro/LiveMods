@@ -239,7 +239,10 @@ public final class LateObjects {
 
 	/** Whether the game only calls this method when it creates an object, or only once at all. */
 	static boolean isOnlyAtTheStart(Class<?> type, MethodNode method) {
-		return method.name.equals("<init>") || method.name.equals(CALLS.get(type));
+		if (method.name.equals("<init>")) return true;
+		String once = CALLS.get(type);
+		// if a mod wraps the whole method, its code moves to one with such a name
+		return once != null && (method.name.equals(once) || method.name.startsWith(once + "$mixinextras$wrapped$"));
 	}
 
 	static boolean isOver(ClassNode mixin, MethodNode hook) {
