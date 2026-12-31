@@ -49,6 +49,7 @@ PARTS = {"1.21.11": 9, "26.4.1": 11}
 GAMES_AT_ONCE = 3
 ENDED = "the game ended when it was added"
 STOPPED = "the test took too long and was stopped"
+KILLED = "the computer has killed the game"
 # a mod that came inside of another one
 RUNS = "is running already"
 # the test prints it before it turns the first mod off
@@ -246,7 +247,16 @@ def play(index, projects, kind, options, place):
         if "exit no end after" in said and log.exists():  # that is no fault of the mod it was busy with
             with log.open("a", encoding="utf-8") as output:
                 output.write(f"\n{STOPPED}\n")
-        if log.exists():  # else there was no screen for it
+        killed = "exit -9 after" in said and log.exists()
+        if killed:  # it had no memory left for all games, that is no fault of a mod either
+            print(f"{KILLED} with {', '.join(index[project]['slug'] for project in projects)}", flush=True)
+            with log.open("a", encoding="utf-8") as output:
+                output.write(f"\n{KILLED}\n")
+        ended = re.search(r"^exit (-?\d+) after", said, re.MULTILINE)
+        if ended and ended[1] not in ("0", "-9") and log.exists():
+            with log.open("a", encoding="utf-8") as output:
+                output.write(f"\nexit code of the game: {ended[1]}\n")
+        if log.exists() and not killed:  # else there was no screen for it
             break
     return read(folder / "report.json", [] if kind == "toggle" else {}), log
 
@@ -290,8 +300,9 @@ def reason(log):
     if not log.exists():
         return "the game did not start"
     lines = [line for line in lines_of(log) if not re.search(r"\b(recommends|suggests)\b", line)]
-    if STOPPED in lines:
-        return STOPPED
+    for end in (STOPPED, KILLED):
+        if end in lines:
+            return end
     for pattern in (r"^\s+- (Mod|Install|Replace|Remove) .*", r"^Caused by: .*", r".*(Exception|Error): .*"):
         found = [line.strip() for line in lines if re.match(pattern, line)]
         if found:
