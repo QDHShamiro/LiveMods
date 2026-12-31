@@ -727,19 +727,23 @@ class LateModsTest {
 		stage.open(room);
 		stage.log.clear();
 		MissedOpening.know(Stage.class, Room.class, Room.class);
+		MissedOpening.knowOwn(Stage.class, "build");
 		join("open-c.mixins.json", "open-c", C);
 		BitSet gates = new BitSet();
 		gates.set(Gates.gateOf("open-c"));
 		MissedOpening missed = MissedOpening.of(gates);
 		stage.room = null;
 		missed.run(stage, room, () -> stage.room = room);
-		assertEquals(List.of("asked true", "ready true true", "lit true", "opened"), stage.log, "in the order of the game");
+		assertEquals(List.of("asked true", "ready true true", "lit true", "opened", "planned", "built"), stage.log, "in the order of the game");
 		stage.log.clear();
 		MissedOpening.of(gates).run(stage, room, () -> { });
 		assertEquals(List.of(), stage.log, "only once");
 		stage.room = null;
 		stage.open(room);
 		assertEquals(List.of("asked true", "allowed", "prepares", "ready true true", "lights", "lit true", "opened"), stage.log);
+		stage.log.clear();
+		stage.build();
+		assertEquals(List.of("planned", "builds", "built"), stage.log);
 	}
 
 	/** Java only knows the methods that an interface had when the game loaded it. */

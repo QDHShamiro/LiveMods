@@ -181,6 +181,7 @@ public final class MissedStart extends LatePart {
 	private static void tell(MinecraftServer server, BitSet mods, Consumer<Object> missed, MissedOpening opening) {
 		missed.accept(server.getScoreboard());
 		Listeners.of(ServerLifecycleEvents.SERVER_STARTING, mods).onServerStarting(server);
+		opening.run(server, server, () -> { });
 		for (ServerLevel level : server.getAllLevels()) {
 			missed.accept(level);
 			Listeners.of(ServerWorldEvents.LOAD, mods).onWorldLoad(server, level);

@@ -25,6 +25,7 @@ import net.minecraft.client.resources.MapTextureManager;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.Connection;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -87,6 +88,9 @@ public final class MissedCreation extends LatePart {
 		*///?}
 		MissedOpening.know(Minecraft.class, ClientLevel.class, ClientLevel.class);
 		MissedOpening.know(PlayerList.class, ServerPlayer.class, Connection.class, ServerPlayer.class);
+		// the name in the running game, before 26.1 it is the one of Fabric
+		MissedOpening.knowOwn(MinecraftServer.class, "loadLevel");
+		MissedOpening.knowOwn(MinecraftServer.class, "method_3735");
 		//? if <26.2
 		LateObjects.value(MultiBufferSource.BufferSource.class, () -> Minecraft.getInstance().renderBuffers().bufferSource());
 		LateObjects.value(ReloadInstance.class, () -> LOADED);
