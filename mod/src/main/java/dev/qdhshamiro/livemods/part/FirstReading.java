@@ -31,7 +31,7 @@ public final class FirstReading extends LatePart {
 	private static final long LONGEST_WAIT = TimeUnit.SECONDS.toNanos(3);
 
 	private List<PreparableReloadListener> listeners = List.of();
-	/** Those the game had before the new mods. A hook can put more between them. */
+	/** Those the game has read. A hook can put more between them. New mods go on one after the other, and each only brings its own. */
 	private List<PreparableReloadListener> known = List.of();
 	private boolean needsAll;
 
@@ -85,11 +85,13 @@ public final class FirstReading extends LatePart {
 
 	/** Others can build on what a hook has added, so that comes first. */
 	private List<PreparableReloadListener> added(BitSet mods) {
-		Set<PreparableReloadListener> added = new LinkedHashSet<>(all());
+		List<PreparableReloadListener> all = List.copyOf(all());
+		Set<PreparableReloadListener> added = new LinkedHashSet<>(all);
 		known.forEach(added::remove);
 		added.addAll(listeners);
 		added.addAll(ResourcePart.takeAdded(mods));
-		listeners = known = List.of();
+		listeners = List.of();
+		known = all;
 		return List.copyOf(added);
 	}
 
