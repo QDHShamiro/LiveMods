@@ -30,6 +30,8 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.21.11") add("GameRulesMixin")
     if (stonecutter.current.parsed >= "1.21.11") add("ComponentSerializationMixin")
     if (stonecutter.current.parsed >= "26.4") add("CommandTreesMixin")
+    // the game goes on after a frame with an error
+    if (stonecutter.current.parsed >= "26.4") add("PreparedFrameMixin")
     if (stonecutter.current.parsed >= "26.4") add("GlStateManagerMixin")
     if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
     if (stonecutter.current.parsed >= "1.21.2") {
@@ -55,6 +57,13 @@ val versionMixins = buildList {
         add("EntityDataAccess")
         add("EntityDataBuilderAccess")
         add("EntityDataBuilderMixin")
+    }
+    // an open world gets the packets of new mods
+    if (stonecutter.current.parsed >= "1.21.5") {
+        add("ConnectionAccess")
+        add("PacketDecoderAccess")
+        add("PacketEncoderAccess")
+        add("PacketListAccess")
     }
     if (stonecutter.current.parsed >= "1.21.9") add("KeyCategoryAccess")
     if (stonecutter.current.parsed >= "1.21.9") add("PacketProcessorMixin")

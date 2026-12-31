@@ -7,6 +7,7 @@ import java.io.Reader;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -37,13 +38,14 @@ import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 import dev.qdhshamiro.livemods.engine.util.Json;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
 
 /**
  * Some libraries call other mods without the events of Fabric API. For the ones that do it with plain lists there is a
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg", "glitchcore", "supermartijn642corelib", "papyrus", "owo");
+	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg", "glitchcore", "supermartijn642corelib", "papyrus", "owo", "bookshelf", "create");
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final Set<String> CHANGED = ConcurrentHashMap.newKeySet();
 
@@ -58,9 +60,11 @@ public final class Libraries implements SwitchBoard.Part {
 	 * @param settings     collections of settings, and what reads one of them once at the start of the game
 	 * @param finished     maps that the library makes unchangeable when it needs them, by the field that is true from then on
 	 * @param again        what the library does once with all that the mods have brought
+	 * @param services     what the library finds in the jars of the mods once at the start of the game
+	 * @param plugins      what the library asks of other mods while the game fills its lists
 	 */
 	record Library(List<String> lists, String after, List<String> missed, List<String> missedEvents, List<String> closed, List<String> settings, Map<String, String> finished,
-			List<Again> again) {
+			List<Again> again, List<Services> services, List<Plugins> plugins) {
 		Library {
 			lists = lists == null ? List.of() : lists;
 			missed = missed == null ? List.of() : missed;
@@ -69,6 +73,8 @@ public final class Libraries implements SwitchBoard.Part {
 			settings = settings == null ? List.of() : settings;
 			finished = finished == null ? Map.of() : finished;
 			again = again == null ? List.of() : again;
+			services = services == null ? List.of() : services;
+			plugins = plugins == null ? List.of() : plugins;
 		}
 	}
 
@@ -81,6 +87,37 @@ public final class Libraries implements SwitchBoard.Part {
 	 * @param always whether even a library that has just come cannot do it in time by itself
 	 */
 	record Again(String after, String call, boolean rest, String news, boolean always) {
+	}
+
+	/**
+	 * Mods name a class in their jar, and the library starts one object of each.
+	 *
+	 * @param found  a static supplier that remembers them all
+	 * @param forget the method of the supplier after which it looks again
+	 * @param start  the class whose constructor takes one of them and starts it
+	 */
+	record Services(String found, String forget, String start) {
+		private Collection<?> all() throws ReflectiveOperationException {
+			Place place = place(found);
+			return place == null ? List.of() : (Collection<?>) ((Supplier<?>) place.get()).get();
+		}
+
+		private Constructor<?> starter() throws ClassNotFoundException {
+			for (Constructor<?> each : Class.forName(start, true, Libraries.class.getClassLoader()).getDeclaredConstructors()) {
+				if (each.getParameterCount() == 1) return each;
+			}
+			throw new IllegalStateException(start + " looks different in this version of the library");
+		}
+	}
+
+	/**
+	 * Entrypoints with several methods. The library calls each one at a time that is long over when a mod joins later.
+	 *
+	 * @param key   under which mods name them
+	 * @param type  of the entrypoints, with a {@code #} at its end
+	 * @param calls the methods in the order of the game
+	 */
+	record Plugins(String key, String type, List<String> calls) {
 	}
 
 	private record Place(Object holder, Field field) {
@@ -104,6 +141,8 @@ public final class Libraries implements SwitchBoard.Part {
 	private final Map<String, Set<Object>> known = new HashMap<>();
 	/** The maps of libraries as they were before the new mods started. */
 	private final Map<String, LibraryNews> news = new HashMap<>();
+	/** The classes that libraries had found before the new mods started. */
+	private final Map<Services, Set<String>> served = new HashMap<>();
 
 	/** @param game what events at the start of the game want to have */
 	public Libraries(Supplier<?> game) {
@@ -133,6 +172,7 @@ public final class Libraries implements SwitchBoard.Part {
 	public void starting(BitSet gates) throws ReflectiveOperationException {
 		known.clear();
 		news.clear();
+		served.clear();
 		for (Library library : libraries) {
 			for (Again again : library.again()) {
 				Map<?, ?> all = again.news() != null && runs(again.news(), gates) ? map(again) : null;
@@ -140,6 +180,9 @@ public final class Libraries implements SwitchBoard.Part {
 			}
 			for (Map.Entry<String, String> each : library.finished().entrySet()) {
 				if (runs(each.getKey(), gates)) goOn(each.getKey(), each.getValue());
+			}
+			for (Services services : library.services()) {
+				if (runs(services.found(), gates)) served.put(services, services.all().stream().map(each -> each.getClass().getName()).collect(Collectors.toSet()));
 			}
 			for (String path : library.closed()) {
 				if (runs(path, gates)) open(path);
@@ -197,6 +240,39 @@ public final class Libraries implements SwitchBoard.Part {
 				LibraryNews fresh = news.get(again.news());
 				if (fresh == null) repeat(again);
 				else fresh.only(() -> repeat(again));
+			}
+			if (key.equals("preLaunch")) {
+				for (Plugins plugins : library.plugins()) ask(plugins, gates);
+			}
+			if (!key.equals("main")) continue;
+			for (Services services : library.services()) {
+				if (served.containsKey(services)) serve(services, served.get(services), gates);
+			}
+		}
+	}
+
+	private static void ask(Plugins plugins, BitSet gates) throws ReflectiveOperationException {
+		if (!runs(plugins.type(), gates)) return;
+		List<?> fresh = FabricLoader.getInstance().getEntrypointContainers(plugins.key(), type(plugins.type())).stream().map(EntrypointContainer::getEntrypoint).filter(each -> ModOwners.isFrom(each, gates)).toList();
+		for (String name : plugins.calls()) {
+			for (Object each : fresh) call(each, name);
+		}
+	}
+
+	private static void serve(Services services, Set<String> known, BitSet gates) throws ReflectiveOperationException {
+		Place found = place(services.found());
+		if (found == null) return;
+		call(found.get(), services.forget());
+		for (Object each : services.all()) {
+			// a new copy of a mod has the same names again
+			if (known.contains(each.getClass().getName()) && !ModOwners.isFrom(each, gates)) continue;
+			Constructor<?> starter = services.starter();
+			starter.setAccessible(true);
+			try {
+				starter.newInstance(each);
+			} catch (InvocationTargetException e) {
+				if (e.getCause() instanceof RuntimeException own) throw own;
+				throw e;
 			}
 		}
 	}

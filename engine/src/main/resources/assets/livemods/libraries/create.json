@@ -1,0 +1,10 @@
+{
+	"closed": ["com.zurrtum.create.client.flywheel.lib.model.baked.PartialModel#populateOnInit"],
+	"plugins": [
+		{
+			"key": "create_plugin",
+			"type": "com.zurrtum.create.api.registry.CreateRegisterPlugin#",
+			"calls": ["onFluidRegister", "onBlockRegister", "onDataLoaderRegister", "onEntityAttributeRegister"]
+		}
+	]
+}

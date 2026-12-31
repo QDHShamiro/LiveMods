@@ -16,6 +16,7 @@
     "MinecraftMixin",
     "MinecraftServerMixin",
     "OptionsAccess",
+    "RendererContextMixin",
     "ResourceLoaderMixin",
     "ResourceManagerAccess",
     "ScreenMixin",

@@ -26,9 +26,11 @@ import net.minecraft.client.renderer.WorldBorderRenderer;
 //? if <26.2
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.TextureManager;
 //? if >=1.21.3
 import net.minecraft.client.resources.MapTextureManager;
+import net.minecraft.client.sounds.SoundEngine;
 import net.minecraft.client.sounds.SoundManager;
 //? if >=1.19.3
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -78,10 +80,16 @@ public final class MissedCreation extends LatePart {
 	};
 
 	private static GameConfig config;
+	private static EntityRendererProvider.Context renderers;
 
 	/** What the launcher has said about the player, the window and the folders. */
 	public static void startedWith(GameConfig start) {
 		config = start;
+	}
+
+	/** What everything that draws an animal or a player has got when it was created the last time. */
+	public static void drawnWith(EntityRendererProvider.Context context) {
+		renderers = context;
 	}
 
 	/** Has to run before the first mod joins. Without a game, like in a test, nothing is there to be finished. */
@@ -92,6 +100,7 @@ public final class MissedCreation extends LatePart {
 		LateObjects.know(MissedCreation::holders, SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
 		//? if >=1.21.3
 		LateObjects.know(MissedCreation::holders, SkyRenderer.class, CloudRenderer.class, WorldBorderRenderer.class, WeatherEffectRenderer.class);
+		LateObjects.know(MissedCreation::holders, SoundEngine.class);
 		LateObjects.knowCall(RenderSystem.class, "initRenderer");
 		LiveLoader.knowWorld(() -> Minecraft.getInstance() != null && Minecraft.getInstance().level != null);
 		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class, ServerScoreboard.class); // MissedStart tells them
@@ -116,6 +125,7 @@ public final class MissedCreation extends LatePart {
 		//? if <26.2
 		LateObjects.value(MultiBufferSource.BufferSource.class, () -> Minecraft.getInstance().renderBuffers().bufferSource());
 		LateObjects.value(ReloadInstance.class, () -> LOADED);
+		LateObjects.value(EntityRendererProvider.Context.class, () -> renderers);
 		LateObjects.value(GameConfig.class, () -> config);
 		LateObjects.given(ChunkMap.class, LevelStorageAccess.class, () -> ((ServerStorageAccess) Minecraft.getInstance().getSingleplayerServer()).livemods$storage());
 		LateObjects.given(ChunkMap.class, boolean.class, () -> Minecraft.getInstance().getSingleplayerServer().forceSynchronousWrites());
@@ -123,7 +133,7 @@ public final class MissedCreation extends LatePart {
 
 	private static Stream<?> holders() {
 		Minecraft client = Minecraft.getInstance();
-		return client == null ? Stream.empty() : Stream.of(client, client.getSingleplayerServer(), client.levelRenderer);
+		return client == null ? Stream.empty() : Stream.of(client, client.getSingleplayerServer(), client.levelRenderer, client.getSoundManager());
 	}
 
 	@Override
