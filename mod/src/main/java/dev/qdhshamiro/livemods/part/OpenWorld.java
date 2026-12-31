@@ -38,7 +38,7 @@ public final class OpenWorld {
 				if (commands != null) LateObjects.write(server.getCommands(), "carpet$dispatcher", commands);
 			}
 			// a library that is new itself reads all of them when it hears about the world
-			if (Gates.gateOf(LIBRARY) >= 0 && !isNew(LIBRARY, mods)) readConfigs(server);
+			if (FabricLoader.getInstance().isModLoaded(LIBRARY) && !isNew(LIBRARY, mods)) readConfigs(server);
 		} catch (ClassNotFoundException | NoSuchFieldException | NoSuchMethodException otherVersion) {
 			LOG.info("A mod keeps its things for a world in another place: {}", otherVersion.toString());
 		} catch (InvocationTargetException e) {
@@ -49,8 +49,7 @@ public final class OpenWorld {
 	}
 
 	private static boolean isNew(String mod, BitSet mods) {
-		int gate = Gates.gateOf(mod);
-		return gate >= 0 && mods.get(gate);
+		return FabricLoader.getInstance().isModLoaded(mod) && mods.get(Gates.gateOf(mod));
 	}
 
 	/** Settings of a world are read once when it starts. The ones that are there already stay as they are. */

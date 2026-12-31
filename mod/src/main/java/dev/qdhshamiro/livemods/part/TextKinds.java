@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import dev.qdhshamiro.livemods.engine.gate.Gates;
+import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * owo adds its own kinds of text while the game collects them at its start. Without them it cannot read its language files
@@ -33,8 +34,7 @@ public final class TextKinds extends LatePart {
 
 	@Override
 	void tell(Minecraft client, BitSet mods) {
-		int owo = Gates.gateOf("owo");
-		if (known == null || owo < 0 || !mods.get(owo)) return;
+		if (known == null || !FabricLoader.getInstance().isModLoaded("owo") || !mods.get(Gates.gateOf("owo"))) return;
 		try {
 			Method inject = Stream.of(Class.forName(OWO).getMethods()).filter(method -> method.getName().equals("inject") && method.getParameterCount() == 1).findFirst().orElse(null);
 			if (inject != null) inject.invoke(null, known);
