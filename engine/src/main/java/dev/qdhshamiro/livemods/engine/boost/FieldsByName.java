@@ -125,6 +125,34 @@ final class FieldsByName {
 		throw new NoSuchFieldException(name);
 	}
 
+	/** The other way round of {@link #read}. */
+	static void write(Object owner, String name, Object value) throws ReflectiveOperationException {
+		for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
+			try {
+				Field field = type.getDeclaredField(name);
+				field.setAccessible(true);
+				field.set(owner, value);
+				return;
+			} catch (NoSuchFieldException notReal) {
+				Field field;
+				try {
+					field = search(notReal, type, name);
+				} catch (NoSuchFieldException notHere) {
+					continue;
+				}
+				try {
+					set(field, owner, value);
+					return;
+				} catch (RuntimeException | Error e) {
+					throw e;
+				} catch (Throwable e) {
+					throw new IllegalStateException(e);
+				}
+			}
+		}
+		throw new NoSuchFieldException(name);
+	}
+
 	private static Object added(Field field, Object owner) {
 		try {
 			return get(field, owner);

@@ -143,6 +143,11 @@ public final class LateObjects {
 		return FieldsByName.read(owner, field);
 	}
 
+	/** Gives an object of the game what a mod would have put into its own field when the game made it. */
+	public static void write(Object owner, String field, Object value) throws ReflectiveOperationException {
+		FieldsByName.write(owner, field, value);
+	}
+
 	private LateObjects() {
 	}
 
