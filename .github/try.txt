@@ -1,6 +1,2 @@
-26.4.1 world torcherino-unofficial
-1.21.11 world shine atmospherics
-1.21.11 world big-globe
-1.21.11 world chat-plus
 26.4.1 world bclib-neoforge worldweaver-neoforge betterend-neoforge
-1.21.11 world extrasounds voxelmap-updated
+1.21.11 world big-globe
