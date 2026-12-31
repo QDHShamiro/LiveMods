@@ -20,7 +20,8 @@ abstract class FarmerMixin {
 		if (!(thing instanceof Moss moss)) return text;
 		Moss twin = (Moss) ((Twin) thing).twin();
 		return text + " " + ((Twin) thing).colour() + " " + held(twin).colour() + " " + twin.height + " " + (twin != moss)
-				+ " " + Twin.class.isAssignableFrom(Moss.class) + " " + Twin.class.isAssignableFrom(Farmer.class);
+				+ " " + Twin.class.isAssignableFrom(Moss.class) + " " + Twin.class.isAssignableFrom(Farmer.class)
+				+ " " + Twin.class.cast(thing).colour() + " " + Twin.class.isInstance(thing) + " " + Twin.class.isInstance(this) + " " + Twin.class.cast(null);
 	}
 
 	/** A handle casts what it returns by itself. */

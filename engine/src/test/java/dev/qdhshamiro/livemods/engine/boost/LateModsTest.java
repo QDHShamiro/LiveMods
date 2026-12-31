@@ -624,7 +624,7 @@ class LateModsTest {
 		assertEquals("stone", farmer.look(moss));
 		assertEquals("plant true", farmer.look(new Wheat()));
 		join("ducks-c.mixins.json", "mod-c", C);
-		assertEquals("plant false brown brown 7 true true false", farmer.look(moss));
+		assertEquals("plant false brown brown 7 true true false brown true false null", farmer.look(moss));
 		assertEquals("plant true", farmer.look(new Wheat()));
 		assertEquals("stone", farmer.look("rock"));
 	}
