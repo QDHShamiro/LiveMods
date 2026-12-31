@@ -21,6 +21,7 @@ public final class Gates {
 
 	private static final VarHandle CELL = MethodHandles.arrayElementVarHandle(byte[].class);
 	private static final byte[] OFF = new byte[MAX_MODS];
+	private static final byte[] FAILED = new byte[MAX_MODS];
 	private static final AtomicLongArray RUNS = new AtomicLongArray(TRACE ? MAX_TRACED_HOOKS : 0);
 
 	private static final Map<String, Integer> INDEX = new HashMap<>();
@@ -45,6 +46,16 @@ public final class Gates {
 	/** @return whether it is on for everybody */
 	public static boolean isOpen(int gate) {
 		return (byte) CELL.getOpaque(OFF, gate) == 0;
+	}
+
+	/** Called by the hooks that also run while their mod is off. They count on what the start of the mod has made. */
+	public static boolean hasNotFailed(int gate) {
+		return (byte) CELL.getOpaque(FAILED, gate) == 0;
+	}
+
+	/** The mod could not start and stays off. */
+	public static void fail(String modId) {
+		CELL.setVolatile(FAILED, gateOf(modId), (byte) 1);
 	}
 
 	private static boolean isStarting(int gate) {
@@ -125,6 +136,7 @@ public final class Gates {
 	public static void set(String modId, boolean on) {
 		int gate = gateOf(modId);
 		if (!on) Taken.giveBack(gate);
+		else CELL.setVolatile(FAILED, gate, (byte) 0);
 		CELL.setVolatile(OFF, gate, (byte) (on ? 0 : 1));
 		// other threads may have made something just before the switch
 		if (on) Taken.takeAgain(gate);

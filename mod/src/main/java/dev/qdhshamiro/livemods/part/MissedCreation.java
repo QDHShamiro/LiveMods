@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.main.GameConfig;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleEngine;
@@ -126,6 +127,8 @@ public final class MissedCreation extends LatePart {
 		MissedOpening.knowReady(Minecraft.class);
 		MissedOpening.know(Minecraft.class, ClientLevel.class, ClientLevel.class);
 		MissedOpening.know(PlayerList.class, ServerPlayer.class, Connection.class, ServerPlayer.class);
+		MissedOpening.knowMenu(TitleScreen.class, "init");
+		MissedOpening.knowMenu(TitleScreen.class, "method_25426");
 		// the name in the running game, before 26.1 it is the one of Fabric
 		MissedOpening.knowOwn(MinecraftServer.class, "loadLevel");
 		MissedOpening.knowOwn(MinecraftServer.class, "method_3735");

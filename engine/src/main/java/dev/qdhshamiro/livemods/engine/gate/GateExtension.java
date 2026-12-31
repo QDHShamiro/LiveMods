@@ -202,6 +202,7 @@ public final class GateExtension implements IExtension {
 
 		int hook = HookRegistry.nextId();
 		if (plan.whenOff != null) GateWriter.guard(method, Gates.gateOf(modId), hook, plan.whenOff);
+		else if (plan.outcome == Hook.Outcome.KEPT) GateWriter.guardFailed(method, Gates.gateOf(modId));
 		List<String> into = plan.kind == Kind.OVERWRITE ? List.of(signature) : into(signature, before, callers);
 		HookRegistry.add(new Hook(hook, modId, mixin.getClassName(), node.name.replace('/', '.'), signature, into, plan.kind, plan.outcome, plan.note));
 	}

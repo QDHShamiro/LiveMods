@@ -18,6 +18,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
 
@@ -28,6 +29,8 @@ import org.spongepowered.asm.service.MixinService;
 public final class MissedOpening {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final List<Place> PLACES = new ArrayList<>();
+	/** Only hooks that do nothing with the menu itself are of use without it. */
+	private static final Set<Class<?>> MENUS = new HashSet<>();
 	private static final List<Hook> MISSED = new ArrayList<>();
 
 	/**
@@ -99,9 +102,20 @@ public final class MissedOpening {
 		PLACES.add(new Place(type, type, null, "(L" + name.substring(0, name.lastIndexOf('/') + 1) + "GameLoadCookie;", true));
 	}
 
+	/** Tells which class shows the menu before the first world, and which method fills it. */
+	public static void knowMenu(Class<?> type, String name) {
+		PLACES.add(new Place(type, type, name, "()V", true));
+		MENUS.add(type);
+	}
+
 	/** Whether the hook can run later. It must not need anything that is gone by then. */
 	static boolean canRun(Class<?> type, MethodNode hook) {
+		if (MENUS.contains(type) && usesItself(hook)) return false;
 		return PLACES.stream().anyMatch(place -> place.type == type && (LateObjects.isPlain(hook) || place.isReady && LateObjects.isPlainWithResult(hook)) && LateObjects.readsOnly(hook, Type.getDescriptor(place.known)::equals));
+	}
+
+	private static boolean usesItself(MethodNode hook) {
+		return (hook.access & Opcodes.ACC_STATIC) == 0 && Stream.of(hook.instructions.toArray()).anyMatch(insn -> insn instanceof VarInsnNode local && local.var == 0);
 	}
 
 	/** @param isHook whether a method with this name and desc is one of the hooks */
@@ -176,6 +190,11 @@ public final class MissedOpening {
 		List<Hook> hooks = MISSED.stream().filter(hook -> gates.get(hook.name.gate())).toList();
 		MISSED.removeAll(hooks);
 		return new MissedOpening(hooks);
+	}
+
+	/** Whether one of the hooks belongs into this class. */
+	public boolean isFor(Class<?> type) {
+		return hooks.stream().anyMatch(hook -> hook.type == type);
 	}
 
 	/** Runs what these mods have missed when the game had loaded everything. */

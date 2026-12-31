@@ -24,6 +24,7 @@ import org.spongepowered.asm.util.Annotations;
  */
 final class WrappedCall {
 	private static final String ANNOTATION = "/wrapoperation/WrapOperation;";
+	private static final String METHOD = "/wrapmethod/WrapMethod;";
 	private static final String OPERATION = "/wrapoperation/Operation";
 	private static final Set<Integer> PUTS_TOGETHER = Set.of(Opcodes.DUP, Opcodes.AASTORE, Opcodes.BIPUSH, Opcodes.SIPUSH,
 			Opcodes.ICONST_0, Opcodes.ICONST_1, Opcodes.ICONST_2, Opcodes.ICONST_3, Opcodes.ICONST_4, Opcodes.ICONST_5);
@@ -34,6 +35,12 @@ final class WrappedCall {
 	/** @return where the hook is, or null if it is no such hook or changes something about the call */
 	static List<String> places(MethodNode hook) {
 		AnnotationNode wrap = Marks.of(hook, ANNOTATION);
+		return wrap == null || !hook.desc.endsWith(")V") || handedOn(hook) == null ? null : Annotations.getValue(wrap, "method", true);
+	}
+
+	/** @return the methods that the hook is around, or null if it is no such hook or changes something about them */
+	static List<String> methods(MethodNode hook) {
+		AnnotationNode wrap = Marks.of(hook, METHOD);
 		return wrap == null || !hook.desc.endsWith(")V") || handedOn(hook) == null ? null : Annotations.getValue(wrap, "method", true);
 	}
 
