@@ -78,10 +78,14 @@ public final class SectionCounts implements SwitchBoard.Part {
 	}
 
 	private static BitSet counting(BitSet gates) {
-		BitSet counting = new BitSet();
-		String section = LevelChunkSection.class.getName();
-		gates.stream().filter(gate -> HookRegistry.of(Gates.nameOf(gate)).stream().anyMatch(hook -> hook.target().equals(section))).forEach(counting::set);
-		return counting;
+		return changing(LevelChunkSection.class, gates);
+	}
+
+	/** @return those of the mods that have hooks in this class */
+	static BitSet changing(Class<?> type, BitSet gates) {
+		BitSet changing = new BitSet();
+		gates.stream().filter(gate -> HookRegistry.of(Gates.nameOf(gate)).stream().anyMatch(hook -> hook.target().equals(type.getName()))).forEach(changing::set);
+		return changing;
 	}
 
 	/** Mods also ask for the numbers where nothing changes. */
