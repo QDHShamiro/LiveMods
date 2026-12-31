@@ -18,7 +18,9 @@
     "ResourceLoaderMixin",
     "ResourceManagerAccess",
     "ScreenMixin",
+    "ServerChunksAccess",
     "TextureAtlasMixin",
+    "TicketsAccess",
     "${versionMixins}"
   ],
   "injectors": {
