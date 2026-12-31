@@ -1,0 +1,2 @@
+26.4.1 axiom badoptimizations physicsmod join world
+1.21.11 axiom friends-and-foes join world
