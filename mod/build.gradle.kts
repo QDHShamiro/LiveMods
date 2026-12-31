@@ -48,6 +48,14 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.21.6") add("RenderPassMixin")
     // a replaced mod gives back the names it has taken
     if (stonecutter.current.parsed >= "1.20.5") add("PayloadTypeRegistryMixin")
+    // entities from before a mod get room for its values
+    if (stonecutter.current.parsed >= "1.20.5") {
+        add("ClassTreeIdRegistryMixin")
+        add("EntityAccess")
+        add("EntityDataAccess")
+        add("EntityDataBuilderAccess")
+        add("EntityDataBuilderMixin")
+    }
     if (stonecutter.current.parsed >= "1.21.9") add("KeyCategoryAccess")
     if (stonecutter.current.parsed >= "1.21.9") add("PacketProcessorMixin")
     add(when {

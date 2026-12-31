@@ -5,6 +5,7 @@
   "client": [
     "AbstractNetworkAddonMixin",
     "AttributeSupplierAccess",
+    "BlockStateBaseMixin",
     "ConnectScreenMixin",
     "GlobalReceiverRegistryMixin",
     "HolderAccess",
@@ -20,6 +21,7 @@
     "ScreenMixin",
     "ServerChunksAccess",
     "ServerPlayNetworkAddonMixin",
+    "ServerStorageAccess",
     "TextureAtlasMixin",
     "TicketsAccess",
     "${versionMixins}"

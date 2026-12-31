@@ -21,6 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Where a constructor puts something that it gets. Hooks that run later for an object find it there.
  *
  * @param owner internal name of the class that has the field or got it from a parent
+ * @param name  null if there is no field and {@link LateObjects#given} knows it instead
  */
 record KeptField(String owner, String name, String desc) {
 	private static final String CALLBACK = Type.getDescriptor(CallbackInfo.class);
@@ -44,7 +45,9 @@ record KeptField(String owner, String name, String desc) {
 			int slot = 1;
 			int index = 0;
 			for (Type argument : Type.getArgumentTypes(constructor.desc)) {
-				fields.set(index++, find(type, constructor, slot, argument));
+				KeptField field = find(type, constructor, slot, argument);
+				if (field == null && LateObjects.isGiven(type.name, argument)) field = new KeptField(type.name, null, argument.getDescriptor());
+				fields.set(index++, field);
 				slot += argument.getSize();
 			}
 		}
@@ -122,7 +125,16 @@ record KeptField(String owner, String name, String desc) {
 		return insn;
 	}
 
-	Field open(Class<?> type) throws ReflectiveOperationException {
+	/** Gets the value for an object. */
+	interface Reader {
+		Object read(Object object) throws ReflectiveOperationException;
+	}
+
+	Reader open(Class<?> type) throws ReflectiveOperationException {
+		return name == null ? object -> LateObjects.givenTo(owner, desc) : field(type)::get;
+	}
+
+	private Field field(Class<?> type) throws ReflectiveOperationException {
 		Class<?> parent = type;
 		while (!parent.getName().equals(owner.replace('/', '.'))) parent = parent.getSuperclass();
 		for (; parent != null; parent = parent.getSuperclass()) {

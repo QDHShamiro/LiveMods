@@ -72,6 +72,7 @@ import mini.game.Room;
 import mini.game.Sack;
 import mini.game.Shed;
 import mini.game.Shelf;
+import mini.game.Finder;
 import mini.game.Spice;
 import mini.game.Tap;
 import mini.game.Stage;
@@ -792,6 +793,8 @@ class LateModsTest {
 		assertEquals("ivy", ivy.describe(), "the name is too short for the mod, so there is no label");
 		assertEquals("3 seeds, 1, pot 4, eds, sown", new Plant(3).describe());
 		assertEquals("grass, 2, pot 6, s, null", new Plant().describe());
+		assertEquals("soil", new Plant(3).ground());
+		assertEquals("soil", fern.ground(), "the mod has one hook for each constructor, and all do the same");
 	}
 
 	/** The constructor of the child puts it into a field of the parent. */
@@ -885,6 +888,8 @@ class LateModsTest {
 	@Order(20)
 	@Test
 	void addsValuesToAnEnum() throws Exception {
+		LateObjects.knowWorker(Finder.class);
+		Finder<Spice> finder = Spice.FINDER;
 		Spice salt = Spice.SALT;
 		assertEquals(2, Spice.count());
 		assertEquals("salty", salt.taste());
@@ -896,6 +901,7 @@ class LateModsTest {
 		assertEquals("strange", chili.taste());
 		assertEquals(3, Spice.count());
 		assertSame(chili, Spice.find("CHILI"));
+		assertSame(chili, finder.find("CHILI"), "others have kept the old one");
 
 		String file = "classTweaker\tv2\tofficial\nextend-enum\tmini/game/Spice\t";
 		LateTweaks wrong = new LateTweaks();
@@ -915,7 +921,7 @@ class LateModsTest {
 		assertSame(salt, Spice.find("SALT"));
 	}
 
-	/** Such a value is only in the hidden method that lists all of them, and that changes later than the steps run. */
+	/** Such a value is only in the hidden method that lists all of them. The file of the mod is for an early part of the start. */
 	@Order(24)
 	@Test
 	void addsAValueToAnEnumThroughAPlugin() throws Exception {

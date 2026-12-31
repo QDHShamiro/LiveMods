@@ -30,6 +30,8 @@ import dev.qdhshamiro.livemods.menu.ServerWatch;
 import dev.qdhshamiro.livemods.part.ChunkPart;
 import dev.qdhshamiro.livemods.part.ChunkTickets;
 import dev.qdhshamiro.livemods.part.CommandPart;
+//? if >=1.20.5
+import dev.qdhshamiro.livemods.part.EntityData;
 import dev.qdhshamiro.livemods.part.FirstReading;
 import dev.qdhshamiro.livemods.part.HeldWorld;
 import dev.qdhshamiro.livemods.part.HudPart;
@@ -101,7 +103,10 @@ public final class LiveMods implements ClientModInitializer {
 		// Commands come after the missed start, some mods cannot register theirs before they have heard that the game loaded.
 		// The session comes late, a mod that joins again wants its keys, packets and commands back
 		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new TextKinds(), new ResourcePart(reading), new MovingPictures(), new KeyPart(), new PacketPart(), new HudPart(),
-				new RegistryPart(), new MissedCreation(), new IrisShaders(), reading, new MissedStart(), new LateAnimations(LiveMods::players), new CommandPart(), new ChunkPart(), new SectionCounts(), new ChunkTickets(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
+				new RegistryPart(), new MissedCreation(), new IrisShaders(), reading,
+				//? if >=1.20.5
+				new EntityData(),
+				new MissedStart(), new LateAnimations(LiveMods::players), new CommandPart(), new ChunkPart(), new SectionCounts(), new ChunkTickets(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
 		SafetyNet.tell(text -> desk().tell(text));
 		MissedCreation.prepare();
 		LateMods.whenReplaced(LateRegistries::replace);

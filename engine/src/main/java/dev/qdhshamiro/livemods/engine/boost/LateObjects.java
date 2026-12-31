@@ -26,6 +26,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.spongepowered.asm.mixin.Shadow;
@@ -75,6 +76,8 @@ public final class LateObjects {
 	/** Classes with a method that the game only calls once, and what that is called. */
 	private static final Map<Class<?>, String> CALLS = new HashMap<>();
 	private static final Map<String, Supplier<?>> VALUES = new HashMap<>();
+	/** By class and type of the argument. */
+	private static final Map<String, Supplier<?>> GIVEN = new HashMap<>();
 	private static final List<Missed> MISSED = new ArrayList<>();
 	private static Supplier<Stream<?>> owners = Stream::empty;
 
@@ -83,12 +86,12 @@ public final class LateObjects {
 	 *
 	 * @param turn hooks with a lower one come first, see {@link Turns}
 	 */
-	record Missed(int gate, Class<?> type, int turn, String hook, MethodHandle code, List<Field> kept) {
+	record Missed(int gate, Class<?> type, int turn, String hook, MethodHandle code, List<KeptField.Reader> kept) {
 		void run(Object object) throws Throwable {
 			List<Object> values = arguments(code, object, null);
 			int first = values.size() - kept.size();
 			for (int i = 0; i < kept.size(); i++) {
-				if (kept.get(i) != null) values.set(first + i, kept.get(i).get(object));
+				if (kept.get(i) != null) values.set(first + i, kept.get(i).read(object));
 			}
 			code.invokeWithArguments(values);
 		}
@@ -137,6 +140,24 @@ public final class LateObjects {
 	/** Tells what a hook gets if it asks for something of this type. */
 	public static <T> void value(Class<T> type, Supplier<? extends T> value) {
 		VALUES.put(Type.getDescriptor(type), value);
+	}
+
+	/** Tells that objects of this type never change. If the game makes one again, those who have the old one get what the new one does. */
+	public static void knowWorker(Class<?> type) {
+		Finals.knowWorker(type);
+	}
+
+	/** Tells what the constructor of a class gets as its only argument of this type and does not keep. */
+	public static <T> void given(Class<?> owner, Class<T> type, Supplier<? extends T> value) {
+		GIVEN.put(Type.getInternalName(owner) + Type.getDescriptor(type), value);
+	}
+
+	static boolean isGiven(String owner, Type type) {
+		return GIVEN.containsKey(owner + type.getDescriptor());
+	}
+
+	static Object givenTo(String owner, String desc) {
+		return GIVEN.get(owner + desc).get();
 	}
 
 	/** @return what an object of the game has in a field of a mod, also if Java does not know that field */
@@ -387,6 +408,31 @@ public final class LateObjects {
 
 	private static boolean isKnown(String desc) {
 		return VALUES.containsKey(desc) || TYPES.stream().anyMatch(type -> Type.getDescriptor(type).equals(desc));
+	}
+
+	/**
+	 * Some mods have one hook for each constructor, and all of them do the same.
+	 *
+	 * @return the same text for two hooks of a mixin only if it does not matter which one runs
+	 */
+	static String work(MethodNode hook) {
+		String only = hook.name + hook.desc;
+		if ((hook.access & Opcodes.ACC_STATIC) != 0) return only;
+		StringBuilder work = new StringBuilder();
+		for (AbstractInsnNode insn : hook.instructions) {
+			if (insn.getOpcode() < 0) continue;
+			work.append(insn.getOpcode()).append(' ');
+			if (insn instanceof VarInsnNode local) {
+				if (local.var != 0) return only;
+			} else if (insn instanceof FieldInsnNode field) {
+				work.append(field.owner).append('.').append(field.name).append(field.desc).append(' ');
+			} else if (insn instanceof MethodInsnNode call) {
+				work.append(call.owner).append('.').append(call.name).append(call.desc).append(' ');
+			} else if (!(insn instanceof InsnNode)) {
+				return only;
+			}
+		}
+		return work.toString();
 	}
 
 	static void add(List<Missed> hooks) {

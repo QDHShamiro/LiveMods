@@ -1,6 +1,7 @@
 {
   "required": true,
   "package": "mod.c.mixin.dish",
+  "target": "@env(INIT)",
   "plugin": "mod.c.DishPlugin",
   "compatibilityLevel": "JAVA_17",
   "mixins": ["DishMixin"],

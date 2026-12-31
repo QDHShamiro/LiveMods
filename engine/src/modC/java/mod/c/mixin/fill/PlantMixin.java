@@ -29,6 +29,8 @@ abstract class PlantMixin {
 	private String label;
 	@Unique
 	private String seeds;
+	@Unique
+	private String soil;
 
 	@Inject(method = "<init>*", at = @At("RETURN"))
 	private void potted(CallbackInfo info) {
@@ -48,6 +50,31 @@ abstract class PlantMixin {
 	@Inject(method = "<init>(I)V", at = @At("RETURN"))
 	private void sown(CallbackInfo info) {
 		seeds = "sown";
+	}
+
+	@Inject(method = "<init>(Ljava/lang/String;)V", at = @At("RETURN"))
+	private void namedInSoil(String name, CallbackInfo info) {
+		fillSoil();
+	}
+
+	@Inject(method = "<init>(I)V", at = @At("RETURN"))
+	private void sownInSoil(int seeds, CallbackInfo info) {
+		fillSoil();
+	}
+
+	@Inject(method = "<init>()V", at = @At("RETURN"))
+	private void growsInSoil(CallbackInfo info) {
+		fillSoil();
+	}
+
+	@Unique
+	private void fillSoil() {
+		soil = "soil";
+	}
+
+	@ModifyReturnValue(method = "ground", at = @At("RETURN"))
+	private String grounded(String text) {
+		return soil;
 	}
 
 	@Inject(method = "water", at = @At("HEAD"))

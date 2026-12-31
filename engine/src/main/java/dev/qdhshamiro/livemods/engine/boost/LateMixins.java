@@ -76,6 +76,7 @@ final class LateMixins implements IExtension {
 	private final Object services;
 	private final Field service;
 	private final Field serviceOfConfig;
+	private final Field environmentOfConfig;
 	private final IMixinService blind;
 	private volatile boolean isBlind;
 	private final Collection<?> pending;
@@ -133,6 +134,7 @@ final class LateMixins implements IExtension {
 		services = field(MixinService.class, "instance").get(null);
 		service = field(MixinService.class, "service");
 		serviceOfConfig = field(config, "service");
+		environmentOfConfig = field(config, "env");
 		blind = blind((IMixinService) service.get(services));
 		Object generator = extensions.getGenerator(Class.forName(PACKAGE + "InnerClassGenerator").asSubclass(IClassGenerator.class));
 		copies = (Map<?, ?>) field(generator.getClass(), "innerClasses").get(generator);
@@ -288,7 +290,10 @@ final class LateMixins implements IExtension {
 		try {
 			Object real = service.get(services);
 			for (Config config : Mixins.getConfigs()) {
-				if (!unused.contains(config)) serviceOfConfig.set(config.getConfig(), blind);
+				if (unused.contains(config)) continue;
+				serviceOfConfig.set(config.getConfig(), blind);
+				// some want to be there before the others, but that part of the start is over
+				environmentOfConfig.set(config.getConfig(), environment);
 			}
 			// files that a plugin adds now get it from here
 			service.set(services, blind);

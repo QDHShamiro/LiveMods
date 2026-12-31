@@ -20,6 +20,10 @@ public class Plant {
 	public void water() {
 	}
 
+	public String ground() {
+		return "none";
+	}
+
 	public String describe() {
 		return name;
 	}
