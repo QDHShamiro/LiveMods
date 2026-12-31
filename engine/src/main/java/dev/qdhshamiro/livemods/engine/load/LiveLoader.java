@@ -74,7 +74,7 @@ public final class LiveLoader {
 	/** Under a name with this end mods tell what changes classes before the game starts, with a copy of the library Fabric-ASM. */
 	private static final String EARLY = ":early_risers";
 	/** FrozenLib asks for new kinds of creatures when the game makes its list of them. */
-	private static final String CREATURES = "frozenlib:mob_categories";
+	private static final List<String> CONSTANTS = List.of("frozenlib:mob_categories", "sound-categories");
 	private static final Set<String> LOADERS = Set.of("gg.essential.loader.stage0.EssentialSetupPreLaunch");
 	/** Under this name mods list their components. The library builds one class for all of them, the first time somebody needs it. */
 	private static final String COMPONENTS = "cardinal-components";
@@ -416,7 +416,7 @@ public final class LiveLoader {
 	/** Only what adds constants to an enum comes too late, the rest of such code mostly has a class to itself. */
 	private static boolean addsConstants(ModContainerImpl mod) {
 		LoaderModMetadata about = mod.getMetadata();
-		if (!about.getEntrypoints(CREATURES).isEmpty()) return true;
+		if (CONSTANTS.stream().anyMatch(key -> !about.getEntrypoints(key).isEmpty())) return true;
 		List<EntrypointMetadata> early = about.getEntrypointKeys().stream().filter(key -> key.endsWith(EARLY)).flatMap(key -> about.getEntrypoints(key).stream()).toList();
 		for (EntrypointMetadata entry : early) {
 			Path file = mod.findPath(entry.getValue().replace('.', '/') + ".class").orElse(null);
