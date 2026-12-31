@@ -201,6 +201,7 @@ final class MissedStart {
 
 	/** The mods are still off when the steps run, so their hooks must not ask. If others need them, too, the steps get a copy. */
 	void open(ClassNode complete) {
+		if ((shape.loaded.access & Opcodes.ACC_ENUM) != 0) copyLists(complete);
 		for (MethodNode method : List.copyOf(complete.methods)) {
 			if (!hooks.containsKey(method.name + method.desc) || steps.stream().noneMatch(step -> uses(step.code, method))) continue;
 			MethodNode hook = method;
@@ -212,6 +213,19 @@ final class MissedStart {
 				for (Step step : steps) Names.change(step.code.instructions, owner, Map.of(method.name + method.desc, hook.name));
 			}
 			GateExtension.open(hook);
+		}
+	}
+
+	/** The hidden method that lists all constants only gets its new code after the steps have run, so they take a copy of that. */
+	private void copyLists(ClassNode complete) {
+		for (MethodNode method : List.copyOf(complete.methods)) {
+			if (!method.desc.equals("()[L" + owner + ';') || method.name.equals("values") || Members.method(shape.loaded, method.name, method.desc) == null) continue;
+			if (steps.stream().noneMatch(step -> uses(step.code, method))) continue;
+			MethodNode copy = new MethodNode(method.access, STEP + method.name, method.desc, null, null);
+			method.accept(copy);
+			complete.methods.add(copy);
+			shape.add(copy.name, copy.desc, copy.access);
+			for (Step step : steps) Names.change(step.code.instructions, owner, Map.of(method.name + method.desc, copy.name));
 		}
 	}
 
