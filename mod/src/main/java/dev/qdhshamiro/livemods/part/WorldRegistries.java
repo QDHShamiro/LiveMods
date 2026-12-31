@@ -1,8 +1,7 @@
 package dev.qdhshamiro.livemods.part;
 
 //? if >=1.21.2 {
-//? if >=26.1
-//import java.lang.reflect.Field;
+import java.lang.reflect.Field;
 //? if >=26.1
 //import java.util.ArrayList;
 import java.util.HashMap;
@@ -225,11 +224,32 @@ public final class WorldRegistries {
 		});
 		reopened.values().forEach(each -> ((Reopened) each).livemods$reopen());
 		open = reopened;
+		Object told = tellWorldWeaver(null);
 		try {
 			return reading.get();
 		} finally {
 			open = Map.of();
+			if (told != null) tellWorldWeaver(told);
 			reopened.values().forEach(each -> ((Reopened) each).livemods$finish());
+		}
+	}
+
+	/**
+	 * WorldWeaver takes a world that is there for a sign that its biomes are ready, and these only come at the end of the reading.
+	 *
+	 * @param lists what it shall think the world has, null as long as there is no world
+	 * @return what it has thought before
+	 */
+	private static Object tellWorldWeaver(Object lists) {
+		try {
+			Class<?> state = Class.forName("org.betterx.wover.state.impl.WorldStateImpl");
+			Object all = state.getField("INSTANCE").get(null);
+			Field field = state.getField("currentAllStageRegistryAccess");
+			Object before = field.get(all);
+			field.set(all, lists);
+			return before;
+		} catch (ReflectiveOperationException notThere) {
+			return null; // or another version, which does not ask
 		}
 	}
 
