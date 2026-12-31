@@ -48,6 +48,7 @@ GAMES = {"1.20.1": (17, OLD), "1.21.1": (21, OLD), "1.21.4": (21, OLD), "1.21.8"
 # how many computers share the popular mods: GitHub runs 20 at once, and 26.4.1 takes longer to start
 PARTS = {"1.21.11": 9, "26.4.1": 11}
 GAMES_AT_ONCE = 3
+LONGEST = ("update", "world", "toggle", "join")
 ENDED = "the game ended when it was added"
 STOPPED = "the test took too long and was stopped"
 KILLED = "something has killed the game from outside"
@@ -232,7 +233,7 @@ def play(index, projects, kind, options, place):
     later = sorted(needed[project]["jar"] for project in projects) if kind == "update" else []
     jars = sorted(entry["old"] if kind == "update" and project in projects else entry["jar"] for project, entry in needed.items())
     command = [sys.executable, "-I", str(ROOT / "scripts" / "gametest.py"), "--version", options.version, "--mods", str(MODS), "--with", *jars,
-               "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout)]
+               "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout), "--short"]
     if options.together:  # a computer of GitHub has 16 GB for all of them
         command += ["--ram", "2560m"]
     if options.java:
@@ -328,7 +329,8 @@ def run(options):
     usual = read(HERE / "usual.json", {})
     waiting = {kind: [project for project, entry in index.items() if project not in known[kind] and (kind != "update" or "old" in entry)]
                for kind in options.only}
-    todo = [(kind, waiting[kind][start:start + options.batch]) for start in range(0, len(index), options.batch) for kind in options.only]
+    # the longest games first, else the others wait for the last one at the end
+    todo = [(kind, waiting[kind][start:start + options.batch]) for kind in sorted(options.only, key=LONGEST.index) for start in range(0, len(index), options.batch)]
     places = list(range(GAMES_AT_ONCE if options.together else 1))
     playing = {}
     with concurrent.futures.ThreadPoolExecutor(len(places)) as pool:
