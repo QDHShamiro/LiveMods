@@ -182,7 +182,7 @@ public final class MissedStart extends LatePart {
 		missed.accept(server.getScoreboard());
 		OpenWorld.prepare(server, mods);
 		Listeners.of(ServerLifecycleEvents.SERVER_STARTING, mods).onServerStarting(server);
-		opening.run(server, server, () -> { });
+		OpenWorld.withFiles(server, mods, () -> opening.run(server, server, () -> { }));
 		for (ServerLevel level : server.getAllLevels()) {
 			missed.accept(level);
 			Listeners.of(ServerWorldEvents.LOAD, mods).onWorldLoad(server, level);

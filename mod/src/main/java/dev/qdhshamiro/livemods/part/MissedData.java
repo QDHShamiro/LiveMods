@@ -48,7 +48,7 @@ public final class MissedData extends LatePart {
 		MissedStart.tellLater(world, () -> world.getCommands().performPrefixedCommand(world.createCommandSourceStack().withSuppressedOutput(), "reload"));
 	}
 
-	private static boolean hasData(BitSet mods) {
+	static boolean hasData(BitSet mods) {
 		return mods.stream().mapToObj(Gates::nameOf).anyMatch(MissedData::hasData);
 	}
 
