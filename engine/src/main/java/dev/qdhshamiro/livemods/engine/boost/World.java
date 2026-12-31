@@ -192,6 +192,7 @@ final class World {
 		for (String type : mentions.types()) {
 			if (ducks.contains(type) || shapes.containsKey(type)) return true;
 		}
+		if (!shapes.isEmpty() && MethodsByName.concerns(mentions)) return true;
 		if (hasFields && FieldsByName.concerns(mentions) || !Collections.disjoint(mentions.members(), duckMethods)) return true;
 		return !widenedNames.isEmpty() && !Collections.disjoint(mentions.members(), widenedNames);
 	}

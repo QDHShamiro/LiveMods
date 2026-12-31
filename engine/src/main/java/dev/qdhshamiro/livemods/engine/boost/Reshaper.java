@@ -370,7 +370,7 @@ final class Reshaper {
 			String once = LateObjects.calledOnce(shape.type);
 			if (once != null && mentions(method, once)) {
 				if (LateObjects.canWaitForCall(method, once)) note(tooLate, mixin, method);
-				else skipped.add(new MissedStart.Hook(modOf(mixin), method.name));
+				else if (!LateObjects.isStep(shape.type)) skipped.add(new MissedStart.Hook(modOf(mixin), method.name));
 			}
 			if (!mentions(method, "<init>") || LateObjects.isOver(node, method)) continue;
 			if (LateObjects.isThereForGood(shape.type)) {

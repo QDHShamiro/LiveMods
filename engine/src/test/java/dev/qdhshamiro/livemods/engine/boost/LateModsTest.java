@@ -341,6 +341,13 @@ class LateModsTest {
 
 	@Order(3)
 	@Test
+	void findsAddedMethodsByName() throws ReflectiveOperationException {
+		assertEquals("hoho", ByName.call(Room.class, "twice", "ho"));
+		assertThrows(NoSuchMethodException.class, () -> ByName.call(Room.class, "nothing", "ho"));
+	}
+
+	@Order(3)
+	@Test
 	void joinsAClassOtherModsChanged() {
 		assertEquals(116, oldGame.armor());
 		assertEquals(216, oldGame.armor());
