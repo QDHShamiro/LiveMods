@@ -3,3 +3,4 @@
 1.21.11 world big-globe
 1.21.11 world chat-plus
 26.4.1 world bclib-neoforge worldweaver-neoforge betterend-neoforge
+1.21.11 world extrasounds voxelmap-updated
