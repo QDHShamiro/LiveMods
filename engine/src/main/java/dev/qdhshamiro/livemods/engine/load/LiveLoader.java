@@ -70,11 +70,11 @@ public final class LiveLoader {
 	/** These keep the light of a world in their own way from the moment it opens. They can only join while none is open. */
 	private static final Set<String> LIGHT = Set.of("scalablelux");
 	private static volatile BooleanSupplier world = () -> false;
-	/** What brings mods of its own into the loader before the game starts. Nobody can check and switch those. */
 	/** Under a name with this end mods tell what changes classes before the game starts, with a copy of the library Fabric-ASM. */
 	private static final String EARLY = ":early_risers";
-	/** FrozenLib asks for new kinds of creatures when the game makes its list of them. */
+	/** FrozenLib asks here for new kinds of creatures and Sound Categories for new sliders. Both are constants of the game. */
 	private static final List<String> CONSTANTS = List.of("frozenlib:mob_categories", "sound-categories");
+	/** What brings mods of its own into the loader before the game starts. Nobody can check and switch those. */
 	private static final Set<String> LOADERS = Set.of("gg.essential.loader.stage0.EssentialSetupPreLaunch");
 	/** Under this name mods list their components. The library builds one class for all of them, the first time somebody needs it. */
 	private static final String COMPONENTS = "cardinal-components";
