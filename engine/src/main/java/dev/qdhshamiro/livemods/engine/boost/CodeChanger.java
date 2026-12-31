@@ -118,6 +118,11 @@ final class CodeChanger {
 			method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, METHOD.getOwner(), "isAbove", "(Ljava/lang/Class;Ljava/lang/Class;)Z", false));
 			return true;
 		}
+		if (call.owner.equals("java/lang/Class") && (call.name.equals("cast") || call.name.equals("isInstance")) && asksForDuck(method)) {
+			String result = call.name.equals("cast") ? "L" + OBJECT + ';' : "Z";
+			method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, METHOD.getOwner(), call.name, "(Ljava/lang/Class;L" + OBJECT + ";)" + result, false));
+			return true;
+		}
 		if (world.hasFields() && FieldsByName.concerns(call)) {
 			method.instructions.set(call, new InvokeDynamicInsnNode(call.name, withReceiver(call.owner, call.desc), BY_NAME));
 			return true;
@@ -182,7 +187,6 @@ final class CodeChanger {
 		return true;
 	}
 
-	/** Java only copies objects that were Cloneable from the start, and says no to all others. */
 	/** Whether it names an added interface as a class. */
 	private boolean asksForDuck(MethodNode method) {
 		for (AbstractInsnNode insn : method.instructions) {
@@ -191,6 +195,7 @@ final class CodeChanger {
 		return false;
 	}
 
+	/** Java only copies objects that were Cloneable from the start, and says no to all others. */
 	private boolean isCopy(MethodInsnNode call) {
 		if (call.getOpcode() != Opcodes.INVOKESPECIAL || !call.owner.equals(OBJECT) || !call.name.equals("clone")) return false;
 		Shape shape = world.shape(user.name);

@@ -257,6 +257,16 @@ public final class Links {
 		return parent.isInterface() && !child.isPrimitive() && !child.isArray() && new Implements(parent).has(child);
 	}
 
+	/** What {@link Class#isInstance} would say if the mod had been there from the start. */
+	public static boolean isInstance(Class<?> type, Object thing) {
+		return thing != null && isAbove(type, thing.getClass());
+	}
+
+	/** What {@link Class#cast} would do if the mod had been there from the start. */
+	public static Object cast(Class<?> type, Object thing) {
+		return thing == null || isAbove(type, thing.getClass()) ? thing : type.cast(thing);
+	}
+
 	/** A switch over the class of an object, where some of the interfaces it asks for are added ones. */
 	public static CallSite typeSwitch(Lookup caller, String name, MethodType type, MethodHandle bootstrap, String ducks, Object... labels) throws Throwable {
 		Object[] all = Stream.concat(Stream.of(caller, name, type), Arrays.stream(labels)).toArray();
