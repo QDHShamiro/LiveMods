@@ -13,6 +13,8 @@ public enum Spice {
 	private static final Spice[] ALL = values();
 	private static final Map<String, Spice> BY_NAME = byName(Spice::values);
 
+	public static final Finder<Spice> FINDER = new SpiceFinder(values());
+
 	private final int heat;
 
 	Spice(int heat) {

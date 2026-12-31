@@ -783,7 +783,7 @@ final class Reshaper {
 		List<MissedBoot.Hook> hooks = new ArrayList<>();
 		for (Map.Entry<String, Integer> each : bootOrder.entrySet()) {
 			Missed hook = booted.get(each.getKey());
-			hooks.add(new MissedBoot.Hook(new MissedStart.Hook(hook.mod, hook.name), name(), shape.find(shape.added(hook.name, hook.desc)), each.getValue()));
+			hooks.add(new MissedBoot.Hook(new MissedStart.Hook(hook.mod, hook.name), name(), shape.find(shape.added(hook.name, hook.desc)), each.getValue(), MissedBoot.at(each.getValue())));
 		}
 		return hooks;
 	}

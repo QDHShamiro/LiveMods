@@ -72,6 +72,7 @@ import mini.game.Room;
 import mini.game.Sack;
 import mini.game.Shed;
 import mini.game.Shelf;
+import mini.game.Finder;
 import mini.game.Spice;
 import mini.game.Tap;
 import mini.game.Stage;
@@ -887,6 +888,8 @@ class LateModsTest {
 	@Order(20)
 	@Test
 	void addsValuesToAnEnum() throws Exception {
+		LateObjects.knowWorker(Finder.class);
+		Finder<Spice> finder = Spice.FINDER;
 		Spice salt = Spice.SALT;
 		assertEquals(2, Spice.count());
 		assertEquals("salty", salt.taste());
@@ -898,6 +901,7 @@ class LateModsTest {
 		assertEquals("strange", chili.taste());
 		assertEquals(3, Spice.count());
 		assertSame(chili, Spice.find("CHILI"));
+		assertSame(chili, finder.find("CHILI"), "others have kept the old one");
 
 		String file = "classTweaker\tv2\tofficial\nextend-enum\tmini/game/Spice\t";
 		LateTweaks wrong = new LateTweaks();

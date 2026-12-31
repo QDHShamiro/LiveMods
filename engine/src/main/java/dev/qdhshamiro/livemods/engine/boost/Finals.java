@@ -45,6 +45,8 @@ final class Finals {
 	private static final List<BiConsumer<Object, Object>> LISTENERS = new CopyOnWriteArrayList<>();
 	/** What they have heard since {@link #hold()}, the last one first. */
 	private static final Deque<Swap> SWAPS = new ArrayDeque<>();
+	/** Whose objects never change and only do what they were made for. */
+	private static final Set<Class<?>> WORKERS = new HashSet<>();
 	private static boolean held;
 	private static int times;
 	private static boolean isWaiting;
@@ -166,6 +168,10 @@ final class Finals {
 	private Finals() {
 	}
 
+	static void knowWorker(Class<?> type) {
+		WORKERS.add(type);
+	}
+
 	/** Tells that a class has linked itself with a field. */
 	static synchronized void reads(Class<?> reader, Class<?> owner, String name, String desc) {
 		LINKED.computeIfAbsent(name + ' ' + desc, key -> new WeakHashMap<>()).put(reader, owner);
@@ -217,17 +223,21 @@ final class Finals {
 	 */
 	private static void takeOver(Object old, Object next) throws Throwable {
 		Class<?> type = old.getClass();
-		if (type != next.getClass() || type.getClassLoader() != GAME || type.isHidden() || type.getSuperclass() != Object.class) return;
+		boolean isWorker = WORKERS.stream().anyMatch(each -> each.isInstance(old));
+		if (type != next.getClass() || type.isHidden() || !isWorker && type.getSuperclass() != Object.class) return;
 		List<Spot> spots = new ArrayList<>();
-		for (Field field : type.getDeclaredFields()) {
-			if (Modifier.isStatic(field.getModifiers())) continue;
-			if (!field.isSynthetic() || !Modifier.isFinal(field.getModifiers())) return;
-			Spot spot = Spot.of(type, field.getName(), field.getType(), false);
-			// it has the old one inside, and would only ask itself
-			Object inside = (Object) spot.get.invokeExact(next);
-			if (inside == old) return;
-			// nobody has such a field in the code as a fixed value
-			spots.add(new Spot(type, spot.name, spot.type, false, spot.get, spot.set));
+		for (Class<?> each = type; each != Object.class; each = each.getSuperclass()) {
+			if (each.getClassLoader() != GAME) return;
+			for (Field field : each.getDeclaredFields()) {
+				if (Modifier.isStatic(field.getModifiers())) continue;
+				if (!isWorker && !field.isSynthetic() || !Modifier.isFinal(field.getModifiers())) return;
+				Spot spot = Spot.of(each, field.getName(), field.getType(), false);
+				// it has the old one inside, and would only ask itself
+				Object inside = (Object) spot.get.invokeExact(next);
+				if (inside == old) return;
+				// nobody has such a field in the code as a fixed value
+				spots.add(new Spot(each, spot.name, spot.type, false, spot.get, spot.set));
+			}
 		}
 		for (Spot spot : spots) spot.write(old, (Object) spot.get.invokeExact(next));
 	}

@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods.engine.boost;
 
 import java.lang.invoke.MethodHandle;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -14,11 +15,14 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.logging.ILogger;
@@ -37,12 +41,33 @@ public final class MissedBoot {
 	private static final List<Hook> MISSED = new ArrayList<>();
 	/** The methods as {@code class.name} in the order in which the game calls them. Empty until somebody needs it. */
 	private static Set<String> methods = Set.of();
+	private static final List<Class<?>> LISTS = new ArrayList<>();
+	/** By {@code class.name} the lists that such a method gets. */
+	private static final Map<String, Filled> FILLED = new HashMap<>();
+
+	/**
+	 * A static field with a list of the game.
+	 *
+	 * @param desc of the method that fills it
+	 */
+	private record Filled(Class<?> owner, String field, String desc) {
+		String argument() {
+			return Type.getArgumentTypes(desc)[0].getDescriptor();
+		}
+
+		Object list() throws ReflectiveOperationException {
+			Field list = owner.getDeclaredField(field);
+			list.setAccessible(true);
+			return list.get(null);
+		}
+	}
 
 	/** @param place in the order of the game */
-	record Hook(MissedStart.Hook name, String type, MethodHandle code, int place) {
+	record Hook(MissedStart.Hook name, String type, MethodHandle code, int place, String method) {
 		private void run() {
 			try {
-				code.invokeWithArguments(LateObjects.arguments(code, null, null));
+				Filled filled = FILLED.get(method);
+				code.invokeWithArguments(LateObjects.arguments(code, null, filled == null ? null : filled.list()));
 			} catch (Throwable e) {
 				LOG.warn("{} of {} does not work in a running game", name.name(), name.mod(), e);
 				MissedStart.skipped(type, name);
@@ -59,8 +84,14 @@ public final class MissedBoot {
 		methods = Set.of();
 	}
 
+	/** Tells which classes keep lists in static fields and give each one to the method that fills it. That happens after all the others. */
+	public static synchronized void knowLists(Class<?>... owners) {
+		LISTS.addAll(List.of(owners));
+		methods = Set.of();
+	}
+
 	private static synchronized Set<String> methods() {
-		if (!methods.isEmpty() || ROOTS.isEmpty()) return methods;
+		if (!methods.isEmpty() || ROOTS.isEmpty() && LISTS.isEmpty()) return methods;
 		Set<String> found = new LinkedHashSet<>();
 		Map<String, ClassNode> read = new HashMap<>();
 		for (String root : ROOTS) {
@@ -72,7 +103,33 @@ public final class MissedBoot {
 				if (isStep(method) && (method.access & Opcodes.ACC_PUBLIC) != 0 && !inner.contains(method.name)) follow(node, method, read, found);
 			}
 		}
+		for (Class<?> owner : LISTS) {
+			ClassNode node = read(Type.getInternalName(owner), read);
+			if (node != null) findLists(owner, node);
+		}
+		found.addAll(FILLED.keySet());
 		return methods = found;
+	}
+
+	/** The start of the class names the method and puts the list into its field right after that. */
+	private static void findLists(Class<?> owner, ClassNode node) {
+		MethodNode start = Members.method(node, MissedStart.METHOD, NOTHING);
+		if (start == null) return;
+		Handle fills = null;
+		for (AbstractInsnNode insn : start.instructions) {
+			if (insn instanceof InvokeDynamicInsnNode dynamic) {
+				for (Object value : dynamic.bsmArgs) {
+					if (value instanceof Handle handle && handle.getTag() == Opcodes.H_INVOKESTATIC && isFilling(handle.getDesc())) fills = handle;
+				}
+			} else if (insn instanceof FieldInsnNode field && field.getOpcode() == Opcodes.PUTSTATIC) {
+				if (fills != null && !fills.getOwner().equals(node.name)) FILLED.put(fills.getOwner() + '.' + fills.getName(), new Filled(owner, field.name, fills.getDesc()));
+				fills = null;
+			}
+		}
+	}
+
+	private static boolean isFilling(String desc) {
+		return Type.getReturnType(desc) == Type.VOID_TYPE && Type.getArgumentTypes(desc).length == 1;
 	}
 
 	private static ClassNode read(String name, Map<String, ClassNode> read) {
@@ -108,11 +165,17 @@ public final class MissedBoot {
 
 	/** Whether all places of the hook are over by now, and it does nothing but run its own code. */
 	static boolean canRun(Class<?> type, MethodNode hook) {
-		if ((hook.access & Opcodes.ACC_STATIC) == 0 || !LateObjects.isPlain(hook) || !LateObjects.readsOnly(hook, desc -> false)) return false;
+		if ((hook.access & Opcodes.ACC_STATIC) == 0 || !LateObjects.isPlain(hook)) return false;
 		Set<String> mine = of(type);
 		if (mine.isEmpty()) return false;
 		List<String> targets = Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true);
-		return !targets.isEmpty() && targets.stream().map(MissedBoot::nameOnly).allMatch(mine::contains) && !mentionsLocals(hook);
+		return !targets.isEmpty() && targets.stream().map(MissedBoot::nameOnly).allMatch(mine::contains) && !mentionsLocals(hook)
+				&& targets.stream().allMatch(target -> LateObjects.readsOnly(hook, desc -> isList(type, nameOnly(target), desc)));
+	}
+
+	private static boolean isList(Class<?> type, String method, String desc) {
+		Filled filled = FILLED.get(Type.getInternalName(type) + '.' + method);
+		return filled != null && filled.argument().equals(desc);
 	}
 
 	/** Such a hook gets values from the middle of the method. */
@@ -152,13 +215,19 @@ public final class MissedBoot {
 		for (String each : methods()) {
 			place++;
 			if (!each.startsWith(node.name + '.')) continue;
-			MethodNode method = Members.method(node, each.substring(node.name.length() + 1), NOTHING);
+			Filled filled = FILLED.get(each);
+			MethodNode method = Members.method(node, each.substring(node.name.length() + 1), filled == null ? NOTHING : filled.desc);
 			if (method == null) continue;
 			for (AbstractInsnNode insn : method.instructions) {
 				if (insn instanceof MethodInsnNode call && call.owner.equals(node.name) && isHook.test(call.name + call.desc)) order.putIfAbsent(call.name + call.desc, place);
 			}
 		}
 		return order;
+	}
+
+	/** @return the method of {@link #order} at this place */
+	static String at(int place) {
+		return List.copyOf(methods()).get(place - 1);
 	}
 
 	static synchronized void add(List<Hook> hooks) {

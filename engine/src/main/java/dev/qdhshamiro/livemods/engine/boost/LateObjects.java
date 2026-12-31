@@ -142,6 +142,11 @@ public final class LateObjects {
 		VALUES.put(Type.getDescriptor(type), value);
 	}
 
+	/** Tells that objects of this type never change. If the game makes one again, those who have the old one get what the new one does. */
+	public static void knowWorker(Class<?> type) {
+		Finals.knowWorker(type);
+	}
+
 	/** Tells what the constructor of a class gets as its only argument of this type and does not keep. */
 	public static <T> void given(Class<?> owner, Class<T> type, Supplier<? extends T> value) {
 		GIVEN.put(Type.getInternalName(owner) + Type.getDescriptor(type), value);

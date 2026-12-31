@@ -23,6 +23,10 @@ import net.minecraft.client.renderer.texture.TextureManager;
 //? if >=1.21.3
 import net.minecraft.client.resources.MapTextureManager;
 import net.minecraft.client.sounds.SoundManager;
+//? if >=1.19.3
+import net.minecraft.core.registries.BuiltInRegistries;
+//? if >=26.4
+//import net.minecraft.client.core.registries.BuiltInClientRegistries;
 import net.minecraft.network.Connection;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.MinecraftServer;
@@ -43,6 +47,7 @@ import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
 
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.serialization.Codec;
 
 import dev.qdhshamiro.livemods.engine.boost.LateObjects;
 import dev.qdhshamiro.livemods.engine.boost.MissedBoot;
@@ -88,6 +93,11 @@ public final class MissedCreation extends LatePart {
 		//?} else {
 		/*MissedBoot.know(Bootstrap.class);
 		*///?}
+		//? if >=1.19.3
+		MissedBoot.knowLists(BuiltInRegistries.class);
+		//? if >=26.4
+		//MissedBoot.knowLists(BuiltInClientRegistries.class);
+		LateObjects.knowWorker(Codec.class);
 		MissedOpening.knowReady(Minecraft.class);
 		MissedOpening.know(Minecraft.class, ClientLevel.class, ClientLevel.class);
 		MissedOpening.know(PlayerList.class, ServerPlayer.class, Connection.class, ServerPlayer.class);

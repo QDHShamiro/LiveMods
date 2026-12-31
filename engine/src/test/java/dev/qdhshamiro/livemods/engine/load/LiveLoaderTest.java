@@ -52,6 +52,7 @@ import mini.game.Game;
 import mini.game.Kettle;
 import mini.game.Crown;
 import mini.game.Depot;
+import mini.game.Larder;
 import mini.game.Buffet;
 import mini.game.Gong;
 import mini.game.Porch;
@@ -341,14 +342,17 @@ class LiveLoaderTest {
 	@Order(7)
 	void hooksInTheStartOfTheGameRunBeforeTheMod() throws Exception {
 		MissedBoot.know(Depot.class);
+		MissedBoot.knowLists(Larder.class);
 		LateObjects.knowLast(Buffet.class);
 		Depot.start();
 		assertEquals(List.of("soup"), Buffet.DISHES);
+		assertEquals(List.of("jam"), Larder.JARS);
 		assertEquals("none", Crown.WORN.label());
-		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "NamedMixin\", \"PlatformMixin\", \"RackMixin\", \"BuffetMixin")),
+		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "NamedMixin\", \"PlatformMixin\", \"RackMixin\", \"JarsMixin\", \"BuffetMixin")),
 				"fabric.mod.json", text(about("mod-t", "\"entrypoints\": {\"main\": [\"mod.t.ModT\"]}, \"mixins\": [\"mod-t.mixins.json\"]"))));
 		assertEquals(List.of(), bring(jar).problems());
 		assertEquals(List.of("saw", "drill", "fabric", "gold"), Depot.TOOLS);
+		assertEquals(List.of("jam", "honey"), Larder.JARS);
 		assertEquals(List.of("soup", "cake"), Buffet.DISHES, "the class starts after the mod");
 	}
 
