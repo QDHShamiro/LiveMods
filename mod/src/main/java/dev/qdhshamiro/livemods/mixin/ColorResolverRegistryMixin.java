@@ -4,6 +4,7 @@ package dev.qdhshamiro.livemods.mixin;
 import java.util.function.Function;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.sugar.Local;
 
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceMap;
 
@@ -11,8 +12,6 @@ import net.fabricmc.fabric.impl.client.rendering.ColorResolverRegistryImpl;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-
-import com.llamalad7.mixinextras.sugar.Local;
 
 import dev.qdhshamiro.livemods.part.LateColors;
 
