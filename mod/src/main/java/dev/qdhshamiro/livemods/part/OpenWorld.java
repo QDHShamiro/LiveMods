@@ -73,7 +73,11 @@ public final class OpenWorld {
 		for (Pack pack : repository.getAvailablePacks()) {
 			if (!known.contains(pack.getId()) && !packs.contains(pack)) packs.add(pack);
 		}
+		//? if <26.3 {
 		return packs.stream().map(Pack::open).toList();
+		//?} else {
+		/*return packs.stream().flatMap(Pack::open).toList();
+		*///?}
 	}
 
 	static void prepare(MinecraftServer server, BitSet mods) {
