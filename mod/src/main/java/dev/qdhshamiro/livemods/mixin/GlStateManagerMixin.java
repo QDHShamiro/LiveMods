@@ -9,11 +9,12 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 
 /**
  * The game remembers what is in each place for a texture, and makes the list for that only once. Shader mods like Iris use
- * more places than the game itself, so a list from before them would be too short.
+ * more places than the game itself, so a list from before them would be too short. One
+ * that is there from the start has made room already, it has to come first.
  */
-@Mixin(GlStateManager.class)
+@Mixin(value = GlStateManager.class, priority = 2000)
 abstract class GlStateManagerMixin {
-	@ModifyConstant(method = "<init>", constant = @Constant(intValue = 12))
+	@ModifyConstant(method = "<init>", constant = @Constant(intValue = 12), require = 0)
 	private int livemods$makeRoom(int places) {
 		return 128;
 	}
