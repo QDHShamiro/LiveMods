@@ -236,6 +236,11 @@ final class CodeChanger {
 			method.instructions.set(field, new InvokeDynamicInsnNode(field.name, isWrite ? '(' + object + type + ")V" : '(' + object + ')' + type, FIELD, shape.loaded.name, field.desc, opcode));
 			return true;
 		}
+		String constant = opcode == Opcodes.GETSTATIC ? world.constantOf(members, field.owner, field.name, field.desc) : null;
+		if (constant != null) {
+			field.owner = constant;
+			return true;
+		}
 		Members.Found found = foundUnreachable(field.owner, field.name, field.desc);
 		if (found == null && isWrite && place != Place.NEW) {
 			Members.Found target = members.find(field.owner, field.name, field.desc);

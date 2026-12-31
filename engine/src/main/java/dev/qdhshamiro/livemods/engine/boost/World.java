@@ -169,6 +169,20 @@ final class World {
 		return duckOfInterface(members, owner, name, desc);
 	}
 
+	/** @return the interface with this constant, if a class of the game only has it because a mod gave it the interface, or null */
+	String constantOf(Members members, String owner, String name, String desc) {
+		if (ducks.isEmpty() || owner.startsWith("[") || members.find(owner, name, desc) != null) return null;
+		for (String type = owner; type != null; type = members.parent(type)) {
+			Shape shape = shapes.get(type);
+			if (shape == null) continue;
+			for (String duck : shape.interfaces) {
+				Members.Found found = members.find(duck, name, desc);
+				if (found != null) return found.owner().name;
+			}
+		}
+		return null;
+	}
+
 	/** Mods also give interfaces to interfaces of the game, and every class and interface below has their methods. */
 	private String duckOfInterface(Members members, String owner, String name, String desc) {
 		String duck = null;

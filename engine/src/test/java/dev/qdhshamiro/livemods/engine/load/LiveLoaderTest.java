@@ -53,6 +53,7 @@ import mini.game.Kettle;
 import mini.game.Crown;
 import mini.game.Depot;
 import mini.game.Larder;
+import mini.game.Pantry;
 import mini.game.Buffet;
 import mini.game.Gong;
 import mini.game.Porch;
@@ -351,13 +352,15 @@ class LiveLoaderTest {
 		assertEquals(List.of("soup"), Buffet.DISHES);
 		assertEquals(List.of("jam"), Larder.JARS);
 		assertEquals("none", Crown.WORN.label());
-		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "NamedMixin\", \"PlatformMixin\", \"RackMixin\", \"JarsMixin\", \"SpoonsMixin\", \"BuffetMixin")),
+		assertEquals("none", Pantry.seal());
+		Path jar = jar("mod-t", "mod/t", Map.of("mod-t.mixins.json", text(mixins("mod.t.mixin", "NamedMixin\", \"PlatformMixin\", \"RackMixin\", \"JarsMixin\", \"SpoonsMixin\", \"BuffetMixin\", \"PantryMixin")),
 				"fabric.mod.json", text(about("mod-t", "\"entrypoints\": {\"main\": [\"mod.t.ModT\"]}, \"mixins\": [\"mod-t.mixins.json\"]"))));
 		assertEquals(List.of(), bring(jar).problems());
 		assertEquals(List.of("saw", "drill", "fabric", "gold"), Depot.TOOLS);
 		assertEquals(List.of("jam", "honey"), Larder.JARS);
 		assertEquals(List.of("tea", "soup"), spoons, "a list that only the test knows");
 		assertEquals(List.of("soup", "cake"), Buffet.DISHES, "the class starts after the mod");
+		assertEquals("wax", Pantry.seal(), "the field gets its value after the mod has started");
 	}
 
 	/** The library has started long ago, and only then it starts the mods that use it. */

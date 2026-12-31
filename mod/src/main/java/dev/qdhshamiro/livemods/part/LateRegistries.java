@@ -43,6 +43,11 @@ public final class LateRegistries {
 	private LateRegistries() {
 	}
 
+	/** @return whether mods write to the list right now, although the game has closed it long ago */
+	public static boolean isOpenAgain(Closable registry) {
+		return OPEN.contains(registry);
+	}
+
 	/** @return whether a mod that joins right now may write to the list */
 	public static boolean open(Closable registry) {
 		Minecraft client = Minecraft.getInstance();

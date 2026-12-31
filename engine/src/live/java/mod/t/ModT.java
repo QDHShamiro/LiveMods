@@ -11,6 +11,7 @@ import mini.game.Depot;
 /** Wants what its mixins have put into the start of the game, into a class of its own and into an interface of the game. */
 public class ModT implements ModInitializer {
 	public static final List<String> DISHES = new ArrayList<>();
+	public static String seal;
 
 	@Override
 	public void onInitialize() {
@@ -18,5 +19,6 @@ public class ModT implements ModInitializer {
 		Depot.TOOLS.add(Platform.name());
 		Depot.TOOLS.add(Crown.WORN.colour());
 		DISHES.add("cake");
+		seal = " wax ";
 	}
 }

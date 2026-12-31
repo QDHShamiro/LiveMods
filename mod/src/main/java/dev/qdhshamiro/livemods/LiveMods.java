@@ -54,6 +54,7 @@ import dev.qdhshamiro.livemods.part.ResourcePart;
 import dev.qdhshamiro.livemods.part.SectionCounts;
 import dev.qdhshamiro.livemods.part.SessionPart;
 import dev.qdhshamiro.livemods.part.TextKinds;
+import dev.qdhshamiro.livemods.part.WorldWeaver;
 import dev.qdhshamiro.livemods.restart.FirstTick;
 import dev.qdhshamiro.livemods.restart.GameRestart;
 
@@ -116,7 +117,7 @@ public final class LiveMods implements ClientModInitializer {
 				new RegistryPart(), new MissedCreation(), new IrisShaders(), reading,
 				//? if >=1.20.5
 				new EntityData(),
-				new LateConfigs(), new MissedStart(), new LateAnimations(LiveMods::players), new CommandPart(), new ChunkPart(), new SectionCounts(), new ChunkTickets(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
+				new LateConfigs(), new WorldWeaver(), new MissedStart(), new LateAnimations(LiveMods::players), new CommandPart(), new ChunkPart(), new SectionCounts(), new ChunkTickets(), new SessionPart(), new MissedWorld(), new MissedData()).forEach(SwitchBoard::add);
 		SafetyNet.tell(text -> desk().tell(text));
 		MissedCreation.prepare();
 		LateMods.whenReplaced(LateRegistries::replace);
