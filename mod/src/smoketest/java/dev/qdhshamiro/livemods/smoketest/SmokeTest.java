@@ -99,11 +99,11 @@ public final class SmokeTest implements ClientModInitializer {
 			expect("no key", !press(Probe.KEY, InputConstants.KEY_F10));
 			command("livemods on " + Probe.ID);
 		}));
-		steps.add(new Step("on", this::isPlaying, 10, () -> {
+		// a slow computer does ten ticks in one frame
+		steps.add(new Step("on", () -> isPlaying() && Probe.frames > seenFrames && Probe.ticks > seenTicks, 10, () -> {
 			equal("joins again", 2, Probe.joins);
 			expect("the command again", hasCommand(Probe.COMMAND));
 			expect("the key again", press(Probe.KEY, InputConstants.KEY_F10));
-			expect("the HUD and ticks again", Probe.frames > seenFrames && Probe.ticks > seenTicks);
 			for (int i = 0; i < TIMES * 2; i++) {
 				SwitchResult result = SwitchBoard.set(Probe.ID, i % 2 == 1);
 				equal("problems", List.of(), result.problems());

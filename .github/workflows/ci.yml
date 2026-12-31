@@ -88,6 +88,16 @@ jobs:
           path: |
             mod/versions/${{ matrix.minecraft }}/build/libs/*.jar
             mod/versions/${{ matrix.minecraft }}/build/gametest
+      # compat.yml takes the files from here if the code is the same
+      - id: code
+        env:
+          MINECRAFT: ${{ matrix.minecraft }}
+        run: echo "name=built-$MINECRAFT-$(git ls-tree HEAD mod engine gradle gradle.properties settings.gradle.kts | sha256sum | cut -c1-20)" >> $GITHUB_OUTPUT
+      - if: ${{ contains(fromJSON('["1.21.11", "26.4.1"]'), matrix.minecraft) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.code.outputs.name }}
+          path: mod/versions/${{ matrix.minecraft }}/build/gametest
       - name: Run the game
         env:
           MODRINTH_META: ${{ github.workspace }}/run/launcher
