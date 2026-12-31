@@ -19,7 +19,12 @@ import java.util.stream.Stream;
 import com.google.gson.GsonBuilder;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
@@ -52,6 +57,8 @@ final class WorldJoin {
 	/** Even many textures are there after a part of it. */
 	private static final Duration STILL = Duration.ofSeconds(90);
 	private static final int DEEP = 12;
+	/** Out of sight of the player. */
+	private static final int HIGH = 20;
 	/** What {@link dev.qdhshamiro.livemods.engine.board.SafetyNet} says about a mod it had to turn off. */
 	private static final String CAUGHT = "made an error and went off again";
 	/** Fabric's words for a mod that is not in the game. */
@@ -176,7 +183,15 @@ final class WorldJoin {
 	private void save(List<String> notes) {
 		MinecraftServer server = context.computeOnClient(Minecraft::getSingleplayerServer);
 		if (server == null) return;
-		CompletableFuture<Boolean> saved = server.submit(() -> server.saveEverything(true, true, true));
+		CompletableFuture<Boolean> saved = server.submit(() -> {
+			// only chunks with something new are saved, and the new block has to come from one that was there before the mod
+			ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+			BlockPos above = player.blockPosition().above(HIGH);
+			BlockState there = server.overworld().getBlockState(above);
+			BlockState leaves = there.is(Blocks.OAK_LEAVES) ? there : Blocks.OAK_LEAVES.defaultBlockState();
+			server.overworld().setBlockAndUpdate(above, leaves.cycle(BlockStateProperties.PERSISTENT));
+			return server.saveEverything(true, true, true);
+		});
 		AddingChecks.await(context, "the saved world", saved::isDone);
 		if (saved.isCompletedExceptionally()) notes.add("the world cannot be saved: " + saved.handle((done, problem) -> problem).join());
 	}
