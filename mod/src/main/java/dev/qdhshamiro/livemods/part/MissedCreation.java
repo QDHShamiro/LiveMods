@@ -20,6 +20,8 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.texture.TextureManager;
+//? if >=1.21.3
+import net.minecraft.client.resources.MapTextureManager;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.Connection;
 import net.minecraft.server.Bootstrap;
@@ -69,8 +71,10 @@ public final class MissedCreation extends LatePart {
 
 	/** Has to run before the first mod joins. Without a game, like in a test, nothing is there to be finished. */
 	public static void prepare() {
-		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, ReloadableResourceManager.class, Window.class, RenderSystem.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class,
-				SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
+		LateObjects.know(MissedCreation::holders, Options.class, PackRepository.class, ReloadableResourceManager.class, Window.class, RenderSystem.class, MouseHandler.class, KeyboardHandler.class, TextureManager.class);
+		//? if >=1.21.3
+		LateObjects.know(MissedCreation::holders, MapTextureManager.class);
+		LateObjects.know(MissedCreation::holders, SoundManager.class, EntityRenderDispatcher.class, ParticleEngine.class, GameRenderer.class, LevelRenderer.class, Gui.class, Minecraft.class);
 		LateObjects.knowCall(RenderSystem.class, "initRenderer");
 		LiveLoader.knowWorld(() -> Minecraft.getInstance() != null && Minecraft.getInstance().level != null);
 		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class, ServerScoreboard.class); // MissedStart tells them
