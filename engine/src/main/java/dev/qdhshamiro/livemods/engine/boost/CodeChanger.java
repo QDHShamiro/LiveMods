@@ -123,7 +123,7 @@ final class CodeChanger {
 			method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, METHOD.getOwner(), call.name, "(Ljava/lang/Class;L" + OBJECT + ";)" + result, false));
 			return true;
 		}
-		if (world.hasFields() && FieldsByName.concerns(call)) {
+		if (world.hasFields() && FieldsByName.concerns(call) || MethodsByName.concerns(call)) {
 			method.instructions.set(call, new InvokeDynamicInsnNode(call.name, withReceiver(call.owner, call.desc), BY_NAME));
 			return true;
 		}

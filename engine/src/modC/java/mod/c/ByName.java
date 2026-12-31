@@ -43,4 +43,10 @@ public final class ByName {
 	public static void setInt(Class<?> type, String name, Object owner, int value) throws ReflectiveOperationException {
 		find(type, name).setInt(owner, value);
 	}
+
+	public static Object call(Class<?> owner, String name, String argument) throws ReflectiveOperationException {
+		java.lang.reflect.Method method = owner.getDeclaredMethod(name, String.class);
+		method.setAccessible(true);
+		return method.invoke(null, argument);
+	}
 }

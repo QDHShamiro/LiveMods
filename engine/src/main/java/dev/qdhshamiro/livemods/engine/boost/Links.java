@@ -94,9 +94,10 @@ public final class Links {
 		return new ConstantCallSite((read ? slots.getter(index) : slots.setter(index)).asType(type));
 	}
 
-	/** A call with which mods look up a field by its name, or use what they have found. */
+	/** A call with which mods look up a field or a method by its name, or use what they have found. */
 	public static CallSite byName(Lookup caller, String name, MethodType type) throws ReflectiveOperationException {
-		return new ConstantCallSite(FieldsByName.link(name, caller.findVirtual(type.parameterType(0), name, type.dropParameterTypes(0, 1))));
+		MethodHandle original = caller.findVirtual(type.parameterType(0), name, type.dropParameterTypes(0, 1));
+		return new ConstantCallSite(name.equals(MethodsByName.FIND) ? MethodsByName.link(original) : FieldsByName.link(name, original));
 	}
 
 	/**

@@ -41,6 +41,11 @@ abstract class RoomMixin extends Body implements Counting {
 	@Unique
 	private static int rooms = 7;
 
+	@Unique
+	private static String twice(String word) {
+		return word + word;
+	}
+
 	@Shadow
 	@Final
 	private List<String> things;

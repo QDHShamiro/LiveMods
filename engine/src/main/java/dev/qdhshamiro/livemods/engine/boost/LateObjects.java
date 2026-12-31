@@ -75,6 +75,8 @@ public final class LateObjects {
 	private static final Set<Class<?>> PASSING = new LinkedHashSet<>();
 	/** Classes with a method that the game only calls once, and what that is called. */
 	private static final Map<Class<?>, String> CALLS = new HashMap<>();
+	/** Those of {@link #CALLS} whose method belongs to an object. */
+	private static final Set<Class<?>> STEPS = new HashSet<>();
 	private static final Map<String, Supplier<?>> VALUES = new HashMap<>();
 	/** By class and type of the argument. */
 	private static final Map<String, Supplier<?>> GIVEN = new HashMap<>();
@@ -135,6 +137,19 @@ public final class LateObjects {
 	/** Tells which of the types from {@link #know} has no objects but a static method that the game only calls once, at the start. */
 	public static void knowCall(Class<?> type, String method) {
 		CALLS.put(type, method);
+	}
+
+	/**
+	 * Tells which method of a type from {@link #know} its objects only call while they are created. A hook that cannot run
+	 * later does not count as missing, because the player can still make the game call the method.
+	 */
+	public static void knowStep(Class<?> type, String method) {
+		CALLS.put(type, method);
+		STEPS.add(type);
+	}
+
+	static boolean isStep(Class<?> type) {
+		return STEPS.contains(type);
 	}
 
 	/** Tells what a hook gets if it asks for something of this type. */
@@ -454,7 +469,7 @@ public final class LateObjects {
 		try {
 			MissedStart.runLater(gates);
 			// a static method has no object
-			run(take(TYPES, gates), type -> CALLS.containsKey(type) ? Collections.singletonList(null) : objects(type));
+			run(take(TYPES, gates), type -> CALLS.containsKey(type) && !isStep(type) ? Collections.singletonList(null) : objects(type));
 		} finally {
 			Finals.release();
 		}

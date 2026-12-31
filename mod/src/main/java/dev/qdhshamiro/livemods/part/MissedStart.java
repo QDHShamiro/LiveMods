@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.part;
 
+import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -47,6 +48,11 @@ public final class MissedStart extends LatePart {
 	/** How often the game has gone through a tick and has drawn after it. */
 	private static volatile int turns;
 	private static boolean hasTicked;
+	/** What a mod could not do yet, in the thread of the game. */
+	private static final Queue<Retry> RETRIES = new ArrayDeque<>();
+
+	private record Retry(Runnable action, int turn) {
+	}
 
 	/** What new mods still have to hear about a world, in its own thread. */
 	private record News(MinecraftServer server, Runnable telling, int turn, long since) {
@@ -74,6 +80,18 @@ public final class MissedStart extends LatePart {
 		HeldWorld.letGo();
 		if (hasTicked) turns = turns + 1; // only this thread writes
 		hasTicked = false;
+		while (!RETRIES.isEmpty() && turns - RETRIES.peek().turn >= WHOLE_TURN) {
+			try {
+				RETRIES.remove().action.run();
+			} catch (RuntimeException | LinkageError e) {
+				LOG.error("A new mod failed in the open world", e);
+			}
+		}
+	}
+
+	/** Runs something again when the hooks of the mods have seen a whole tick of the game. */
+	static void tryLater(Runnable action) {
+		RETRIES.add(new Retry(action, turns));
 	}
 
 	/** @param telling runs in the thread of the world, in the order of these calls */

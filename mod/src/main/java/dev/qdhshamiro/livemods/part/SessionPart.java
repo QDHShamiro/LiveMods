@@ -13,13 +13,19 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.resources.Identifier;
 
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
 import dev.qdhshamiro.livemods.engine.board.SwitchBoard;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
 
 /**
  * A mod that goes off in the middle of a game gets told that the player has left the server, and that they have joined
  * when it comes back. That is how mods already clean up and start over, for example to close a microphone.
  */
 public final class SessionPart implements SwitchBoard.Part {
+	private static final Logger LOG = LogUtils.getLogger();
+
 	@Override
 	public String name() {
 		return "session";
@@ -39,8 +45,23 @@ public final class SessionPart implements SwitchBoard.Part {
 		if (!on || connection == null || client.player == null) return;
 		PacketSender sender = ClientPlayNetworking.getSender();
 		Listeners.of(ClientPlayConnectionEvents.INIT, gates).onPlayInit(connection, client);
-		Listeners.of(ClientPlayConnectionEvents.JOIN, gates).onPlayReady(connection, sender, client);
+		gates.stream().forEach(mod -> joined(client, connection, sender, mod));
 		List<Identifier> channels = new ArrayList<>(ClientPlayNetworking.getSendable());
 		if (!channels.isEmpty()) Listeners.of(C2SPlayChannelEvents.REGISTER, gates).onChannelRegister(connection, sender, client, channels);
+	}
+
+	/** Some mods get ready with a hook in the first tick, and this one is not over yet. */
+	private static void joined(Minecraft client, ClientPacketListener connection, PacketSender sender, int mod) {
+		BitSet only = new BitSet();
+		only.set(mod);
+		ClientPlayConnectionEvents.Join listeners = Listeners.of(ClientPlayConnectionEvents.JOIN, only);
+		try {
+			listeners.onPlayReady(connection, sender, client);
+		} catch (RuntimeException e) {
+			LOG.info("{} hears again after the next tick that the player has joined: {}", Gates.nameOf(mod), e.toString());
+			MissedStart.tryLater(() -> {
+				if (client.getConnection() == connection && client.player != null) listeners.onPlayReady(connection, sender, client);
+			});
+		}
 	}
 }
