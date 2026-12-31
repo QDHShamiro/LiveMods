@@ -29,6 +29,11 @@ public final class EventSwitch {
 		return Arrays.stream(listeners).filter(ModOwners::isOn).toArray(size -> Arrays.copyOf(listeners, size));
 	}
 
+	/** The same for an event that new mods have brought. They count on it at their own start, and nobody else knows it yet. */
+	public static Object[] activeOrStarting(Object[] listeners) {
+		return Arrays.stream(listeners).filter(ModOwners::isOnOrStarting).toArray(size -> Arrays.copyOf(listeners, size));
+	}
+
 	/** The same for a library that keeps its listeners in a list. */
 	public static ArrayList<?> active(ArrayList<?> listeners) {
 		Object[] plain = unwrap(listeners);

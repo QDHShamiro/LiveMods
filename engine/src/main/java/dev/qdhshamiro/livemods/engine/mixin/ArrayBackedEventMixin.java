@@ -10,11 +10,15 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.qdhshamiro.livemods.engine.event.EventSwitch;
 import dev.qdhshamiro.livemods.engine.event.SwitchableEvent;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
 import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 
 /** The events of Fabric API. These parts are the same from Minecraft 1.20.1 to 26.4. */
@@ -30,8 +34,17 @@ abstract class ArrayBackedEventMixin implements SwitchableEvent {
 	@Final
 	private Function<Object[], Object> invokerFactory;
 
+	/** A new mod has made it at its start. */
+	@Unique
+	private boolean livemods$isNew;
+
 	@Shadow
 	abstract void update();
+
+	@Inject(method = "<init>*", at = @At("TAIL"))
+	private void livemods$made(CallbackInfo info) {
+		livemods$isNew = Gates.isStarting();
+	}
 
 	@Override
 	public void livemods$refresh(BitSet gates) {
@@ -59,6 +72,6 @@ abstract class ArrayBackedEventMixin implements SwitchableEvent {
 	@ModifyExpressionValue(method = "update", at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
 			target = "Lnet/fabricmc/fabric/impl/base/event/ArrayBackedEvent;handlers:[Ljava/lang/Object;"))
 	private Object[] livemods$onlyActive(Object[] all) {
-		return EventSwitch.active(all);
+		return livemods$isNew ? EventSwitch.activeOrStarting(all) : EventSwitch.active(all);
 	}
 }

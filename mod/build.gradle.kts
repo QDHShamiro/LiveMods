@@ -33,6 +33,7 @@ val versionMixins = buildList {
     // the game goes on after a frame with an error
     if (stonecutter.current.parsed >= "26.4") add("PreparedFrameMixin")
     if (stonecutter.current.parsed >= "26.4") add("GlStateManagerMixin")
+    if (stonecutter.current.parsed >= "26.4") add("ParticleProvidersMixin")
     if (stonecutter.current.parsed >= "1.21.2") add("TagAccess")
     if (stonecutter.current.parsed >= "1.21.2") {
         add("RegistryAccessAccess")
@@ -50,6 +51,7 @@ val versionMixins = buildList {
     if (stonecutter.current.parsed >= "1.21.6") add("RenderPassMixin")
     // a replaced mod gives back the names it has taken
     if (stonecutter.current.parsed >= "1.20.5") add("PayloadTypeRegistryMixin")
+    if (stonecutter.current.parsed >= "1.20.5") add("ClientSendMixin")
     // entities from before a mod get room for its values
     if (stonecutter.current.parsed >= "1.20.5") {
         add("ClassTreeIdRegistryMixin")
@@ -92,6 +94,7 @@ val apiParts = buildList {
     if (stonecutter.current.parsed < "1.21.11") add("fabric-resource-loader-v0")
     if (stonecutter.current.parsed >= "1.21.9") add("fabric-resource-loader-v1")
     if (stonecutter.current.parsed >= "1.21.2") add("fabric-registry-sync-v0")
+    if (stonecutter.current.parsed >= "26.4") add("fabric-particles-v1")
 }
 
 /** The names in the game can be read since 26.1. Before, everything has to be translated. */

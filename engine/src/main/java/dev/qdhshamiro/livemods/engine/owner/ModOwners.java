@@ -188,6 +188,12 @@ public final class ModOwners {
 		return gate >= 0 && gates.get(gate);
 	}
 
+	/** Like {@link #isOn}, but new mods that start right now in this thread count as well. */
+	public static boolean isOnOrStarting(Object thing) {
+		int gate = ofObject(thing);
+		return gate < 0 || Gates.on(gate);
+	}
+
 	/** Things nobody claims are always on. */
 	public static boolean isOn(Object thing) {
 		int gate = ofObject(thing);
