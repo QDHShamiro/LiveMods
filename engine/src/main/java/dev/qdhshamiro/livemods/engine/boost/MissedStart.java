@@ -260,6 +260,8 @@ final class MissedStart {
 	/** Makes the new constants of an enum. The steps of other classes can ask for them by name. */
 	void extend() throws Throwable {
 		if (!hasNewConstants()) return;
+		// without the new list, nobody finds them
+		for (Step step : steps) step.isExtension |= !step.isNew && !step.isSkipped && step.hooks.isEmpty();
 		runAll();
 		isDone = true;
 		Finals.forgetConstants(shape.type);
