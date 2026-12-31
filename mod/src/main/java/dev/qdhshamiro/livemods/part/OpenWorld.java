@@ -33,6 +33,8 @@ public final class OpenWorld {
 	private static final Logger LOG = LoggerFactory.getLogger("livemods");
 	/** The library has moved its classes. */
 	private static final List<String> CONFIGS = List.of("net.neoforged.fml.config.ConfigTracker", "fuzs.forgeconfigapiport.fabric.fml.config.ConfigTracker");
+	/** What the library calls the settings of a world, the second one since 26.x. */
+	private static final Set<String> OF_A_WORLD = Set.of("SERVER", "SYNCED");
 	private static final String LIBRARY = "forgeconfigapiport";
 	/** The commands of a world as they were before the game has changed them into its own trees. Empty before 26.4. */
 	public static final Map<Object, Object> COMMANDS = Collections.synchronizedMap(new WeakHashMap<>());
@@ -108,7 +110,7 @@ public final class OpenWorld {
 		Map<?, ?> all = (Map<?, ?>) open(type, "configSets").get(tracker);
 		Path folder = null;
 		for (Map.Entry<?, ?> each : all.entrySet()) {
-			if (!each.getKey().toString().equals("SERVER")) continue;
+			if (!OF_A_WORLD.contains(each.getKey().toString())) continue;
 			for (Object config : List.copyOf((Collection<?>) each.getValue())) {
 				if (open(config.getClass(), "loadedConfig").get(config) != null) continue;
 				if (folder == null) folder = folder(server);
