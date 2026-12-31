@@ -91,8 +91,14 @@ abstract class MappedRegistryMixin<T> implements LateRegistries.Closable, WorldR
 	abstract void refreshTagsInHolders();
 	//?}
 
-	@Inject(method = "freeze", at = @At("HEAD"))
+	/** A mod can load resources in the middle of its start, and that closes all lists. They still have to take what comes after it. */
+	@Inject(method = "freeze", at = @At("HEAD"), cancellable = true)
+	@SuppressWarnings("unchecked")
 	private void livemods$closing(CallbackInfoReturnable<Registry<T>> info) {
+		if (!frozen && livemods$wasClosed && LateRegistries.isOpenAgain(this)) {
+			info.setReturnValue((Registry<T>) (Object) this);
+			return;
+		}
 		if (!frozen) livemods$hasWaiting = unregisteredIntrusiveHolders != null;
 		livemods$wasClosed = true;
 	}

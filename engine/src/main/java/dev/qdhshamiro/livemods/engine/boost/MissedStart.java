@@ -76,9 +76,9 @@ final class MissedStart {
 			this.type = type;
 		}
 
-		/** A mod cannot do without the fields it brings. */
-		boolean isNeeded() {
-			return isExtension || isNew && hooks.isEmpty();
+		/** Whether it gives a value to a field that a mod brings. Some ask the mod for that, which only knows it after its start. */
+		boolean fillsField() {
+			return isNew && hooks.isEmpty();
 		}
 
 		boolean areOn(BitSet gates) {
@@ -284,7 +284,8 @@ final class MissedStart {
 			try {
 				step.handle.invokeExact();
 			} catch (Throwable e) {
-				if (step.isNeeded()) throw e;
+				if (step.isExtension) throw e;
+				step.isLast = step.fillsField();
 				LOG.debug("{} waits until the mod is on", step, e);
 				step.isLater = true;
 			}
