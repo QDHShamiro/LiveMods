@@ -90,6 +90,11 @@ public final class ResourcePart implements SwitchBoard.Part {
 		if (!needsAll && files.stream().anyMatch(file -> file.contains("/lang/"))) client.getLanguageManager().onResourceManagerReload(manager);
 	}
 
+	/** Whether pictures of new mods can still be missing. */
+	public static boolean isLoading() {
+		return next != null || Minecraft.getInstance().getOverlay() != null;
+	}
+
 	/** Everything loads again in a moment. Who asks for it until then gets the same one. */
 	static CompletableFuture<Void> load(Minecraft client) {
 		if (next != null) return next;

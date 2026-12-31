@@ -432,6 +432,8 @@ public final class Links {
 		/** The closest parent wins, no matter whether it had the method all along or got it from a mod. */
 		MethodHandle implementation(Class<?> type) throws ReflectiveOperationException {
 			MethodType plain = methodType(desc, owner);
+			// Java finds these in an interface too, and no class has its own getClass
+			if (owner.isInterface() && isOfEveryObject(name, plain)) return caller.findVirtual(Object.class, name, plain);
 			for (Class<?> parent = type; parent != null; parent = parent.getSuperclass()) {
 				Shape shape = Shape.of(parent);
 				Shape.Added added = shape == null ? null : shape.added(name, desc);
@@ -446,6 +448,15 @@ public final class Links {
 			MethodHandle found = defaultFor(type, plain.insertParameterTypes(0, Object.class));
 			if (found == null) throw new NoSuchMethodException(owner.getName() + '.' + name + desc);
 			return found;
+		}
+
+		private static boolean isOfEveryObject(String name, MethodType plain) {
+			try {
+				Object.class.getMethod(name, plain.parameterArray());
+				return true;
+			} catch (NoSuchMethodException e) {
+				return false;
+			}
 		}
 
 		static MethodHandle declared(Class<?> parent, String name, MethodType plain) {
