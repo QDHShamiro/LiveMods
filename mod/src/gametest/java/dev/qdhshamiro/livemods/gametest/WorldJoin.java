@@ -169,6 +169,8 @@ final class WorldJoin {
 		}
 		AddingChecks.await(context, "the loading screen", () -> context.computeOnClient(client -> client.getOverlay() == null));
 		context.waitTicks(TICKS);
+		// new content sends the player through the start of the connection again, and on a slow computer that takes a while
+		for (int i = 0; i < ToggleTest.MOST_TICKS && context.computeOnClient(client -> client.level == null && client.hasSingleplayerServer()); i++) context.waitTick();
 		boolean left = context.computeOnClient(client -> client.level == null);
 		boolean over = left || !ToggleTest.isDrawn(context);
 		if (over) notes.add(left ? "the player is not in the world any more" : "nothing is drawn any more");

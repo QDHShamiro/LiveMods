@@ -24,6 +24,7 @@ final class Slots {
 	private static final MethodHandle VALUES;
 	private static final MethodHandle CREATED;
 	private static final MethodHandle LACKS;
+	private static final MethodHandle STATIC;
 	/** Java 17 does not have these yet. */
 	private static final Method COORDINATES = combiner("insertCoordinates", VarHandle.class, int.class, Object[].class);
 	private static final Method FILTER = combiner("filterCoordinates", VarHandle.class, int.class, MethodHandle[].class);
@@ -33,6 +34,7 @@ final class Slots {
 		try {
 			VALUES = MethodHandles.lookup().findVirtual(Slots.class, "values", MethodType.methodType(Object[].class, Object.class));
 			CREATED = MethodHandles.lookup().findVirtual(Slots.class, "created", MethodType.methodType(void.class, Object.class));
+			STATIC = MethodHandles.lookup().findVirtual(Slots.class, "readStatic", MethodType.methodType(Object.class, int.class));
 			LACKS = MethodHandles.lookup().findVirtual(Slots.class, "lacks", MethodType.methodType(boolean.class, int[].class, boolean.class, Object.class));
 		} catch (ReflectiveOperationException e) {
 			throw new ExceptionInInitializerError(e);
@@ -61,6 +63,8 @@ final class Slots {
 	final boolean knowsNew;
 	private MethodHandle setup;
 	private List<LateObjects.Missed> missed = List.of();
+	/** The class whose constructors also fill static fields, as long as nobody has looked for those in vain. */
+	private volatile Class<?> creates;
 
 	Slots(List<FieldNode> fields, boolean knowsNew) {
 		this.fields = fields;
@@ -74,9 +78,13 @@ final class Slots {
 		this.setup = setup;
 	}
 
-	/** @param hooks what fills these fields at the end of every constructor. Objects that are not new have missed it */
-	void missed(List<LateObjects.Missed> hooks) {
+	/**
+	 * @param hooks   what fills these fields at the end of every constructor. Objects that are not new have missed it
+	 * @param creates the class of the objects if that also fills static fields, or null
+	 */
+	void missed(List<LateObjects.Missed> hooks, Class<?> creates) {
 		missed = hooks;
+		this.creates = creates;
 	}
 
 	/** What a constructor calls at its start, with the object. */
@@ -121,7 +129,25 @@ final class Slots {
 
 	/** Reads the field. Takes the object, or nothing for a static field. */
 	MethodHandle getter(int index) {
+		if (isStatic(index) && creates != null) return MethodHandles.insertArguments(STATIC, 0, this, index);
 		return onValues(index, MethodHandles.insertArguments(MethodHandles.arrayElementGetter(Object[].class), 1, index));
+	}
+
+	/** A static method can ask before anybody has looked at an old object. Then an empty one goes through what the constructors do. */
+	private Object readStatic(int index) {
+		if (statics[index] == null && creates != null) fillStatics();
+		return statics[index];
+	}
+
+	private synchronized void fillStatics() {
+		Class<?> type = creates;
+		if (type == null) return;
+		creates = null;
+		try {
+			entry(Copies.empty(type));
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			LOG.warn("The static fields for {} stay empty until there is a new one", type.getName(), e);
+		}
 	}
 
 	/** Writes the field. Takes the object, or nothing for a static field, and the value. */

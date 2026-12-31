@@ -81,6 +81,7 @@ import mini.game.Street;
 import mini.game.Ticket;
 import mini.game.Taste;
 import mini.game.Teapot;
+import mini.game.Weed;
 import mini.game.Tool;
 import mini.game.Tourist;
 import mini.game.Tower;
@@ -793,6 +794,7 @@ class LateModsTest {
 	void fillsItsFieldsForOldObjects() throws Exception {
 		Plant fern = new Plant("fern");
 		Plant ivy = new Plant("ivy");
+		Weed weed = new Weed();
 		join("fill-c.mixins.json", "fill-c", C);
 		assertEquals("rosemary, 2, pot 1, mary, null", new Plant("rosemary").describe());
 		assertEquals("fern, 1, pot 2, , null", fern.describe());
@@ -802,6 +804,8 @@ class LateModsTest {
 		assertEquals("grass, 2, pot 6, s, null", new Plant().describe());
 		assertEquals("soil", new Plant(3).ground());
 		assertEquals("soil", fern.ground(), "the mod has one hook for each constructor, and all do the same");
+		assertEquals("take a hoe", Weed.advice(), "a static method is asked before anybody looks at the old object");
+		assertEquals(3, weed.height());
 	}
 
 	/** The constructor of the child puts it into a field of the parent. */

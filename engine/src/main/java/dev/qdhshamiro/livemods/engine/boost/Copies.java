@@ -28,7 +28,7 @@ public final class Copies {
 	}
 
 	/** Found by name, because javac warns about everyone who says it directly. */
-	private static Object empty(Class<?> type) throws ReflectiveOperationException {
+	static Object empty(Class<?> type) throws ReflectiveOperationException {
 		Class<?> unsafe = Class.forName("sun.misc.Unsafe");
 		Field instance = unsafe.getDeclaredField("theUnsafe");
 		instance.setAccessible(true);

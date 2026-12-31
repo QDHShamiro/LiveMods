@@ -83,6 +83,8 @@ final class Reshaper {
 	private final List<MissedStart.Hook> skipped = new ArrayList<>();
 	/** By mixin the hooks that fill fields of the mod whenever the game creates an object of this class. */
 	private final Map<String, List<String>> filling = new HashMap<>();
+	/** Whether one of them also gives a static field its value. */
+	private boolean fillsStatic;
 	/** The ones of them that every object would have gone through. */
 	private final List<Missed> filled = new ArrayList<>();
 	/** By mixin the hooks in the constructors that old objects have missed for good. */
@@ -382,6 +384,7 @@ final class Reshaper {
 				}
 			} else if (LateObjects.fills(node, method, kept(method.desc), members, isNew)) {
 				note(filling, mixin, method);
+				fillsStatic |= LateObjects.fillsStatic(node, method);
 			} else if (LateObjects.comesAndGoes(shape.type) && LateObjects.canComeLate(node, method, kept(method.desc), members, isNew)) {
 				note(tooLate, mixin, method);
 			} else {
@@ -731,7 +734,7 @@ final class Reshaper {
 		try {
 			if (fields != null) shape.prepares = slots;
 			shape.define();
-			if (!filled.isEmpty()) slots.missed(hooks(filled));
+			if (!filled.isEmpty()) slots.missed(hooks(filled), fillsStatic ? shape.type : null);
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			throw new NotLiveException("Its code for " + name() + " needs a restart", e);
 		}

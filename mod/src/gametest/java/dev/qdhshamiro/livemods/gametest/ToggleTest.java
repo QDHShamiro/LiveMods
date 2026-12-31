@@ -32,7 +32,7 @@ public final class ToggleTest implements FabricClientGameTest {
 	/** No mod is turned off, those in the folder {@code late} are added instead. */
 	private static final boolean ONLY_JOIN = Boolean.getBoolean("livemods.test.join");
 	private static final double LIMIT_MS = 100;
-	private static final int MOST_TICKS = 400;
+	static final int MOST_TICKS = 400;
 	private static final Path REPORT = Path.of(System.getProperty("livemods.test.report", "livemods-report.json"));
 
 	/**
