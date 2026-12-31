@@ -241,7 +241,7 @@ def play(index, projects, kind, options, place):
     if kind == "update":
         command += ["--join-world", "--later", *later]
     else:
-        command += ["--join"] if kind == "join" else ["--join-world"] if kind == "world" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
+        command += ["--join"] if kind == "join" else ["--join-world", "--short"] if kind == "world" else ["--only-toggle", "--toggle", *[index[project]["mod"] for project in projects]]
     if options.screens and kind != "join":
         command = ["xvfb-run", "-a", "-n", str(100 + 20 * place), "-s", "-screen 0 1280x720x24", *command]
     log = folder / "output.log"
