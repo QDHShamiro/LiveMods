@@ -39,6 +39,16 @@ abstract class StageMixin {
 		log.add("asked " + (room == null));
 	}
 
+	@Inject(method = "build", at = @At("RETURN"))
+	private void built(CallbackInfo info) {
+		log.add("built");
+	}
+
+	@Inject(method = "build", at = @At("HEAD"))
+	private void planned(CallbackInfo info) {
+		log.add("planned");
+	}
+
 	/** Decides something about the opening, and that is over. */
 	@Inject(method = "open", at = @At("HEAD"), cancellable = true)
 	private void allowed(Room next, CallbackInfo info) {

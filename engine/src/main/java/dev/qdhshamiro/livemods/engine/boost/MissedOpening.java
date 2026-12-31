@@ -34,9 +34,13 @@ public final class MissedOpening {
 	 * A method that opens a world. It is found by what it gets, because its name is another one in every version.
 	 *
 	 * @param known what is still there of that
+	 * @param name  null for every name
 	 * @param start how the desc of the method starts
 	 */
-	private record Place(Class<?> type, Class<?> known, String start) {
+	private record Place(Class<?> type, Class<?> known, String name, String start) {
+		boolean is(MethodNode method) {
+			return method.desc.startsWith(start) && (name == null || name.equals(method.name));
+		}
 	}
 
 	/** @param isEarly whether the game puts the world into its field only after it */
@@ -68,7 +72,16 @@ public final class MissedOpening {
 	 * @param first the first arguments of the methods
 	 */
 	public static void know(Class<?> type, Class<?> known, Class<?>... first) {
-		PLACES.add(new Place(type, known, Stream.of(first).map(Type::getDescriptor).collect(Collectors.joining("", "(", ""))));
+		PLACES.add(new Place(type, known, null, Stream.of(first).map(Type::getDescriptor).collect(Collectors.joining("", "(", ""))));
+	}
+
+	/**
+	 * Tells where an object gets its world ready on its own. The hooks from there get the object and nothing else.
+	 *
+	 * @param name of a method that takes nothing, as the running game calls it
+	 */
+	public static void knowOwn(Class<?> type, String name) {
+		PLACES.add(new Place(type, type, name, "()V"));
 	}
 
 	/** Whether the hook can run later. It must not need anything that is gone by then. */
@@ -101,7 +114,7 @@ public final class MissedOpening {
 			this.place = place;
 			this.isHook = isHook;
 			this.order = order;
-			methods = node.methods.stream().filter(method -> method.desc.startsWith(place.start) && Rebuild.mixinOf(method.visibleAnnotations) == null).toList();
+			methods = node.methods.stream().filter(method -> place.is(method) && Rebuild.mixinOf(method.visibleAnnotations) == null).toList();
 		}
 
 		void run() {

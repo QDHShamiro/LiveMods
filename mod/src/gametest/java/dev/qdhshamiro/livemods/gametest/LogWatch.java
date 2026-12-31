@@ -22,7 +22,8 @@ final class LogWatch extends AbstractAppender implements AutoCloseable {
 
 	@Override
 	public void append(LogEvent event) {
-		if (!event.getLevel().isMoreSpecificThan(Level.ERROR)) return;
+		// the game only warns when it cannot read its data again, and then no mod gets any
+		if (!event.getLevel().isMoreSpecificThan(Level.ERROR) && !event.getMessage().getFormattedMessage().equals("Failed to execute reload")) return;
 		Throwable thrown = event.getThrown();
 		errors.add(event.getLoggerName() + ": " + event.getMessage().getFormattedMessage() + (thrown == null ? "" : " | " + like(thrown)));
 	}

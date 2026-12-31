@@ -14,6 +14,11 @@ public class Stage {
 		light(next);
 	}
 
+	/** Like a world that the server loads. */
+	public void build() {
+		log.add("builds");
+	}
+
 	private void prepare(Room next) {
 		log.add("prepares");
 	}
