@@ -56,6 +56,13 @@ val versionMixins = buildList {
         add("EntityDataBuilderAccess")
         add("EntityDataBuilderMixin")
     }
+    // an open world gets the packets of new mods
+    if (stonecutter.current.parsed >= "1.21.5") {
+        add("ConnectionAccess")
+        add("PacketDecoderAccess")
+        add("PacketEncoderAccess")
+        add("PacketListAccess")
+    }
     if (stonecutter.current.parsed >= "1.21.9") add("KeyCategoryAccess")
     if (stonecutter.current.parsed >= "1.21.9") add("PacketProcessorMixin")
     add(when {

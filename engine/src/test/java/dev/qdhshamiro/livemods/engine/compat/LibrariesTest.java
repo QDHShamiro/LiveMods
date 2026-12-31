@@ -49,11 +49,12 @@ class LibrariesTest {
 	private static final String LIBRARY = Library.class.getName() + "#INSTANCE";
 	private static final String FAIR = Fair.class.getName() + "#";
 	private static final Libraries TESTED = new Libraries(List.of(
-			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null, null, null),
+			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null, null, null, null),
 			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"), List.of(Names.class.getName() + "#INSTANCE.closed.close", "mod.p.ModP$Names#INSTANCE.closed.close"),
-					List.of(Settings.class.getName() + "#INSTANCE.all.read"), null, null),
+					List.of(Settings.class.getName() + "#INSTANCE.all.read"), null, null, null),
 			new Libraries.Library(null, null, null, null, List.of(FAIR + "closed"), null, Map.of(FAIR + "finished", FAIR + "prices"),
-					List.of(new Libraries.Again("main", FAIR + "open", false, FAIR + "STANDS", false), new Libraries.Again("main", "not.There#open", false, null, false)))), () -> LOG);
+					List.of(new Libraries.Again("main", FAIR + "open", false, FAIR + "STANDS", false), new Libraries.Again("main", "not.There#open", false, null, false)),
+					List.of(new Libraries.Services(Market.class.getName() + "#FOUND", "forget", Market.class.getName()), new Libraries.Services("not.There#FOUND", "forget", "not.There")))), () -> LOG);
 
 	/** Keeps its callbacks like MaLiLib. */
 	static final class Library {
@@ -133,6 +134,36 @@ class LibrariesTest {
 
 		private static void open() {
 			STANDS.forEach((name, goods) -> OPENED.add(name + Arrays.toString(goods)));
+		}
+	}
+
+	/** Looks once into the jars of all mods, as with Bookshelf. */
+	public static final class Market {
+		static final Finder FOUND = new Finder();
+		private static final List<Object> SOLD = new ArrayList<>();
+
+		Market(Object goods) {
+			SOLD.add(goods);
+		}
+
+		/** How a mod starts. */
+		public static void start() {
+			Finder.there = List.of("early", 7);
+		}
+	}
+
+	public static final class Finder implements java.util.function.Supplier<List<Object>> {
+		private static List<Object> there = List.of("early");
+		private List<Object> found;
+
+		@Override
+		public List<Object> get() {
+			if (found == null) found = there;
+			return found;
+		}
+
+		public void forget() {
+			found = null;
 		}
 	}
 
@@ -258,6 +289,12 @@ class LibrariesTest {
 		assertEquals(Map.of("apple", List.of("one", "two")), Fair.prices);
 		assertFalse(Fair.finished, "the library does it again");
 		assertTrue(Fair.closed);
+	}
+
+	@Test
+	void aLibraryStartsWhatItFindsInNewMods(@TempDir(cleanup = CleanupMode.NEVER) Path game) throws Exception {
+		join(game, "late-market", Market.class.getName() + "::start");
+		assertEquals(List.of(7), Market.SOLD);
 	}
 
 	@Test

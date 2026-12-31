@@ -1,0 +1,9 @@
+{
+	"services": [
+		{
+			"found": "net.darkhax.bookshelf.common.api.service.Services#CONTENT",
+			"forget": "invalidate",
+			"start": "net.darkhax.bookshelf.fabric.impl.util.FabricRegistryHelper"
+		}
+	]
+}

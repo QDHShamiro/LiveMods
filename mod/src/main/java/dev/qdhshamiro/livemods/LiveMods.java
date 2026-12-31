@@ -43,6 +43,7 @@ import dev.qdhshamiro.livemods.part.MissedData;
 import dev.qdhshamiro.livemods.part.MissedStart;
 import dev.qdhshamiro.livemods.part.MissedWorld;
 import dev.qdhshamiro.livemods.part.MovingPictures;
+import dev.qdhshamiro.livemods.part.PacketNumbers;
 import dev.qdhshamiro.livemods.part.PacketPart;
 import dev.qdhshamiro.livemods.part.RegistryPart;
 import dev.qdhshamiro.livemods.part.ResourcePart;
@@ -102,7 +103,10 @@ public final class LiveMods implements ClientModInitializer {
 		// New mods read their files when the parts of the game are ready and before they hear about a world.
 		// Commands come after the missed start, some mods cannot register theirs before they have heard that the game loaded.
 		// The session comes late, a mod that joins again wants its keys, packets and commands back
-		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new TextKinds(), new ResourcePart(reading), new MovingPictures(), new KeyPart(), new PacketPart(), new HudPart(),
+		List.of(new HeldWorld(), new MissedAttributes(), new Libraries(Minecraft::getInstance), new TextKinds(), new ResourcePart(reading), new MovingPictures(), new KeyPart(), new PacketPart(),
+				//? if >=1.21.5
+				new PacketNumbers(),
+				new HudPart(),
 				new RegistryPart(), new MissedCreation(), new IrisShaders(), reading,
 				//? if >=1.20.5
 				new EntityData(),
