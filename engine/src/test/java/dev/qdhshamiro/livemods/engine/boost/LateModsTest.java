@@ -792,6 +792,8 @@ class LateModsTest {
 		assertEquals("ivy", ivy.describe(), "the name is too short for the mod, so there is no label");
 		assertEquals("3 seeds, 1, pot 4, eds, sown", new Plant(3).describe());
 		assertEquals("grass, 2, pot 6, s, null", new Plant().describe());
+		assertEquals("soil", new Plant(3).ground());
+		assertEquals("soil", fern.ground(), "the mod has one hook for each constructor, and all do the same");
 	}
 
 	/** The constructor of the child puts it into a field of the parent. */

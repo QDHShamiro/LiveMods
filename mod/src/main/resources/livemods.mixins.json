@@ -21,6 +21,7 @@
     "ScreenMixin",
     "ServerChunksAccess",
     "ServerPlayNetworkAddonMixin",
+    "ServerStorageAccess",
     "TextureAtlasMixin",
     "TicketsAccess",
     "${versionMixins}"
