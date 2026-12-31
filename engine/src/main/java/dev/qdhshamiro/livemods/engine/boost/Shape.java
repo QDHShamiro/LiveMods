@@ -42,6 +42,8 @@ final class Shape {
 	final Class<?> type;
 	/** The code from before the first mod joined. */
 	final byte[] original;
+	/** The same without the links it may have got while it was loaded. */
+	final byte[] unlinked;
 	/** The members Java knows, without code. They never change. */
 	final ClassNode loaded;
 	/** The class as it would be if the mods had been there from the start, without what prepares added fields. */
@@ -75,19 +77,24 @@ final class Shape {
 	Slots prepares;
 
 	Shape(Class<?> type, byte[] original) {
-		this(type, original, Reshaper.read(original, ClassReader.SKIP_CODE), original);
+		this(type, original, LateClasses.before(type.getName().replace('.', '/'), original));
 	}
 
-	private Shape(Class<?> type, byte[] original, ClassNode loaded, byte[] complete) {
+	private Shape(Class<?> type, byte[] original, byte[] unlinked) {
+		this(type, original, unlinked, Reshaper.read(original, ClassReader.SKIP_CODE), unlinked);
+	}
+
+	private Shape(Class<?> type, byte[] original, byte[] unlinked, ClassNode loaded, byte[] complete) {
 		this.type = type;
 		this.original = original;
+		this.unlinked = unlinked;
 		this.loaded = loaded;
 		this.complete = complete;
 	}
 
 	/** For the next mod. Its methods are collected again, because it may reach into those of the others. */
 	Shape next() {
-		Shape next = new Shape(type, original, loaded, complete);
+		Shape next = new Shape(type, original, unlinked, loaded, complete);
 		next.slots.addAll(slots);
 		next.interfaces.addAll(interfaces);
 		next.duckMethods.addAll(duckMethods);

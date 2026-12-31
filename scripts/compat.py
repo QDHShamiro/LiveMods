@@ -20,6 +20,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -49,6 +50,8 @@ PARTS = {"1.21.11": 9, "26.4.1": 11}
 GAMES_AT_ONCE = 3
 ENDED = "the game ended when it was added"
 STOPPED = "the test took too long and was stopped"
+KILLED = "something has killed the game from outside"
+TOO_EARLY = "Java does not take its code while the game runs"
 # a mod that came inside of another one
 RUNS = "is running already"
 # the test prints it before it turns the first mod off
@@ -230,6 +233,8 @@ def play(index, projects, kind, options, place):
     jars = sorted(entry["old"] if kind == "update" and project in projects else entry["jar"] for project, entry in needed.items())
     command = [sys.executable, "-I", str(ROOT / "scripts" / "gametest.py"), "--version", options.version, "--mods", str(MODS), "--with", *jars,
                "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout)]
+    if options.together:  # a computer of GitHub has 16 GB for all of them
+        command += ["--ram", "2560m"]
     if options.java:
         command += ["--java", options.java]
     if kind == "update":
@@ -240,13 +245,24 @@ def play(index, projects, kind, options, place):
         command = ["xvfb-run", "-a", "-n", str(100 + 20 * place), "-s", "-screen 0 1280x720x24", *command]
     log = folder / "output.log"
     log.unlink(missing_ok=True)
-    (folder / "livemods" / "crashed.json").unlink(missing_ok=True)  # else a mod that was there when another one crashed never gets its turn
     for _ in range(2):
-        said = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace").stdout
+        (folder / "livemods" / "crashed.json").unlink(missing_ok=True)  # else a mod that was there when another one crashed never gets its turn
+        said = subprocess.run(command, env={**os.environ, "MALLOC_ARENA_MAX": "2"}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace").stdout
         if "exit no end after" in said and log.exists():  # that is no fault of the mod it was busy with
             with log.open("a", encoding="utf-8") as output:
                 output.write(f"\n{STOPPED}\n")
-        if log.exists():  # else there was no screen for it
+        killed = "exit -9 after" in said and log.exists()
+        if killed:  # no memory left, or the rescue of LiveMods took it for frozen, then livemods/rescue.log says so
+            rescue = folder / "livemods" / "rescue.log"
+            print(rescue.read_text(encoding="utf-8", errors="replace")[-300:] if rescue.exists() else "no rescue.log", flush=True)
+            print(f"{KILLED} with {', '.join(index[project]['slug'] for project in projects)}", flush=True)
+            with log.open("a", encoding="utf-8") as output:
+                output.write(f"\n{KILLED}\n")
+        ended = re.search(r"^exit (-?\d+) after", said, re.MULTILINE)
+        if ended and ended[1] not in ("0", "-9") and log.exists():
+            with log.open("a", encoding="utf-8") as output:
+                output.write(f"\nexit code of the game: {ended[1]}\n")
+        if log.exists() and not killed:  # else there was no screen for it
             break
     return read(folder / "report.json", [] if kind == "toggle" else {}), log
 
@@ -290,8 +306,9 @@ def reason(log):
     if not log.exists():
         return "the game did not start"
     lines = [line for line in lines_of(log) if not re.search(r"\b(recommends|suggests)\b", line)]
-    if STOPPED in lines:
-        return STOPPED
+    for end in (STOPPED, KILLED):
+        if end in lines:
+            return end
     for pattern in (r"^\s+- (Mod|Install|Replace|Remove) .*", r"^Caused by: .*", r".*(Exception|Error): .*"):
         found = [line.strip() for line in lines if re.match(pattern, line)]
         if found:
@@ -397,6 +414,8 @@ def adding(found, world, usual):
     found, world = ({**result, "problem": None} if RUNS in (result.get("problem") or "") else result for result in (found, world))
     if "crash" in found:
         return "not tested: " + cell(found["crash"])
+    if found["problem"] == TOO_EARLY and not world["problem"] and not world.get("crash"):
+        found = {**found, "problem": None}  # some code asks for the running game, and that test is over before there is one
     if found["broken"]:
         return "problem: " + cell(found["broken"][0])
     if world.get("crash"):

@@ -3,7 +3,11 @@ package dev.qdhshamiro.livemods.engine.boost;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,6 +27,9 @@ final class LateClasses implements ClassFileTransformer {
 	/** The name Mixin gives to its copy of a class that a mixin has inside: the changed class, its own name, a number. */
 	private static final Pattern COPY = Pattern.compile("(.+)\\$[^$]+\\$[0-9a-f]{32}");
 
+	/** By internal name the code of the classes that had to change, as their mod and the mixins have made it. */
+	private static final Map<String, byte[]> BEFORE = new ConcurrentHashMap<>();
+
 	private final ClassLoader game = LateClasses.class.getClassLoader();
 
 	@Override
@@ -30,11 +37,33 @@ final class LateClasses implements ClassFileTransformer {
 		if (type != null || name == null || loader != game) return null;
 		try {
 			ClassReader reader = new ClassReader(code);
-			return change(World.upcoming(), new Members(), reader, Mentions.in(reader));
+			byte[] changed = change(World.upcoming(), new Members(), reader, Mentions.in(reader));
+			if (changed != null) BEFORE.put(name, code);
+			return changed;
 		} catch (NotLiveException | RuntimeException | LinkageError e) {
 			LOG.error("{} does not see what was added to the game", name, e);
 			return null;
 		}
+	}
+
+	/**
+	 * The mixins of the next mod look for the calls that its author has seen, not for links.
+	 *
+	 * @param loaded the code the class runs with
+	 * @return the code to put them into
+	 */
+	static byte[] before(String name, byte[] loaded) {
+		byte[] before = BEFORE.get(name);
+		// what is new in the loaded one would be missing
+		return before != null && members(before).equals(members(loaded)) ? before : loaded;
+	}
+
+	private static Set<String> members(byte[] code) {
+		Set<String> members = new HashSet<>();
+		ClassNode node = Reshaper.read(code, ClassReader.SKIP_CODE);
+		for (FieldNode field : node.fields) members.add(field.access + " " + field.name + field.desc);
+		for (MethodNode method : node.methods) members.add(method.access + " " + method.name + method.desc);
+		return members;
 	}
 
 	/** @return for a copy that Mixin has made the class it belongs to, otherwise null */
