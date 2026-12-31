@@ -92,6 +92,8 @@ public final class OpenWorld {
 			// it only tells a player's recipes about the world when the player is created
 			if (isNew("nerb", mods)) {
 				for (ServerPlayer player : server.getPlayerList().getPlayers()) LateObjects.write(player.getRecipeBook(), "nerb$server", server);
+				//? if >=1.21.2
+				server.getRecipeManager().finalizeRecipeLoading(server.getWorldData().enabledFeatures()); // its rules come from there
 			}
 			// a library that is new itself reads all of them when it hears about the world
 			if (FabricLoader.getInstance().isModLoaded(LIBRARY) && !isNew(LIBRARY, mods)) readConfigs(server);

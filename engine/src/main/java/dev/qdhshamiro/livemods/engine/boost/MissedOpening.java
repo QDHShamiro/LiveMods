@@ -22,7 +22,7 @@ import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.service.MixinService;
 
 /**
- * What mods do when a world opens. If one is open already when a mod joins, its hooks from there run once, in the order in
+ * What mods do when the game is ready for the player, and when a world opens. The first is always over. If one is open already when a mod joins, its hooks from there run once, in the order in
  * which the game would have called them. Nothing of the game itself happens again.
  */
 public final class MissedOpening {
@@ -36,27 +36,35 @@ public final class MissedOpening {
 	 * @param known what is still there of that
 	 * @param name  null for every name
 	 * @param start how the desc of the method starts
+	 * @param isReady whether the game calls it once at its start and not for a world
 	 */
-	private record Place(Class<?> type, Class<?> known, String name, String start) {
+	private record Place(Class<?> type, Class<?> known, String name, String start, boolean isReady) {
 		boolean is(MethodNode method) {
 			return method.desc.startsWith(start) && (name == null || name.equals(method.name));
 		}
 	}
 
-	/** @param isEarly whether the game puts the world into its field only after it */
-	record Hook(MissedStart.Hook name, Class<?> type, MethodHandle code, boolean isEarly) {
+	enum When {
+		/** When the game has loaded everything. */
+		READY,
+		/** Before the game puts the world into its field. */
+		EARLY,
+		LATE
+	}
+
+	record Hook(MissedStart.Hook name, Class<?> type, MethodHandle code, When when) {
 		private void run(Object object, Object known) {
 			try {
 				code.invokeWithArguments(LateObjects.arguments(code, object, known));
 			} catch (Throwable e) {
-				LOG.warn("{} of {} does not work in an open world", name.name(), name.mod(), e);
+				LOG.warn("{} of {} does not work in a running game", name.name(), name.mod(), e);
 				MissedStart.skipped(type.getSimpleName(), name);
 			}
 		}
 	}
 
 	/** The hooks in the methods of one class, by name and desc. */
-	record Order(Set<String> early, Set<String> late) {
+	record Order(Set<String> ready, Set<String> early, Set<String> late) {
 	}
 
 	private final List<Hook> hooks;
@@ -72,7 +80,7 @@ public final class MissedOpening {
 	 * @param first the first arguments of the methods
 	 */
 	public static void know(Class<?> type, Class<?> known, Class<?>... first) {
-		PLACES.add(new Place(type, known, null, Stream.of(first).map(Type::getDescriptor).collect(Collectors.joining("", "(", ""))));
+		PLACES.add(new Place(type, known, null, Stream.of(first).map(Type::getDescriptor).collect(Collectors.joining("", "(", "")), false));
 	}
 
 	/**
@@ -81,17 +89,22 @@ public final class MissedOpening {
 	 * @param name of a method that takes nothing, as the running game calls it
 	 */
 	public static void knowOwn(Class<?> type, String name) {
-		PLACES.add(new Place(type, type, name, "()V"));
+		PLACES.add(new Place(type, type, name, "()V", false));
+	}
+
+	/** Tells which class starts the game. When all is loaded, its methods get a note about that, which is a class inside of it. */
+	public static void knowReady(Class<?> type) {
+		PLACES.add(new Place(type, type, null, "(L" + Type.getInternalName(type) + '$', true));
 	}
 
 	/** Whether the hook can run later. It must not need anything that is gone by then. */
 	static boolean canRun(Class<?> type, MethodNode hook) {
-		return PLACES.stream().anyMatch(place -> place.type == type && LateObjects.isPlain(hook) && LateObjects.readsOnly(hook, Type.getDescriptor(place.known)::equals));
+		return PLACES.stream().anyMatch(place -> place.type == type && (LateObjects.isPlain(hook) || place.isReady && LateObjects.isPlainWithResult(hook)) && LateObjects.readsOnly(hook, Type.getDescriptor(place.known)::equals));
 	}
 
 	/** @param isHook whether a method with this name and desc is one of the hooks */
 	static Order order(Class<?> type, ClassNode node, Predicate<String> isHook) {
-		Order order = new Order(new LinkedHashSet<>(), new LinkedHashSet<>());
+		Order order = new Order(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
 		for (Place place : PLACES) {
 			if (place.type == type) new Walk(node, place, isHook, order).run();
 		}
@@ -138,7 +151,7 @@ public final class MissedOpening {
 				MethodNode called = called(insn);
 				if (called != null) follow(called);
 				else if (isEntry(insn)) isEarly = false;
-				else if (insn instanceof MethodInsnNode call && call.owner.equals(node.name) && isHook.test(call.name + call.desc)) (isEarly ? order.early : order.late).add(call.name + call.desc);
+				else if (insn instanceof MethodInsnNode call && call.owner.equals(node.name) && isHook.test(call.name + call.desc)) (place.isReady ? order.ready : isEarly ? order.early : order.late).add(call.name + call.desc);
 			}
 		}
 
@@ -163,6 +176,11 @@ public final class MissedOpening {
 		return new MissedOpening(hooks);
 	}
 
+	/** Runs what these mods have missed when the game had loaded everything. */
+	public void ready(Object game) {
+		hooks.stream().filter(hook -> hook.when == When.READY && hook.type.isInstance(game)).forEach(hook -> hook.run(game, game));
+	}
+
 	/**
 	 * Runs the hooks in the class of this object, in the thread that works with it. The mods have to be on.
 	 *
@@ -171,8 +189,8 @@ public final class MissedOpening {
 	 */
 	public void run(Object object, Object known, Runnable enter) {
 		List<Hook> mine = hooks.stream().filter(hook -> hook.type.isInstance(object)).toList();
-		mine.stream().filter(Hook::isEarly).forEach(hook -> hook.run(object, known));
+		mine.stream().filter(hook -> hook.when == When.EARLY).forEach(hook -> hook.run(object, known));
 		enter.run();
-		mine.stream().filter(hook -> !hook.isEarly).forEach(hook -> hook.run(object, known));
+		mine.stream().filter(hook -> hook.when == When.LATE).forEach(hook -> hook.run(object, known));
 	}
 }

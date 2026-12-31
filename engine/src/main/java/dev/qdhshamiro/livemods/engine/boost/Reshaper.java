@@ -757,8 +757,9 @@ final class Reshaper {
 	List<MissedOpening.Hook> opening() throws ReflectiveOperationException {
 		List<MissedOpening.Hook> hooks = new ArrayList<>();
 		if (openingOrder == null) return hooks;
-		for (String each : openingOrder.early()) hooks.add(opening(opened.get(each), true));
-		for (String each : openingOrder.late()) hooks.add(opening(opened.get(each), false));
+		for (String each : openingOrder.ready()) hooks.add(opening(opened.get(each), MissedOpening.When.READY));
+		for (String each : openingOrder.early()) hooks.add(opening(opened.get(each), MissedOpening.When.EARLY));
+		for (String each : openingOrder.late()) hooks.add(opening(opened.get(each), MissedOpening.When.LATE));
 		return hooks;
 	}
 
@@ -782,8 +783,8 @@ final class Reshaper {
 		return hooks;
 	}
 
-	private MissedOpening.Hook opening(Missed hook, boolean isEarly) throws ReflectiveOperationException {
-		return new MissedOpening.Hook(new MissedStart.Hook(hook.mod, hook.name), shape.type, shape.find(shape.added(hook.name, hook.desc)), isEarly);
+	private MissedOpening.Hook opening(Missed hook, MissedOpening.When when) throws ReflectiveOperationException {
+		return new MissedOpening.Hook(new MissedStart.Hook(hook.mod, hook.name), shape.type, shape.find(shape.added(hook.name, hook.desc)), when);
 	}
 
 	private List<LateObjects.Missed> hooks(List<Missed> names) throws ReflectiveOperationException {

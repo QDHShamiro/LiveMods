@@ -101,6 +101,7 @@ final class MissedStart {
 	/** Hooks whose place was not found, because other mods have changed it. */
 	private final Set<Hook> lost = new LinkedHashSet<>();
 	private Map<String, Hook> hooks = Map.of();
+	private boolean isDone;
 
 	/** @param known what the start of the class did before the new mods */
 	MissedStart(Shape shape, MethodNode start, List<AbstractInsnNode> known) throws NotLiveException {
@@ -157,6 +158,13 @@ final class MissedStart {
 			if (field.desc.equals('L' + owner + ';') || isWrittenLater(field, game)) return true;
 		}
 		return false;
+	}
+
+	/** A mod can make its constant on its own and put it into the list of all in another statement. All of it belongs together. */
+	private boolean hasNewConstants() {
+		if ((shape.loaded.access & Opcodes.ACC_ENUM) == 0) return false;
+		return steps.stream().filter(step -> !step.isSkipped).flatMap(step -> Stream.of(step.code.instructions.toArray())).anyMatch(insn -> insn instanceof FieldInsnNode field
+				&& field.getOpcode() == Opcodes.PUTSTATIC && field.owner.equals(owner) && field.desc.equals('L' + owner + ';') && Members.field(shape.loaded, field.name, field.desc) == null);
 	}
 
 	/** @throws NotLiveException if another new mod has done so before. Its constants would be made once more */
@@ -237,20 +245,20 @@ final class MissedStart {
 
 	/** Makes the new constants of an enum. The steps of other classes can ask for them by name. */
 	void extend() throws Throwable {
-		if (run(true)) Finals.forgetConstants(shape.type);
+		if (!hasNewConstants()) return;
+		runAll();
+		isDone = true;
+		Finals.forgetConstants(shape.type);
 	}
 
-	/** Runs all other steps in the order of the class. */
+	/** Runs the steps in the order of the class, if that has not happened yet. */
 	void run() throws Throwable {
-		run(false);
+		if (!isDone) runAll();
 	}
 
-	/** @return whether there was one */
-	private boolean run(boolean extensions) throws Throwable {
-		boolean any = false;
+	private void runAll() throws Throwable {
 		for (Step step : steps) {
-			if (step.isSkipped || step.isExtension != extensions) continue;
-			any = true;
+			if (step.isSkipped) continue;
 			step.handle = shape.code.findStatic(shape.code.lookupClass(), step.code.name, MethodType.methodType(void.class));
 			step.isLast = LAST.contains(owner) && !step.hooks.isEmpty();
 			if (step.isLast) {
@@ -265,7 +273,6 @@ final class MissedStart {
 				step.isLater = true;
 			}
 		}
-		return any;
 	}
 
 	/** The mods have joined. */

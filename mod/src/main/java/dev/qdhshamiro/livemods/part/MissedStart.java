@@ -124,6 +124,7 @@ public final class MissedStart extends LatePart {
 		//? if >=1.21.4 <1.21.6
 		//Listeners.of(HudLayerRegistrationCallback.EVENT, mods).register(new LayeredDrawerWrapperImpl(((HudAccess) client.gui).livemods$layers()));
 		clientStarted(client, mods);
+		withoutWorld(client, () -> opening.ready(client));
 		firstTick(client, mods);
 		tellTags(client, mods);
 		if (client.level == null) return;
