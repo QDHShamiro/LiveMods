@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  actions: read
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -32,17 +33,36 @@ jobs:
       MINECRAFT: ${{ matrix.minecraft }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      # the checks of a pull request have built most of it already, the same code gives the same files
+      - id: code
+        run: echo "name=built-$MINECRAFT-$(git ls-tree HEAD mod engine gradle gradle.properties settings.gradle.kts | sha256sum | cut -c1-20)" >> $GITHUB_OUTPUT
+      - id: built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.code.outputs.name }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq '[.artifacts[] | select(.expired | not) | .workflow_run
+            | select(.head_repository_id == .repository_id)][0].id // empty')
+          if [ -n "$run" ] && gh run download $run -R $GITHUB_REPOSITORY -n $NAME -D mod/versions/$MINECRAFT/build/gametest; then echo "found=true" >> $GITHUB_OUTPUT; fi
+      - if: "!steps.built.outputs.found"
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 25
-      - uses: gradle/actions/setup-gradle@v4
-      - run: >
+      - if: "!steps.built.outputs.found"
+        uses: gradle/actions/setup-gradle@v4
+      - if: "!steps.built.outputs.found"
+        run: >
           ./gradlew :mod:$MINECRAFT:assemble --configure-on-demand --stacktrace -I .github/mirror.init.gradle
           -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
       - uses: actions/upload-artifact@v4
         with:
           name: livemods-${{ matrix.minecraft }}
+          path: mod/versions/${{ env.MINECRAFT }}/build/gametest
+      - if: "!steps.built.outputs.found"
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.code.outputs.name }}
           path: mod/versions/${{ env.MINECRAFT }}/build/gametest
   play:
     name: play (${{ matrix.minecraft }}, ${{ matrix.name }})
@@ -92,6 +112,7 @@ jobs:
             run/compat/*.json
             run/compat/logs
             run/compat/*/output.log
+            run/compat/*/threads.txt
   table:
     name: table (${{ matrix.minecraft }})
     needs: [plan, play]

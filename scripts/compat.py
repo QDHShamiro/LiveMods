@@ -11,6 +11,7 @@ With --part 3/20 a computer only does its share, the table reads the results of 
 
 GitHub does the same: "plan" tells its computers what to do. A push to a branch below mass/ tries the popular mods, a push
 to one below try/ only those in .github/try.txt. Each line there is one computer: 1.21.11 join world sodium iris
+The list in there now has the mods that broke most often: push to try/quick for an answer within two minutes.
 
 "update" on such a line starts the game with the version before of each named mod and puts the newest one in its place.
 """
@@ -52,6 +53,7 @@ LONGEST = ("update", "world", "toggle", "join")
 ENDED = "the game ended when it was added"
 STOPPED = "the test took too long and was stopped"
 KILLED = "something has killed the game from outside"
+FROZEN = "the game froze"
 TOO_EARLY = "Java does not take its code while the game runs"
 # a mod that came inside of another one
 RUNS = "is running already"
@@ -246,19 +248,23 @@ def play(index, projects, kind, options, place):
         command = ["xvfb-run", "-a", "-n", str(100 + 20 * place), "-s", "-screen 0 1280x720x24", *command]
     log = folder / "output.log"
     log.unlink(missing_ok=True)
+    rescue = folder / "livemods" / "rescue.log"
     for _ in range(2):
+        rescue.unlink(missing_ok=True)
         (folder / "livemods" / "crashed.json").unlink(missing_ok=True)  # else a mod that was there when another one crashed never gets its turn
         said = subprocess.run(command, env={**os.environ, "MALLOC_ARENA_MAX": "2"}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace").stdout
         if "exit no end after" in said and log.exists():  # that is no fault of the mod it was busy with
             with log.open("a", encoding="utf-8") as output:
                 output.write(f"\n{STOPPED}\n")
         killed = "exit -9 after" in said and log.exists()
-        if killed:  # no memory left, or the rescue of LiveMods took it for frozen, then livemods/rescue.log says so
-            rescue = folder / "livemods" / "rescue.log"
-            print(rescue.read_text(encoding="utf-8", errors="replace")[-300:] if rescue.exists() else "no rescue.log", flush=True)
-            print(f"{KILLED} with {', '.join(index[project]['slug'] for project in projects)}", flush=True)
+        if killed:  # no memory left, or the rescue of LiveMods took it for frozen
+            frozen = rescue.exists() and "the game is frozen" in rescue.read_text(encoding="utf-8", errors="replace")
+            end = FROZEN if frozen else KILLED
+            print(f"{end} with {', '.join(index[project]['slug'] for project in projects)}", flush=True)
             with log.open("a", encoding="utf-8") as output:
-                output.write(f"\n{KILLED}\n")
+                output.write(f"\n{end}\n")
+            if frozen:  # another try would hide it, that mod does not join a second time
+                break
         ended = re.search(r"^exit (-?\d+) after", said, re.MULTILINE)
         if ended and ended[1] not in ("0", "-9") and log.exists():
             with log.open("a", encoding="utf-8") as output:
@@ -307,7 +313,7 @@ def reason(log):
     if not log.exists():
         return "the game did not start"
     lines = [line for line in lines_of(log) if not re.search(r"\b(recommends|suggests)\b", line)]
-    for end in (STOPPED, KILLED):
+    for end in (FROZEN, STOPPED, KILLED):
         if end in lines:
             return end
     for pattern in (r"^\s+- (Mod|Install|Replace|Remove) .*", r"^Caused by: .*", r".*(Exception|Error): .*"):
@@ -367,7 +373,13 @@ def learn(index, known, kind, projects, report, log):
     for entry in found.values():
         if entry.get("crash") == ENDED:
             entry["crash"] = f"{ENDED}: {reason(log)}"
-    # the test has its answer before the world closes, and new chunks only show up in the log
+    # the test has its answer before the world closes, and that may be what never ends
+    if kind != "toggle" and FROZEN in lines_of(log):
+        if len(projects) > 1:
+            half = (len(projects) + 1) // 2
+            return [projects[:half], projects[half:]]
+        found = {projects[0]: {**found.get(projects[0], {}), "crash": FROZEN}}
+    # new chunks only show up in the log
     broken = next((line for line in lines_of(log) if "Error executing task on Chunk source" in line), None) if kind == "world" else None
     if broken and len(projects) == 1:
         for entry in found.values():

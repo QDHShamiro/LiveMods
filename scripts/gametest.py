@@ -39,17 +39,20 @@ def path_of(entry):
     return f"{group.replace('.', '/')}/{name}/{version}/{'-'.join([name, version, *classifier])}.jar"
 
 
+LOOK = 12  # LiveMods ends a frozen game after 30 seconds
+
+
 def wait(process, java, threads, timeout):
-    """Writes down every minute what the game is doing, so a test that got stuck can be explained."""
+    """Writes down every few seconds what the game is doing, so a test that got stuck can be explained."""
     threads.unlink(missing_ok=True)
     jstack = Path(java).with_name("jstack.exe" if os.name == "nt" else "jstack")
     end = time.monotonic() + timeout
     while True:
         left = end - time.monotonic()
         try:
-            return process.wait(max(0, min(60, left)))
+            return process.wait(max(0, min(LOOK, left)))
         except subprocess.TimeoutExpired:
-            if left <= 60:
+            if left <= LOOK:
                 raise
         if jstack.exists():
             with threads.open("a", encoding="utf-8") as output:
