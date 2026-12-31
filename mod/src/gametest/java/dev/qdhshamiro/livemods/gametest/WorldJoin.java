@@ -11,11 +11,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.google.gson.GsonBuilder;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.server.MinecraftServer;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
@@ -159,12 +163,22 @@ final class WorldJoin {
 		boolean left = context.computeOnClient(client -> client.level == null);
 		boolean over = left || !ToggleTest.isDrawn(context);
 		if (over) notes.add(left ? "the player is not in the world any more" : "nothing is drawn any more");
+		else save(notes);
 		JarInfo wanted = JarInfo.read(late);
 		String runs = FabricLoader.getInstance().getModContainer(wanted.id()).map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("none");
 		if (!runs.equals(asFabric(wanted.version()))) notes.add("the game has version " + runs + " and not " + wanted.version());
 		notes.addAll(unseen(log.take()));
 		String error = notes.stream().filter(note -> note.contains(CAUGHT)).findFirst().orElse(null);
 		return new Result(error, null, over, waits, notes.stream().distinct().toList());
+	}
+
+	/** A mod that breaks the saving would cost a player the world, and the game only says it in the log. */
+	private void save(List<String> notes) {
+		MinecraftServer server = context.computeOnClient(Minecraft::getSingleplayerServer);
+		if (server == null) return;
+		CompletableFuture<Boolean> saved = server.submit(() -> server.saveEverything(true, true, true));
+		AddingChecks.await(context, "the saved world", saved::isDone);
+		if (saved.isCompletedExceptionally()) notes.add("the world cannot be saved: " + saved.handle((done, problem) -> problem).join());
 	}
 
 	/** The ones that nobody has seen before in this game. */
