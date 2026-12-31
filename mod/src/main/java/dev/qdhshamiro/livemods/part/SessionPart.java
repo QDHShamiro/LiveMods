@@ -26,6 +26,20 @@ import dev.qdhshamiro.livemods.engine.gate.Gates;
 public final class SessionPart implements SwitchBoard.Part {
 	private static final Logger LOG = LogUtils.getLogger();
 
+	/** The new mod that hears right now that the player has joined, or -1. */
+	private static int joining = -1;
+
+	/**
+	 * Some mods ask the server at the login whether it has them, too, and end the game if they got no answer. There was no
+	 * login for a new mod, and a world of the player always has the same mods.
+	 */
+	public static boolean staysInWorld() {
+		Minecraft client = Minecraft.getInstance();
+		if (joining < 0 || !client.isSameThread() || !client.hasSingleplayerServer()) return false;
+		LOG.info("{} wanted to leave the world, because it was not there at the login", Gates.nameOf(joining));
+		return true;
+	}
+
 	@Override
 	public String name() {
 		return "session";
@@ -55,6 +69,7 @@ public final class SessionPart implements SwitchBoard.Part {
 		BitSet only = new BitSet();
 		only.set(mod);
 		ClientPlayConnectionEvents.Join listeners = Listeners.of(ClientPlayConnectionEvents.JOIN, only);
+		joining = mod;
 		try {
 			listeners.onPlayReady(connection, sender, client);
 		} catch (RuntimeException e) {
@@ -62,6 +77,8 @@ public final class SessionPart implements SwitchBoard.Part {
 			MissedStart.tryLater(() -> {
 				if (client.getConnection() == connection && client.player != null) listeners.onPlayReady(connection, sender, client);
 			});
+		} finally {
+			joining = -1;
 		}
 	}
 }

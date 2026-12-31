@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 //? if >=1.21
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents;
@@ -22,12 +23,17 @@ import net.fabricmc.fabric.impl.client.rendering.LayeredDrawerWrapperImpl;
 *///?}
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.commands.Commands;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
@@ -143,6 +149,7 @@ public final class MissedStart extends LatePart {
 		//Listeners.of(HudLayerRegistrationCallback.EVENT, mods).register(new LayeredDrawerWrapperImpl(((HudAccess) client.gui).livemods$layers()));
 		clientStarted(client, mods);
 		withoutWorld(client, () -> opening.ready(client));
+		if (client.level != null && opening.isFor(TitleScreen.class)) menuOpened(client, opening);
 		firstTick(client, mods);
 		tellTags(client, mods);
 		if (client.level == null) return;
@@ -171,6 +178,13 @@ public final class MissedStart extends LatePart {
 	/** There is no world yet when the game starts. Some mods only prepare what they have for one, others trip over it. */
 	private static void clientStarted(Minecraft client, BitSet mods) {
 		withoutWorld(client, () -> Listeners.of(ClientLifecycleEvents.CLIENT_STARTED, mods).onClientStarted(client));
+	}
+
+	/** The menu comes before every world, and some mods get ready when it opens. What they want to show there has to wait. */
+	private static void menuOpened(Minecraft client, MissedOpening opening) {
+		Screen shown = client.screen;
+		withoutWorld(client, () -> opening.ready(new TitleScreen()));
+		if (client.screen != shown) client.setScreen(shown);
 	}
 
 	/** The game ticks many times before a world opens, and some mods get ready in the first of these ticks. */
@@ -221,9 +235,27 @@ public final class MissedStart extends LatePart {
 		}
 	}
 
+	/** A world has its commands before it starts, and some mods prepare more than those there. The real ones come with {@link MissedData}. */
+	private static void commands(MinecraftServer server, BitSet mods) {
+		if (!Listeners.any(CommandRegistrationCallback.EVENT, mods)) return;
+		//? if <1.19.3 {
+		/*CommandBuildContext context = new CommandBuildContext(server.registryAccess());
+		*///?} else if <26.4 {
+		CommandBuildContext context = CommandBuildContext.simple(server.registryAccess(), server.getWorldData().enabledFeatures());
+		//?} else {
+		/*CommandBuildContext context = CommandBuildContext.simple(server.getWorldData().enabledFeatures());
+		*///?}
+		try {
+			Listeners.of(CommandRegistrationCallback.EVENT, mods).register(new CommandDispatcher<>(), context, Commands.CommandSelection.INTEGRATED);
+		} catch (RuntimeException e) {
+			LOG.info("A new mod has no commands yet: {}", e.toString());
+		}
+	}
+
 	private static void tell(MinecraftServer server, BitSet mods, Consumer<Object> missed, MissedOpening opening) {
 		missed.accept(server.getScoreboard());
 		OpenWorld.prepare(server, mods);
+		commands(server, mods);
 		Listeners.of(ServerLifecycleEvents.SERVER_STARTING, mods).onServerStarting(server);
 		OpenWorld.withFiles(server, mods, () -> opening.run(server, server, () -> { }));
 		for (ServerLevel level : server.getAllLevels()) {

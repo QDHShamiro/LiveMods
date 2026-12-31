@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.server.MinecraftServer;
 
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.loader.api.FabricLoader;
 
 import com.mojang.logging.LogUtils;
@@ -45,7 +46,7 @@ public final class MissedData extends LatePart {
 	@Override
 	void tell(Minecraft client, BitSet mods) {
 		IntegratedServer world = client.getSingleplayerServer();
-		if (world == null || !hasData(mods)) return;
+		if (world == null || !hasData(mods) && !Listeners.any(CommandRegistrationCallback.EVENT, mods)) return;
 		MissedStart.tellLater(world, () -> reload(world));
 	}
 
