@@ -92,9 +92,11 @@ public final class MissedOpening {
 		PLACES.add(new Place(type, type, name, "()V", false));
 	}
 
-	/** Tells which class starts the game. When all is loaded, its methods get a note about that, which is a class inside of it. */
+	/** Tells which class starts the game. When all is loaded, its methods get a note about that. Its class was inside of this one until it got a place next to it. */
 	public static void knowReady(Class<?> type) {
-		PLACES.add(new Place(type, type, null, "(L" + Type.getInternalName(type) + '$', true));
+		String name = Type.getInternalName(type);
+		PLACES.add(new Place(type, type, null, "(L" + name + '$', true));
+		PLACES.add(new Place(type, type, null, "(L" + name.substring(0, name.lastIndexOf('/') + 1) + "GameLoadCookie;", true));
 	}
 
 	/** Whether the hook can run later. It must not need anything that is gone by then. */
