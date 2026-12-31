@@ -1,5 +1,5 @@
 {
 	"finished": {
-		"org.quiltmc.qsl.frozenblock.misc.datafixerupper.impl.QuiltDataFixesInternals#instance.frozen": "org.quiltmc.qsl.frozenblock.misc.datafixerupper.impl.QuiltDataFixesInternals#instance.modDataFixers"
+		"org.quiltmc.qsl.frozenblock.misc.datafixerupper.impl.QuiltDataFixesInternals#instance.frozen": "org.quiltmc.qsl.frozenblock.misc.datafixerupper.impl.QuiltDataFixesInternals#instance.modDataFixers org.quiltmc.qsl.frozenblock.misc.datafixerupper.impl.QuiltDataFixesInternals#instance.modMinecraftDataFixers"
 	}
 }

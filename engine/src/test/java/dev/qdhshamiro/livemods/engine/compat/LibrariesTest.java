@@ -52,7 +52,7 @@ class LibrariesTest {
 			new Libraries.Library(List.of(LIBRARY, "not.There#INSTANCE", LIBRARY + ".notThere"), LIBRARY + ".update", List.of(LIBRARY + ".starters.run", LIBRARY + ".gone.run"), null, null, null, null, null, null, null),
 			new Libraries.Library(null, null, null, List.of(LibrariesTest.class.getName() + "#STARTED"), List.of(Names.class.getName() + "#INSTANCE.closed.close", "mod.p.ModP$Names#INSTANCE.closed.close"),
 					List.of(Settings.class.getName() + "#INSTANCE.all.read"), null, null, null, null),
-			new Libraries.Library(null, null, null, null, List.of(FAIR + "closed"), null, Map.of(FAIR + "finished", FAIR + "prices"),
+			new Libraries.Library(null, null, null, null, List.of(FAIR + "closed"), null, Map.of(FAIR + "finished", FAIR + "prices " + FAIR + "offers"),
 					List.of(new Libraries.Again("main", FAIR + "open", false, FAIR + "STANDS", false), new Libraries.Again("main", "not.There#open", false, null, false)),
 					List.of(new Libraries.Services(Market.class.getName() + "#FOUND", "forget", Market.class.getName()), new Libraries.Services("not.There#FOUND", "forget", "not.There")),
 					List.of(new Libraries.Plugins("not_there", "not.There#", List.of("first"))))), () -> LOG);
@@ -122,6 +122,7 @@ class LibrariesTest {
 		private static final Map<String, String[]> STANDS = new LinkedHashMap<>(Map.of("fruit", new String[] {"apple"}, "tea", new String[] {"green"}));
 		private static final List<String> OPENED = new ArrayList<>();
 		private static Map<String, List<String>> prices = Map.of("apple", List.of("one"));
+		private static Map<String, String> offers = Map.of("apple", "cheap");
 		private static boolean finished = true;
 		private static boolean closed = true;
 
@@ -131,6 +132,7 @@ class LibrariesTest {
 			STANDS.put("fruit", new String[] {STANDS.get("fruit")[0], "pear"});
 			STANDS.put("fish", new String[] {"cod"});
 			prices.get("apple").add("two");
+			offers.put("fish", "fresh");
 		}
 
 		private static void open() {
@@ -288,6 +290,7 @@ class LibrariesTest {
 		assertEquals(Set.of("fruit", "tea", "fish"), Fair.STANDS.keySet());
 		assertEquals("[apple, pear]", Arrays.toString(Fair.STANDS.get("fruit")));
 		assertEquals(Map.of("apple", List.of("one", "two")), Fair.prices);
+		assertEquals(Map.of("apple", "cheap", "fish", "fresh"), Fair.offers);
 		assertFalse(Fair.finished, "the library does it again");
 		assertTrue(Fair.closed);
 	}

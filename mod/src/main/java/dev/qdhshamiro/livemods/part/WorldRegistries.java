@@ -67,6 +67,8 @@ public final class WorldRegistries {
 		/** More can come in until the game closes the list. */
 		void livemods$reopen();
 
+		boolean livemods$isOpenAgain();
+
 		/** Closes it if the game has not, and drops what was only named. */
 		void livemods$finish();
 	}

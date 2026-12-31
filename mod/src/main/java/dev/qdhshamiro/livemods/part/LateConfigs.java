@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -29,6 +30,8 @@ import dev.qdhshamiro.livemods.engine.owner.ModOwners;
 public final class LateConfigs extends LatePart {
 	private static final Logger LOG = LogUtils.getLogger();
 	private static final String LIBRARY = "forgeconfigapiport";
+	/** The library has moved its classes twice. */
+	private static final List<String> PLACES = List.of("fuzs.forgeconfigapiport.fabric.fml.config.", "net.neoforged.fml.config.", "net.minecraftforge.fml.config.");
 
 	@Override
 	public String name() {
@@ -40,13 +43,24 @@ public final class LateConfigs extends LatePart {
 	void tell(Minecraft client, BitSet mods) {
 		if (client.level == null || !FabricLoader.getInstance().isModLoaded(LIBRARY)) return;
 		try {
-			Class<?> tracker = Class.forName("net.neoforged.fml.config.ConfigTracker");
+			Class<?> tracker = tracker();
 			int library = ModOwners.of(tracker);
 			if (library >= 0 && mods.get(library)) return; // it hears about the world itself in a moment and reads everything
 			read(client.getSingleplayerServer(), tracker);
 		} catch (ReflectiveOperationException | IOException | RuntimeException e) {
 			LOG.warn("The settings of new mods for this world are not there before it opens again", e);
 		}
+	}
+
+	private static Class<?> tracker() throws ClassNotFoundException {
+		for (String place : PLACES) {
+			try {
+				return Class.forName(place + "ConfigTracker");
+			} catch (ClassNotFoundException otherVersion) {
+				LOG.debug("not in {}", place);
+			}
+		}
+		throw new ClassNotFoundException("ConfigTracker");
 	}
 
 	/** The library always reads all settings of a kind, so it only sees those that it has not read yet. */
@@ -56,7 +70,7 @@ public final class LateConfigs extends LatePart {
 		field.setAccessible(true);
 		@SuppressWarnings("unchecked")
 		Map<Object, Set<Object>> kinds = (Map<Object, Set<Object>>) field.get(all);
-		Object server = Class.forName("net.neoforged.fml.config.ModConfig$Type").getField("SERVER").get(null);
+		Object server = ofWorld(Class.forName(tracker.getPackageName() + ".ModConfig$Type"));
 		Set<Object> configs = kinds.get(server);
 		if (configs == null) return;
 		Set<Object> unread = Collections.synchronizedSet(new LinkedHashSet<>());
@@ -67,7 +81,9 @@ public final class LateConfigs extends LatePart {
 		kinds.put(server, unread);
 		try {
 			if (world == null) {
-				tracker.getMethod("loadDefaultServerConfigs").invoke(all);
+				for (Method method : tracker.getMethods()) {
+					if (method.getName().equals("loadDefaultServerConfigs") || method.getName().equals("loadDefaultSyncedConfigs")) method.invoke(all);
+				}
 				return;
 			}
 			Path folder = Files.createDirectories(world.getWorldPath(LevelResource.ROOT).resolve("serverconfig"));
@@ -81,6 +97,15 @@ public final class LateConfigs extends LatePart {
 			tracker.getMethod("loadConfigs", server.getClass(), Path.class).invoke(all, server, folder);
 		} finally {
 			kinds.put(server, configs);
+		}
+	}
+
+	/** @return the kind of settings that belongs to a world */
+	private static Object ofWorld(Class<?> kinds) throws ReflectiveOperationException {
+		try {
+			return kinds.getField("SYNCED").get(null);
+		} catch (NoSuchFieldException older) {
+			return kinds.getField("SERVER").get(null);
 		}
 	}
 

@@ -58,7 +58,7 @@ public final class Libraries implements SwitchBoard.Part {
 	 * @param missedEvents events that fire once at the start of the game
 	 * @param closed       fields that are true once the library takes nothing more, and what it calls then, if anything
 	 * @param settings     collections of settings, and what reads one of them once at the start of the game
-	 * @param finished     maps that the library makes unchangeable when it needs them, by the field that is true from then on
+	 * @param finished     maps that the library makes unchangeable when it needs them, with spaces between them, by the field that is true from then on
 	 * @param again        what the library does once with all that the mods have brought
 	 * @param services     what the library finds in the jars of the mods once at the start of the game
 	 * @param plugins      what the library asks of other mods while the game fills its lists
@@ -208,11 +208,14 @@ public final class Libraries implements SwitchBoard.Part {
 	}
 
 	/** The library finishes the map again when it needs it the next time. */
-	private static void goOn(String path, String map) throws ReflectiveOperationException {
+	private static void goOn(String path, String maps) throws ReflectiveOperationException {
 		Place finished = place(path);
-		Place all = place(map);
-		if (finished == null || all == null || !(boolean) finished.get()) return;
-		all.field().set(all.holder(), LibraryNews.copy((Map<?, ?>) all.get()));
+		if (finished == null || !(boolean) finished.get()) return;
+		for (String map : maps.split(" ")) {
+			Place all = place(map);
+			if (all == null) return;
+			all.field().set(all.holder(), LibraryNews.copy((Map<?, ?>) all.get()));
+		}
 		finished.field().set(finished.holder(), false);
 	}
 

@@ -121,6 +121,11 @@ abstract class MappedRegistryMixin<T> implements LateRegistries.Closable, WorldR
 		livemods$isReopened = true;
 	}
 
+	@Override
+	public boolean livemods$isOpenAgain() {
+		return livemods$isReopened;
+	}
+
 	/** A list that is read for the first time has no tags before it closes. */
 	@ModifyExpressionValue(method = "freeze", at = @At(value = "INVOKE", target = "Lnet/minecraft/core/MappedRegistry$TagSet;isBound()Z"))
 	private boolean livemods$mayHaveTags(boolean hasTags) {

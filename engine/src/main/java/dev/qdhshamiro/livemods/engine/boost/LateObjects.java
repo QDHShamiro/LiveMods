@@ -77,6 +77,8 @@ public final class LateObjects {
 	private static final Map<Class<?>, String> CALLS = new HashMap<>();
 	/** Those of {@link #CALLS} whose method belongs to an object. */
 	private static final Set<Class<?>> STEPS = new HashSet<>();
+	/** Those of {@link #STEPS} whose method only returns when the game ends. */
+	private static final Set<Class<?>> ENDLESS = new HashSet<>();
 	private static final Map<String, Supplier<?>> VALUES = new HashMap<>();
 	/** By class and type of the argument. */
 	private static final Map<String, Supplier<?>> GIVEN = new HashMap<>();
@@ -148,6 +150,12 @@ public final class LateObjects {
 		STEPS.add(type);
 	}
 
+	/** Like {@link #knowStep}, for a method that runs until the game ends. Only a hook at its start has missed something. */
+	public static void knowEndless(Class<?> type, String method) {
+		knowStep(type, method);
+		ENDLESS.add(type);
+	}
+
 	static boolean isStep(Class<?> type) {
 		return STEPS.contains(type);
 	}
@@ -217,10 +225,16 @@ public final class LateObjects {
 	}
 
 	/** Whether the hook is only in this method, and can do its work without what that got. */
-	static boolean canWaitForCall(MethodNode hook, String name) {
+	static boolean canWaitForCall(Class<?> type, MethodNode hook, String name) {
+		if (ENDLESS.contains(type) && !isAtTheStart(hook)) return false;
 		if (!isPlain(hook) || !readsOnly(hook, LateObjects::isKnown)) return false;
 		List<String> methods = Annotations.getValue(Marks.of(hook, INJECT), "method", true);
 		return !methods.isEmpty() && methods.stream().allMatch(method -> method.equals(name) || method.startsWith(name + '('));
+	}
+
+	private static boolean isAtTheStart(MethodNode hook) {
+		AnnotationNode inject = Marks.of(hook, INJECT);
+		return inject != null && Annotations.<AnnotationNode>getValue(inject, "at", true).stream().allMatch(at -> "HEAD".equals(Annotations.getValue(at, "value")));
 	}
 
 	/** Whether the game only calls this method when it creates an object, or only once at all. */
