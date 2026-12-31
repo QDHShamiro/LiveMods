@@ -140,7 +140,6 @@ final class Start {
 	/** @param method what {@code initialize} calls */
 	private <T> void start(String key, String method, Class<T> type, Consumer<T> initialize) {
 		for (ModContainerImpl mod : mods) attempt(mod.getMetadata().getId(), () -> withHooks(() -> letLibrariesStart(mod, key, method)));
-		SecondRound again = openAgain(key);
 		for (EntrypointContainer<T> entry : FabricLoader.getInstance().getEntrypointContainers(key, type)) {
 			String id = entry.getProvider().getMetadata().getId();
 			// an older copy of a library has the same id and has started long ago
@@ -150,30 +149,7 @@ final class Start {
 				LateMods.joinStrays(id, LoaderAccess.mixinVersion((ModContainerImpl) entry.getProvider()), jars);
 			});
 		}
-		if (again != null) {
-			try {
-				withHooks(again::close);
-			} catch (Throwable e) {
-				tellAbout(e);
-			}
-		}
 		problems.addAll(SwitchBoard.started(ids, key));
-	}
-
-	private SecondRound openAgain(String key) {
-		try {
-			SecondRound again = SecondRound.of(key, mods, ids);
-			if (again != null) again.open();
-			return again;
-		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-			tellAbout(e);
-			return null;
-		}
-	}
-
-	private void tellAbout(Throwable problem) {
-		LOG.error("A library does not take what the new mods bring", problem);
-		problems.add(String.join(", ", ids) + ": " + problem);
 	}
 
 	/** In a normal start the hooks of all mods are there before the first one runs. */
