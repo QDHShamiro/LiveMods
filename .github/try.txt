@@ -1,0 +1,2 @@
+1.21.11 ferrite-core forge-config-api-port cloth-config toggle world
+26.4.1 ferrite-core physicsmod cloth-config toggle world

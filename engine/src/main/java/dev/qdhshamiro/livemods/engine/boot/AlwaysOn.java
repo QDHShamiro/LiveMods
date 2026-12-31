@@ -10,14 +10,10 @@ import java.util.regex.Pattern;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
-/**
- * Mods that never get a switch: the game, Java, the loader, the language of other mods, Fabric API and LiveMods. FerriteCore
- * keeps the values of all blocks in tables of its own, which it only fills while a block is made. Without them the game
- * cannot even save the world.
- */
+/** Mods that never get a switch: the game, Java, the loader, the language of other mods, Fabric API and LiveMods. */
 public final class AlwaysOn implements Predicate<String> {
 	private static final Set<String> IDS = Set.of("fabricloader", "mixinextras", "fabric-api", "fabric",
-			"fabric-language-kotlin", "ferritecore", "livemods", "livemods-engine");
+			"fabric-language-kotlin", "livemods", "livemods-engine");
 
 	public static final AlwaysOn MODS = new AlwaysOn();
 	/** The one for permissions only sounds like a part of Fabric API. It is a library that many mods bring along. */
