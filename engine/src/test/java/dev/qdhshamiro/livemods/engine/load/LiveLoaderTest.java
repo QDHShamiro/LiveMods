@@ -357,7 +357,8 @@ class LiveLoaderTest {
 				"fabric.mod.json", text(about("mod-t", "\"entrypoints\": {\"main\": [\"mod.t.ModT\"]}, \"mixins\": [\"mod-t.mixins.json\"]"))));
 		assertEquals(List.of(), bring(jar).problems());
 		assertEquals(List.of("saw", "drill", "fabric", "gold"), Depot.TOOLS);
-		assertEquals(List.of("jam", "honey"), Larder.JARS);
+		assertEquals(Set.of("jam", "honey", "pickles"), Set.copyOf(Larder.JARS));
+		assertEquals(3, Larder.JARS.size(), "the game does not fill it again");
 		assertEquals(List.of("tea", "soup"), spoons, "a list that only the test knows");
 		assertEquals(List.of("soup", "cake"), Buffet.DISHES, "the class starts after the mod");
 		assertEquals("wax", Pantry.seal(), "the field gets its value after the mod has started");

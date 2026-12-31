@@ -1,5 +1,6 @@
 package dev.qdhshamiro.livemods.gametest;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -12,6 +13,10 @@ import org.apache.logging.log4j.core.config.Property;
 
 /** Collects errors from the log of the game. */
 final class LogWatch extends AbstractAppender implements AutoCloseable {
+	/** The game says this about the block entities of every mod, at a normal start as well. */
+	private static final String NO_FIXER = "No data fixer registered for ";
+	/** The computer of the test has no cursors. The game writes it in three messages. */
+	private static final String NO_CURSOR = "Standard cursor shape unavailable";
 	private final List<String> errors = new CopyOnWriteArrayList<>();
 
 	LogWatch() {
@@ -36,7 +41,13 @@ final class LogWatch extends AbstractAppender implements AutoCloseable {
 
 	/** Errors since the last call. */
 	List<String> take() {
-		List<String> taken = List.copyOf(errors);
+		List<String> taken = new ArrayList<>(errors);
+		taken.removeIf(error -> error.contains(NO_FIXER));
+		for (int i = taken.size() - 1; i >= 2; i--) {
+			if (!taken.get(i).endsWith(NO_CURSOR) || !taken.get(i - 2).contains("GL ERROR")) continue;
+			taken.subList(i - 2, i + 1).clear();
+			i -= 2;
+		}
 		errors.clear();
 		return taken;
 	}

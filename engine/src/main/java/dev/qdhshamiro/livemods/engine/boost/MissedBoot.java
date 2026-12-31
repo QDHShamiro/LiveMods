@@ -179,10 +179,11 @@ public final class MissedBoot {
 
 	/** Whether all places of the hook are over by now, and it does nothing but run its own code. */
 	static boolean canRun(Class<?> type, MethodNode hook) {
-		if ((hook.access & Opcodes.ACC_STATIC) == 0 || !LateObjects.isPlain(hook)) return false;
+		if ((hook.access & Opcodes.ACC_STATIC) == 0) return false;
+		List<String> targets = LateObjects.isPlain(hook) ? Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true) : WrappedCall.methods(hook);
+		if (targets == null) return false;
 		Set<String> mine = of(type);
 		if (mine.isEmpty()) return false;
-		List<String> targets = Annotations.getValue(Annotations.getVisible(hook, Inject.class), "method", true);
 		return !targets.isEmpty() && targets.stream().map(MissedBoot::nameOnly).allMatch(mine::contains) && !mentionsLocals(hook)
 				&& targets.stream().allMatch(target -> LateObjects.readsOnly(hook, desc -> isList(type, nameOnly(target), desc)));
 	}

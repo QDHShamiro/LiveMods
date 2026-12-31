@@ -18,12 +18,16 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.level.block.state.BlockState;
 
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
 import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 //? if >=1.20
 import dev.qdhshamiro.livemods.mixin.CreativeTabsAccess;
 
 /** The game takes blocks, items and the like only while it starts. For mods that join later its lists open once more. */
 public final class LateRegistries {
+	private static final Logger LOG = LogUtils.getLogger();
 	private static final Set<Closable> OPEN = new LinkedHashSet<>();
 	private static final Set<BlockState> WAITING = new LinkedHashSet<>();
 	private static boolean isAsking;
@@ -76,9 +80,19 @@ public final class LateRegistries {
 		WAITING.clear();
 		isAsking = true;
 		try {
-			states.forEach(BlockState::initCache);
+			states.forEach(LateRegistries::ask);
 		} finally {
 			isAsking = false;
+		}
+	}
+
+	/** Hooks of other mods can look at who touches the block. That player has a world with tags, a new thing in it has none yet. */
+	private static void ask(BlockState state) {
+		try {
+			state.initCache();
+		} catch (IllegalStateException e) {
+			LOG.info("{} gets its shape later: {}", state, e.toString());
+			MissedStart.tryLater(state::initCache);
 		}
 	}
 
