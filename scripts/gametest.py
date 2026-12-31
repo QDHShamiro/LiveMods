@@ -47,9 +47,9 @@ def wait(process, java, threads, timeout):
     while True:
         left = end - time.monotonic()
         try:
-            return process.wait(max(0, min(60, left)))
+            return process.wait(max(0, min(3, left)))
         except subprocess.TimeoutExpired:
-            if left <= 60:
+            if left <= 3:
                 raise
         if jstack.exists():
             with threads.open("a", encoding="utf-8") as output:
