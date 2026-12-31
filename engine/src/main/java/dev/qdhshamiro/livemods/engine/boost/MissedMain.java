@@ -61,14 +61,24 @@ public final class MissedMain {
 		List<MethodNode> found = new ArrayList<>();
 		MethodNode main = Members.method(node, "main", '(' + ARGS + ")V");
 		if (main == null) return found;
+		int first = -1;
 		for (AbstractInsnNode insn : main.instructions) {
-			if (insn instanceof TypeInsnNode type && type.getOpcode() == Opcodes.NEW && LateObjects.isThereForGood(type.desc)) break;
+			if (insn instanceof TypeInsnNode type && type.getOpcode() == Opcodes.NEW && LateObjects.isThereForGood(type.desc)) return found;
+			if (first < 0 && isOwnWork(insn, node, isHook)) first = found.size();
 			if (!(insn instanceof MethodInsnNode call) || !call.owner.equals(node.name) || !isHook.test(call.name + call.desc)) continue;
 			if (!call.desc.equals(NEEDS_ARGS) && !call.desc.equals(NEEDS_ONLY_INFO)) continue;
 			MethodNode hook = Members.method(node, call.name, call.desc);
 			if (!found.contains(hook)) found.add(hook);
 		}
-		return found;
+		// nobody knows where the game begins, and hooks further down can be for its end
+		return first < 0 ? found : found.subList(0, first);
+	}
+
+	/** Whether main does something itself here, and does not only call one of the hooks. */
+	private static boolean isOwnWork(AbstractInsnNode insn, ClassNode node, Predicate<String> isHook) {
+		if (insn instanceof MethodInsnNode call) return !call.owner.equals(INFO) && !(call.owner.equals(node.name) && isHook.test(call.name + call.desc));
+		if (insn instanceof TypeInsnNode type) return type.getOpcode() == Opcodes.NEW && !type.desc.equals(INFO);
+		return insn.getOpcode() == Opcodes.GETSTATIC || insn.getOpcode() == Opcodes.PUTSTATIC;
 	}
 
 	static void add(List<Hook> hooks) {
