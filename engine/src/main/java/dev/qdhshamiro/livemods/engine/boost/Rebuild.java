@@ -94,7 +94,7 @@ final class Rebuild {
 			old.addAll(mixin.retiredIn(shape.type.getName(), Reshaper.read(shape.original, ClassReader.SKIP_CODE)));
 			ClassNode node = before();
 			if (!old.isEmpty()) mixin.apply(node, old);
-			String difference = Fingerprint.difference(Reshaper.read(Reshaper.write(node), 0), Reshaper.read(shape.original, 0));
+			String difference = Fingerprint.difference(Reshaper.read(Reshaper.write(node), 0), Reshaper.read(shape.unlinked, 0));
 			shape.difference = difference == null ? "" : difference;
 		}
 		if (!shape.difference.isEmpty()) throw new NotLiveException(shape.difference + " is not what Mixin made of it");

@@ -86,6 +86,7 @@ import mini.game.Wheat;
 import mod.a.Guests;
 import mod.c.ByName;
 import mod.c.ModC;
+import mod.c.Painter;
 import mod.c.Resizable;
 import mod.d.ModD;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
@@ -987,5 +988,23 @@ class LateModsTest {
 		join("guard-c.mixins.json", "guard-c", C);
 		assertEquals("open 2, guarded", bank.open());
 		assertEquals(6, ModC.doubled(3));
+	}
+
+	/** The class of the first mod had to change to reach what that mod adds, but the second mod knows it from its jar. */
+	@Order(25)
+	@Test
+	void hooksIntoAModThatCameLateItself() throws Exception {
+		String before = Painter.sign(old);
+		assertTrue(before.startsWith("marked"));
+		assertEquals("plain", Painter.sign("text"));
+		join("paint-d.mixins.json", "paint-d", D);
+		assertEquals(before + " by d", Painter.sign(old));
+		assertEquals("plain", Painter.sign("text"));
+		Gates.set("paint-d", false);
+		try {
+			assertEquals(before, Painter.sign(old));
+		} finally {
+			Gates.set("paint-d", true);
+		}
 	}
 }

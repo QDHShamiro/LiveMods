@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mod.d.mixin.paint",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": ["PainterMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
