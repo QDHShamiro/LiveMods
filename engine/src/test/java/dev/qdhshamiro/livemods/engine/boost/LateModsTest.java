@@ -313,6 +313,9 @@ class LateModsTest {
 			ByName.setInt(Room.class, "count", room, 10);
 			assertEquals(10, ModC.count(room));
 			assertEquals(ModC.notes(room), ByName.get(Room.class, "notes", room));
+			LateObjects.write(room, "count", 11);
+			assertEquals(11, ModC.count(room));
+			assertEquals(11, LateObjects.read(room, "count"));
 		}
 		ByName.setInt(Room.class, "untouched", old, 3);
 		assertEquals(3.0, ByName.get(Room.class, "untouched", old));
