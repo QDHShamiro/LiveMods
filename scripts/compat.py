@@ -233,7 +233,7 @@ def play(index, projects, kind, options, place):
     later = sorted(needed[project]["jar"] for project in projects) if kind == "update" else []
     jars = sorted(entry["old"] if kind == "update" and project in projects else entry["jar"] for project, entry in needed.items())
     command = [sys.executable, "-I", str(ROOT / "scripts" / "gametest.py"), "--version", options.version, "--mods", str(MODS), "--with", *jars,
-               "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout), "--short"]
+               "--dir", str(folder), "--times", str(options.times), "--timeout", str(options.timeout)]
     if options.together:  # a computer of GitHub has 16 GB for all of them
         command += ["--ram", "2560m"]
     if options.java:
