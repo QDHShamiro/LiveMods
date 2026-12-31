@@ -51,6 +51,7 @@ GAMES_AT_ONCE = 3
 ENDED = "the game ended when it was added"
 STOPPED = "the test took too long and was stopped"
 KILLED = "the computer has killed the game"
+TOO_EARLY = "Java does not take its code while the game runs"
 # a mod that came inside of another one
 RUNS = "is running already"
 # the test prints it before it turns the first mod off
@@ -411,6 +412,8 @@ def adding(found, world, usual):
     found, world = ({**result, "problem": None} if RUNS in (result.get("problem") or "") else result for result in (found, world))
     if "crash" in found:
         return "not tested: " + cell(found["crash"])
+    if found["problem"] == TOO_EARLY and not world["problem"] and not world.get("crash"):
+        found = {**found, "problem": None}  # some code asks for the running game, and that test is over before there is one
     if found["broken"]:
         return "problem: " + cell(found["broken"][0])
     if world.get("crash"):
