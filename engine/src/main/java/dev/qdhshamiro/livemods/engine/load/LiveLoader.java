@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods.engine.load;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -387,12 +388,26 @@ public final class LiveLoader {
 			if (about.getEntrypoints("preLaunch").stream().anyMatch(entry -> LOADERS.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
 			if (about.containsCustomValue(COMPONENTS) && FabricLoader.getInstance().isModLoaded(COMPONENTS + "-base")) throw new NotLiveException(about.getName() + " adds components, which only works from the start");
 			if (addsConstants(mod)) throw new NotLiveException(about.getName() + " adds values to lists of the game, which only works at the start");
+			if (hasModules(mod)) throw new NotLiveException(about.getName() + " adds its things through Kiwi, which only works at the start");
 			if (!about.getOldInitializers().isEmpty()) throw new NotLiveException(about.getName() + " is made for a very old Fabric Loader");
 			for (String key : about.getEntrypointKeys()) {
 				for (var entry : about.getEntrypoints(key)) {
 					if (!languages.contains(entry.getAdapter())) throw new NotLiveException(about.getName() + " needs the language " + entry.getAdapter());
 				}
 			}
+		}
+	}
+
+	/** Kiwi fills the lists of the game when the start is almost over, and it looks for mods only once. */
+	private static boolean hasModules(ModContainerImpl mod) {
+		String id = mod.getMetadata().getId();
+		Path file = id.equals("kiwi") ? null : mod.findPath(id + ".kiwi.yaml").orElse(null);
+		if (file == null) return false;
+		try (Stream<String> lines = Files.lines(file)) {
+			return lines.anyMatch(line -> line.startsWith("modules:"));
+		} catch (IOException | UncheckedIOException e) {
+			LOG.debug("{} cannot be read", file, e);
+			return true;
 		}
 	}
 
