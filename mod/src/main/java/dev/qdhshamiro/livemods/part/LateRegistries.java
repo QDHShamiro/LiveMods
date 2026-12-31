@@ -1,6 +1,7 @@
 package dev.qdhshamiro.livemods.part;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import net.minecraft.client.Minecraft;
@@ -15,6 +16,7 @@ import net.minecraft.core.RegistrySynchronization;
 import net.minecraft.core.registries.BuiltInRegistries;
 //? if >=1.20
 import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.level.block.state.BlockState;
 
 import dev.qdhshamiro.livemods.engine.load.LiveLoader;
 //? if >=1.20
@@ -23,6 +25,8 @@ import dev.qdhshamiro.livemods.mixin.CreativeTabsAccess;
 /** The game takes blocks, items and the like only while it starts. For mods that join later its lists open once more. */
 public final class LateRegistries {
 	private static final Set<Closable> OPEN = new LinkedHashSet<>();
+	private static final Set<BlockState> WAITING = new LinkedHashSet<>();
+	private static boolean isAsking;
 	private static boolean hasNew;
 
 	/** Such a list. */
@@ -46,6 +50,31 @@ public final class LateRegistries {
 		if (OPEN.isEmpty()) LiveLoader.afterStart(LateRegistries::close);
 		OPEN.add(registry);
 		return true;
+	}
+
+	/**
+	 * The game asks a new block for its shape as soon as it is in the list. At the start, mods can add blocks before that
+	 * begins, so the shape of one can need others that are not there yet. For mods that join later all of them wait.
+	 *
+	 * @return whether the block gets asked later
+	 */
+	public static boolean waits(BlockState state) {
+		Minecraft client = Minecraft.getInstance();
+		if (isAsking || !LiveLoader.isStarting() || client != null && !client.isSameThread()) return false;
+		if (WAITING.isEmpty()) LiveLoader.afterStart(LateRegistries::askBlocks);
+		WAITING.add(state);
+		return true;
+	}
+
+	private static void askBlocks() {
+		List<BlockState> states = List.copyOf(WAITING);
+		WAITING.clear();
+		isAsking = true;
+		try {
+			states.forEach(BlockState::initCache);
+		} finally {
+			isAsking = false;
+		}
 	}
 
 	/** A mod has changed how the game makes one of its values. The lists know that by its name, and worlds are saved with it. */

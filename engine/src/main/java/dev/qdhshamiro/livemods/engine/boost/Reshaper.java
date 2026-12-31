@@ -109,9 +109,9 @@ final class Reshaper {
 	private ClassNode asLoaded;
 
 	/** @param turn see {@link LateObjects.Missed} */
-	private record Missed(String name, String desc, String mod, int turn) {
+	private record Missed(String name, String desc, String mod, String work, int turn) {
 		Missed at(int turn) {
-			return new Missed(name, desc, mod, turn);
+			return new Missed(name, desc, mod, work, turn);
 		}
 	}
 
@@ -464,9 +464,10 @@ final class Reshaper {
 			constructors.add(hooksIn(node, constructor, hooks));
 		}
 		if (constructors.isEmpty()) return constructors;
-		Set<String> all = new LinkedHashSet<>(constructors.get(0));
-		constructors.forEach(all::retainAll);
-		all.forEach(name -> filled.add(hooks.get(name)));
+		Map<String, Missed> all = new LinkedHashMap<>();
+		for (String name : constructors.get(0)) all.putIfAbsent(hooks.get(name).mod + hooks.get(name).work, hooks.get(name));
+		for (Set<String> each : constructors) all.keySet().retainAll(each.stream().map(name -> hooks.get(name).mod + hooks.get(name).work).toList());
+		filled.addAll(all.values());
 		return constructors;
 	}
 
@@ -505,13 +506,14 @@ final class Reshaper {
 		for (IMixinInfo mixin : mixins) {
 			List<String> mine = wanted.get(mixin.getClassName());
 			if (mine == null) continue;
-			List<String> names = mixin.getClassNode(ClassReader.SKIP_CODE).methods.stream().map(method -> method.name).toList();
+			List<MethodNode> own = mixin.getClassNode(ClassReader.SKIP_DEBUG).methods;
+			List<String> names = own.stream().map(method -> method.name).toList();
 			Set<String> found = new HashSet<>();
 			for (MethodNode method : node.methods) {
 				String hook = mixin.getClassName().equals(Rebuild.mixinOf(method.visibleAnnotations)) ? Names.hook(method.name, names) : null;
 				if (!mine.contains(hook)) continue;
 				found.add(hook);
-				hooks.put(method.name + method.desc, new Missed(method.name, method.desc, modOf(mixin), 0));
+				hooks.put(method.name + method.desc, new Missed(method.name, method.desc, modOf(mixin), mixin.getClassName() + LateObjects.work(own.get(names.indexOf(hook))), 0));
 			}
 			for (String name : mine) {
 				if (!found.contains(name)) lost.add(new MissedStart.Hook(modOf(mixin), name));
@@ -793,7 +795,7 @@ final class Reshaper {
 	private List<LateObjects.Missed> hooks(List<Missed> names) throws ReflectiveOperationException {
 		List<LateObjects.Missed> hooks = new ArrayList<>();
 		for (Missed each : names) {
-			List<Field> kept = new ArrayList<>();
+			List<KeptField.Reader> kept = new ArrayList<>();
 			for (KeptField field : kept(each.desc)) kept.add(field == null ? null : field.open(shape.type));
 			hooks.add(new LateObjects.Missed(Gates.gateOf(each.mod), shape.type, each.turn, name() + '.' + each.name, shape.find(shape.added(each.name, each.desc)), kept));
 		}

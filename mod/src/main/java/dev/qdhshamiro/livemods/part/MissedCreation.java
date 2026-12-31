@@ -96,6 +96,8 @@ public final class MissedCreation extends LatePart {
 		LateObjects.value(MultiBufferSource.BufferSource.class, () -> Minecraft.getInstance().renderBuffers().bufferSource());
 		LateObjects.value(ReloadInstance.class, () -> LOADED);
 		LateObjects.value(GameConfig.class, () -> config);
+		LateObjects.given(ChunkMap.class, LevelStorageAccess.class, () -> ((ServerStorageAccess) Minecraft.getInstance().getSingleplayerServer()).livemods$storage());
+		LateObjects.given(ChunkMap.class, boolean.class, () -> Minecraft.getInstance().getSingleplayerServer().forceSynchronousWrites());
 	}
 
 	private static Stream<?> holders() {

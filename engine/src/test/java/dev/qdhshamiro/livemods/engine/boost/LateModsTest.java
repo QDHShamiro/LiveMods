@@ -915,7 +915,7 @@ class LateModsTest {
 		assertSame(salt, Spice.find("SALT"));
 	}
 
-	/** Such a value is only in the hidden method that lists all of them, and that changes later than the steps run. */
+	/** Such a value is only in the hidden method that lists all of them. The file of the mod is for an early part of the start. */
 	@Order(24)
 	@Test
 	void addsAValueToAnEnumThroughAPlugin() throws Exception {

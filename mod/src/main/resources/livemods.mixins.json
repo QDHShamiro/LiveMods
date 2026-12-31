@@ -5,6 +5,7 @@
   "client": [
     "AbstractNetworkAddonMixin",
     "AttributeSupplierAccess",
+    "BlockStateBaseMixin",
     "ConnectScreenMixin",
     "GlobalReceiverRegistryMixin",
     "HolderAccess",
