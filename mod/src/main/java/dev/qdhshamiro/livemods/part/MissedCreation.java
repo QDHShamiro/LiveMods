@@ -102,8 +102,11 @@ public final class MissedCreation extends LatePart {
 		LateObjects.know(MissedCreation::holders, SkyRenderer.class, CloudRenderer.class, WorldBorderRenderer.class, WeatherEffectRenderer.class);
 		LateObjects.know(MissedCreation::holders, SoundEngine.class);
 		LateObjects.knowCall(RenderSystem.class, "initRenderer");
-		//? if >=26.1
-		//LateObjects.knowStep(Options.class, "load");
+		//? if >=26.1 {
+		/*LateObjects.knowStep(Options.class, "load");
+		*///?} else {
+		LateObjects.knowStep(Options.class, "method_1636"); // load, under the name it has in a real game
+		//?}
 		LiveLoader.knowWorld(() -> Minecraft.getInstance() != null && Minecraft.getInstance().level != null);
 		LateObjects.knowPassing(Level.class, ServerLevel.class, ClientLevel.class, ServerScoreboard.class); // MissedStart tells them
 		//? if >=1.20
