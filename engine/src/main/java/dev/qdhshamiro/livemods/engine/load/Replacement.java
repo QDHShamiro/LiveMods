@@ -70,6 +70,7 @@ final class Replacement {
 
 	/** The new copies are in. What the old ones have registered by name is in the way of their start. */
 	List<String> clear() {
+		System.out.println("DBG clear " + old + " " + gates);
 		return old.isEmpty() ? List.of() : SwitchBoard.retired(gates);
 	}
 

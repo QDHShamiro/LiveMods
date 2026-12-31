@@ -134,7 +134,10 @@ public final class ResourcePart implements SwitchBoard.Part {
 	private static void forget(Object loader, BitSet gates) throws ReflectiveOperationException {
 		List<Object> fields = Insides.fields(loader.getClass(), loader);
 		Set<Object> names = new HashSet<>();
+		System.out.println("DBG forget " + gates + " " + gates.stream().mapToObj(Gates::nameOf).toList() + " in " + loader);
 		for (Object field : fields) {
+			if (field instanceof Map<?, ?> map) map.forEach((k, v) -> System.out.println("DBG map " + k + " " + v.getClass() + " of " + ModOwners.ofObject(v) + " from " + v.getClass().getProtectionDomain().getCodeSource()));
+			if (field instanceof Set<?> set) set.forEach(v -> System.out.println("DBG set " + v + " of " + ModOwners.ofObject(v)));
 			if (field instanceof Map<?, ?> map) {
 				map.entrySet().removeIf(entry -> isFrom(entry.getValue(), gates) && names.add(entry.getKey()));
 			} else if (field instanceof Set<?> set) {
