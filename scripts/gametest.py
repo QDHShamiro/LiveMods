@@ -47,7 +47,7 @@ def wait(process, java, threads, timeout):
     while True:
         left = end - time.monotonic()
         try:
-            return process.wait(max(0, min(60, left)))
+            return process.wait(max(0, min(12, left)))
         except subprocess.TimeoutExpired:
             if left <= 60:
                 raise
@@ -68,6 +68,7 @@ def main():
     parser.add_argument("--toggle", nargs="*", default=[], help="ids of the mods to turn off and on")
     parser.add_argument("--only-toggle", action="store_true", help="skip the tests of LiveMods itself")
     parser.add_argument("--shader", type=Path, help="shader pack to start with, needs Iris in --with")
+    parser.add_argument("--short", action="store_true", help="for games that end soon: Java does not spend time on making its code perfect")
     parser.add_argument("--times", type=int, default=20)
     parser.add_argument("--dir", type=Path, default=ROOT / "run" / "gametest")
     parser.add_argument("--ram", default="3g")
@@ -173,6 +174,8 @@ def main():
         command[1:1] = ["-XX:TieredStopAtLevel=1", f"-Dlivemods.restart={report}"]
     if args.join:
         command[1:1] = ["-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=2", f"-Dlivemods.join={report}"]
+    if args.short and "-XX:TieredStopAtLevel=1" not in command:
+        command[1:1] = ["-XX:TieredStopAtLevel=1"]
     if args.print:
         print(subprocess.list2cmdline(command))
         return
