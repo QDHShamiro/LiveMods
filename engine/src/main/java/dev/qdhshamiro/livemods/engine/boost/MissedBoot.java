@@ -40,6 +40,7 @@ import org.spongepowered.asm.util.Annotations;
 public final class MissedBoot {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final String NOTHING = "()V";
+	private static final String WRAPPED = "$mixinextras$wrapped";
 	private static final Set<String> ROOTS = new LinkedHashSet<>();
 	private static final List<Hook> MISSED = new ArrayList<>();
 	/** The methods as {@code class.name} in the order in which the game calls them. Empty until somebody needs it. */
@@ -231,10 +232,14 @@ public final class MissedBoot {
 			place++;
 			if (!each.startsWith(node.name + '.')) continue;
 			Filled filled = FILLED.get(each);
-			MethodNode method = Members.method(node, each.substring(node.name.length() + 1), filled == null ? NOTHING : filled.desc);
-			if (method == null) continue;
-			for (AbstractInsnNode insn : method.instructions) {
-				if (insn instanceof MethodInsnNode call && call.owner.equals(node.name) && isHook.test(call.name + call.desc)) order.putIfAbsent(call.name + call.desc, place);
+			String name = each.substring(node.name.length() + 1);
+			String desc = filled == null ? NOTHING : filled.desc;
+			for (MethodNode method : node.methods) {
+				// with a hook around it, the method itself has moved
+				if (!method.desc.equals(desc) || !method.name.equals(name) && !method.name.startsWith(name + WRAPPED)) continue;
+				for (AbstractInsnNode insn : method.instructions) {
+					if (insn instanceof MethodInsnNode call && call.owner.equals(node.name) && isHook.test(call.name + call.desc)) order.putIfAbsent(call.name + call.desc, place);
+				}
 			}
 		}
 		return order;
