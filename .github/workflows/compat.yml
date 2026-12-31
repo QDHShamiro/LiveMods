@@ -83,6 +83,8 @@ jobs:
           wait -n
       - run: python scripts/compat.py run --version $MINECRAFT-$LOADER --java $JAVA_HOME/bin/java --together --screens --only $KINDS
       - if: always()
+        run: sudo dmesg | grep -iE "oom|killed process|segfault" | cut -c1-250; free -m; nproc; true
+      - if: always()
         run: python scripts/compat.py show
       - uses: actions/upload-artifact@v4
         if: always()
@@ -90,8 +92,11 @@ jobs:
           name: part-${{ matrix.minecraft }}-${{ matrix.name }}
           path: |
             run/compat/*.json
+            run/compat/*/threads.txt
             run/compat/logs
             run/compat/*/output.log
+            run/compat/*/threads.txt
+            run/compat/*/hs_err*
   table:
     name: table (${{ matrix.minecraft }})
     needs: [plan, play]

@@ -47,7 +47,7 @@ def wait(process, java, threads, timeout):
     while True:
         left = end - time.monotonic()
         try:
-            return process.wait(max(0, min(60, left)))
+            return process.wait(max(0, min(12, left)))
         except subprocess.TimeoutExpired:
             if left <= 60:
                 raise
