@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.Pack;
@@ -87,6 +88,10 @@ public final class OpenWorld {
 			if (isNew("carpet", mods)) {
 				Object commands = COMMANDS.get(server.getCommands());
 				if (commands != null) LateObjects.write(server.getCommands(), "carpet$dispatcher", commands);
+			}
+			// it only tells a player's recipes about the world when the player is created
+			if (isNew("nerb", mods)) {
+				for (ServerPlayer player : server.getPlayerList().getPlayers()) LateObjects.write(player.getRecipeBook(), "nerb$server", server);
 			}
 			// a library that is new itself reads all of them when it hears about the world
 			if (FabricLoader.getInstance().isModLoaded(LIBRARY) && !isNew(LIBRARY, mods)) readConfigs(server);

@@ -155,6 +155,11 @@ public final class LateObjects {
 		return TYPES.contains(type);
 	}
 
+	/** @param name internal name of a class */
+	static boolean isThereForGood(String name) {
+		return TYPES.stream().anyMatch(type -> Type.getInternalName(type).equals(name));
+	}
+
 	static boolean comesAndGoes(Class<?> type) {
 		return PASSING.contains(type);
 	}

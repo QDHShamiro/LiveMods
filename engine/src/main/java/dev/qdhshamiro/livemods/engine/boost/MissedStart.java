@@ -235,10 +235,22 @@ final class MissedStart {
 		return methods;
 	}
 
-	/** Runs all steps in the order of the class. */
+	/** Makes the new constants of an enum. The steps of other classes can ask for them by name. */
+	void extend() throws Throwable {
+		if (run(true)) Finals.forgetConstants(shape.type);
+	}
+
+	/** Runs all other steps in the order of the class. */
 	void run() throws Throwable {
+		run(false);
+	}
+
+	/** @return whether there was one */
+	private boolean run(boolean extensions) throws Throwable {
+		boolean any = false;
 		for (Step step : steps) {
-			if (step.isSkipped) continue;
+			if (step.isSkipped || step.isExtension != extensions) continue;
+			any = true;
 			step.handle = shape.code.findStatic(shape.code.lookupClass(), step.code.name, MethodType.methodType(void.class));
 			step.isLast = LAST.contains(owner) && !step.hooks.isEmpty();
 			if (step.isLast) {
@@ -253,6 +265,7 @@ final class MissedStart {
 				step.isLater = true;
 			}
 		}
+		return any;
 	}
 
 	/** The mods have joined. */

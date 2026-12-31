@@ -362,7 +362,7 @@ final class Finals {
 	}
 
 	/** Java remembers all constants of an enum after the first question. */
-	private static void forgetConstants(Class<?> type) throws Throwable {
+	static void forgetConstants(Class<?> type) throws Throwable {
 		Java.ALL.findSetter(Class.class, "enumConstants", Object[].class).invoke(type, (Object[]) null);
 		Java.ALL.findSetter(Class.class, "enumConstantDirectory", Map.class).invoke(type, (Map<?, ?>) null);
 	}

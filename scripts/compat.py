@@ -44,7 +44,7 @@ KINDS = ("toggle", "join", "world")
 ASKED = (*KINDS, "update")
 OLD, NEW = "0.19.5", "0.20.1"
 # the Java and the loader for each version of Minecraft
-GAMES = {"1.20.1": (17, OLD), "1.21.1": (21, OLD), "1.21.4": (21, OLD), "1.21.8": (21, OLD), "1.21.11": (21, OLD), "26.1.2": (25, OLD), "26.2": (25, NEW),
+GAMES = {"1.20.1": (17, OLD), "1.21.1": (21, OLD), "1.21.4": (21, OLD), "1.21.8": (21, OLD), "1.21.11": (21, NEW), "26.1.2": (25, OLD), "26.2": (25, NEW),
          "26.4.1": (25, NEW)}
 # how many computers share the popular mods: GitHub runs 20 at once, and 26.4.1 takes longer to start
 PARTS = {"1.21.11": 9, "26.4.1": 11}

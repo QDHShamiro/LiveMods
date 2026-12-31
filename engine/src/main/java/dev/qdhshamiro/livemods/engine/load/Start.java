@@ -71,8 +71,10 @@ final class Start {
 			start("preLaunch", "onPreLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
 			MissedMain.run();
 			MissedBoot.run(ids);
+			startYumi(YumiStart.MAIN);
 			start("main", "onInitialize", ModInitializer.class, ModInitializer::onInitialize);
 			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) start("client", "onInitializeClient", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
+			if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) startYumi(YumiStart.CLIENT);
 		} finally {
 			close();
 		}
@@ -150,6 +152,19 @@ final class Start {
 			});
 		}
 		problems.addAll(SwitchBoard.started(ids, key));
+	}
+
+	private void startYumi(String key) {
+		boolean hasStarted = false;
+		for (ModContainerImpl mod : mods) {
+			if (!YumiStart.uses(mod, key) || isBroken(mod.getMetadata().getId())) continue;
+			boolean isFirst = !hasStarted;
+			hasStarted = true;
+			attempt(mod.getMetadata().getId(), () -> {
+				if (!YumiStart.isNew(ids)) withHooks(() -> YumiStart.start(mod, key));
+				else if (isFirst && key.equals(YumiStart.MAIN)) withHooks(YumiStart::startLibrary);
+			});
+		}
 	}
 
 	/** In a normal start the hooks of all mods are there before the first one runs. */
