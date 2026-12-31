@@ -304,7 +304,7 @@ final class Reshaper {
 	/** The mods are still off when these run, and main never will again. */
 	private void openFirst(ClassNode node) {
 		Map<String, MissedStart.Hook> hooks = hooks(node);
-		for (MethodNode hook : MissedMain.atHead(node, hooks::containsKey)) {
+		for (MethodNode hook : MissedMain.beforeGame(node, hooks::containsKey)) {
 			GateExtension.open(hook);
 			first.put(hook, hooks.get(hook.name + hook.desc));
 		}
@@ -732,12 +732,17 @@ final class Reshaper {
 		}
 	}
 
-	/** Step 4: does what the new mods have missed when the class has started. */
+	/** Step 4: gives an enum its new constants. */
+	void extend() throws Throwable {
+		if (start != null) start.extend();
+	}
+
+	/** Step 5: does what the new mods have missed when the class has started. */
 	void start() throws Throwable {
 		if (start != null) start.run();
 	}
 
-	/** Step 5: nothing can go wrong any more. */
+	/** Step 6: nothing can go wrong any more. */
 	void finish() {
 		for (MissedStart.Hook hook : skipped) MissedStart.skipped(name(), hook);
 		if (start != null) start.finish();
@@ -752,8 +757,9 @@ final class Reshaper {
 	List<MissedOpening.Hook> opening() throws ReflectiveOperationException {
 		List<MissedOpening.Hook> hooks = new ArrayList<>();
 		if (openingOrder == null) return hooks;
-		for (String each : openingOrder.early()) hooks.add(opening(opened.get(each), true));
-		for (String each : openingOrder.late()) hooks.add(opening(opened.get(each), false));
+		for (String each : openingOrder.ready()) hooks.add(opening(opened.get(each), MissedOpening.When.READY));
+		for (String each : openingOrder.early()) hooks.add(opening(opened.get(each), MissedOpening.When.EARLY));
+		for (String each : openingOrder.late()) hooks.add(opening(opened.get(each), MissedOpening.When.LATE));
 		return hooks;
 	}
 
@@ -777,8 +783,8 @@ final class Reshaper {
 		return hooks;
 	}
 
-	private MissedOpening.Hook opening(Missed hook, boolean isEarly) throws ReflectiveOperationException {
-		return new MissedOpening.Hook(new MissedStart.Hook(hook.mod, hook.name), shape.type, shape.find(shape.added(hook.name, hook.desc)), isEarly);
+	private MissedOpening.Hook opening(Missed hook, MissedOpening.When when) throws ReflectiveOperationException {
+		return new MissedOpening.Hook(new MissedStart.Hook(hook.mod, hook.name), shape.type, shape.find(shape.added(hook.name, hook.desc)), when);
 	}
 
 	private List<LateObjects.Missed> hooks(List<Missed> names) throws ReflectiveOperationException {

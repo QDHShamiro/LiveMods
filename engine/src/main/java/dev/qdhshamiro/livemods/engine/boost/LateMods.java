@@ -322,6 +322,7 @@ public final class LateMods {
 		for (Reshaper each : all) each.define();
 		world.use();
 		Finals.hold();
+		for (Reshaper each : all) each.extend();
 		for (Reshaper each : all) each.start();
 		List<LateObjects.Missed> missed = new ArrayList<>();
 		List<MissedOpening.Hook> opening = new ArrayList<>();

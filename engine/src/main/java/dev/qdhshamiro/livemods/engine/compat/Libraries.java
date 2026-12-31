@@ -43,7 +43,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * file in {@code assets/livemods/libraries} that says where they are.
  */
 public final class Libraries implements SwitchBoard.Part {
-	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg", "glitchcore", "supermartijn642corelib", "papyrus");
+	private static final List<String> FILES = List.of("malilib", "architectury", "creativecore", "puzzleslib", "xaerolib", "iceberg", "glitchcore", "supermartijn642corelib", "papyrus", "owo");
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
 	private static final Set<String> CHANGED = ConcurrentHashMap.newKeySet();
 

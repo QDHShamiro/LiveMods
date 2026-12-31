@@ -20,8 +20,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 
 /**
- * What mods do as the very first thing when the game starts, in its main method. That is long over, so these hooks run
- * once when their mod joins, before its entrypoints. Some mods set up there what the rest of their code needs.
+ * What mods do in the main method, before that creates the game. That is long over, so these hooks run once when their
+ * mod joins, before its entrypoints. Some mods set up there what the rest of their code needs.
  */
 public final class MissedMain {
 	private static final ILogger LOG = MixinService.getService().getLogger("livemods");
@@ -55,22 +55,30 @@ public final class MissedMain {
 	/**
 	 * @param node   the class that starts the game, with all mixins
 	 * @param isHook whether a method with this name and desc is a hook of a new mod
-	 * @return the hooks that main calls before it does anything itself, and that need nothing from it
+	 * @return the hooks that main calls before it creates the game, and that need nothing from it
 	 */
-	static List<MethodNode> atHead(ClassNode node, Predicate<String> isHook) {
+	static List<MethodNode> beforeGame(ClassNode node, Predicate<String> isHook) {
 		List<MethodNode> found = new ArrayList<>();
 		MethodNode main = Members.method(node, "main", '(' + ARGS + ")V");
 		if (main == null) return found;
+		int first = -1;
 		for (AbstractInsnNode insn : main.instructions) {
-			if (insn instanceof MethodInsnNode call && !call.owner.equals(INFO)) {
-				if (!call.owner.equals(node.name) || !isHook.test(call.name + call.desc)) break;
-				if (call.desc.equals(NEEDS_ARGS) || call.desc.equals(NEEDS_ONLY_INFO)) found.add(Members.method(node, call.name, call.desc));
-			} else if (insn instanceof TypeInsnNode type && type.getOpcode() == Opcodes.NEW && !type.desc.equals(INFO) || insn.getOpcode() == Opcodes.GETSTATIC
-					|| insn.getOpcode() == Opcodes.PUTSTATIC) {
-				break;
-			}
+			if (insn instanceof TypeInsnNode type && type.getOpcode() == Opcodes.NEW && LateObjects.isThereForGood(type.desc)) return found;
+			if (first < 0 && isOwnWork(insn, node, isHook)) first = found.size();
+			if (!(insn instanceof MethodInsnNode call) || !call.owner.equals(node.name) || !isHook.test(call.name + call.desc)) continue;
+			if (!call.desc.equals(NEEDS_ARGS) && !call.desc.equals(NEEDS_ONLY_INFO)) continue;
+			MethodNode hook = Members.method(node, call.name, call.desc);
+			if (!found.contains(hook)) found.add(hook);
 		}
-		return found;
+		// nobody knows where the game begins, and hooks further down can be for its end
+		return first < 0 ? found : found.subList(0, first);
+	}
+
+	/** Whether main does something itself here, and does not only call one of the hooks. */
+	private static boolean isOwnWork(AbstractInsnNode insn, ClassNode node, Predicate<String> isHook) {
+		if (insn instanceof MethodInsnNode call) return !call.owner.equals(INFO) && !(call.owner.equals(node.name) && isHook.test(call.name + call.desc));
+		if (insn instanceof TypeInsnNode type) return type.getOpcode() == Opcodes.NEW && !type.desc.equals(INFO);
+		return insn.getOpcode() == Opcodes.GETSTATIC || insn.getOpcode() == Opcodes.PUTSTATIC;
 	}
 
 	static void add(List<Hook> hooks) {

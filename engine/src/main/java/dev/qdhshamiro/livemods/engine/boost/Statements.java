@@ -77,13 +77,17 @@ final class Statements {
 		List<Integer> borders = borders();
 		List<Part> parts = new ArrayList<>();
 		boolean isEnum = false; // one that has got new values above this place
+		boolean hasMore = false; // a constant that its hidden method can put in the list
 		for (int i = 1; i < borders.size(); i++) {
 			int from = borders.get(i - 1);
 			int to = borders.get(i);
 			List<AbstractInsnNode> code = all.subList(from, to);
 			List<AbstractInsnNode> added = code.stream().filter(insn -> !old.contains(insn)).toList();
+			hasMore |= added.stream().anyMatch(this::isConstant);
 			if (added.stream().noneMatch(Statements::isReal)) {
-				MethodNode again = isEnum && keepsValues(code) ? copy(code) : null;
+				boolean isList = hasMore && valuesIn(code) != null;
+				isEnum |= isList;
+				MethodNode again = isList || isEnum && keepsValues(code) ? copy(code) : null;
 				if (again != null) parts.add(new Part(again, false));
 				continue;
 			}
@@ -107,6 +111,10 @@ final class Statements {
 			parts.add(new Part(part, alone != null));
 		}
 		return parts;
+	}
+
+	private boolean isConstant(AbstractInsnNode insn) {
+		return insn.getOpcode() == Opcodes.PUTSTATIC && insn instanceof FieldInsnNode field && field.owner.equals(owner) && field.desc.equals('L' + owner + ';');
 	}
 
 	/** @return the end of the statement if it fills the hidden list of all values of an enum, or null */

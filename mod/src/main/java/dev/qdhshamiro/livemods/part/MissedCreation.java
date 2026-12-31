@@ -86,6 +86,7 @@ public final class MissedCreation extends LatePart {
 		//?} else {
 		/*MissedBoot.know(Bootstrap.class);
 		*///?}
+		MissedOpening.knowReady(Minecraft.class);
 		MissedOpening.know(Minecraft.class, ClientLevel.class, ClientLevel.class);
 		MissedOpening.know(PlayerList.class, ServerPlayer.class, Connection.class, ServerPlayer.class);
 		// the name in the running game, before 26.1 it is the one of Fabric

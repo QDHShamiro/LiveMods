@@ -40,6 +40,7 @@ import org.objectweb.asm.tree.VarInsnNode;
 import org.spongepowered.asm.logging.ILogger;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.util.Annotations;
 
@@ -155,6 +156,11 @@ public final class LateObjects {
 		return TYPES.contains(type);
 	}
 
+	/** @param name internal name of a class */
+	static boolean isThereForGood(String name) {
+		return TYPES.stream().anyMatch(type -> Type.getInternalName(type).equals(name));
+	}
+
 	static boolean comesAndGoes(Class<?> type) {
 		return PASSING.contains(type);
 	}
@@ -200,6 +206,12 @@ public final class LateObjects {
 		if (inject == null || !hook.desc.endsWith(CALLBACK + ")V")) return false;
 		// some ask for the locals and then take none, those would come after the callback
 		return !Annotations.getValue(inject, "cancellable", Boolean.FALSE);
+	}
+
+	/** Like {@link #isPlain}, but in a method that gives something back. The hook must not look at that. */
+	static boolean isPlainWithResult(MethodNode hook) {
+		AnnotationNode inject = Marks.of(hook, INJECT);
+		return inject != null && hook.desc.endsWith(Type.getDescriptor(CallbackInfoReturnable.class) + ")V") && !Annotations.getValue(inject, "cancellable", Boolean.FALSE);
 	}
 
 	/** Like {@link #isPlain}, but after the callback it may ask for some of what the constructor gets. */

@@ -1,6 +1,8 @@
 package dev.qdhshamiro.livemods.engine.load;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -45,6 +47,7 @@ import net.fabricmc.loader.impl.discovery.ModResolver;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import net.fabricmc.loader.impl.launch.MappingConfiguration;
 import net.fabricmc.loader.impl.metadata.DependencyOverrides;
+import net.fabricmc.loader.impl.metadata.EntrypointMetadata;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.VersionOverrides;
 
@@ -68,6 +71,8 @@ public final class LiveLoader {
 	private static final Set<String> LIGHT = Set.of("scalablelux");
 	private static volatile BooleanSupplier world = () -> false;
 	/** What brings mods of its own into the loader before the game starts. Nobody can check and switch those. */
+	/** Under this mods name what changes classes before the game starts, with the library Fabric-ASM. */
+	private static final String EARLY = "mm:early_risers";
 	private static final Set<String> LOADERS = Set.of("gg.essential.loader.stage0.EssentialSetupPreLaunch");
 	/** Under this name mods list their components. The library builds one class for all of them, the first time somebody needs it. */
 	private static final String COMPONENTS = "cardinal-components";
@@ -382,6 +387,8 @@ public final class LiveLoader {
 			if (LIGHT.contains(about.getId()) && world.getAsBoolean()) throw new NotLiveException(about.getName() + " replaces the light of a world, which does not work in an open one");
 			if (about.getEntrypoints("preLaunch").stream().anyMatch(entry -> LOADERS.contains(entry.getValue()))) throw new NotLiveException(about.getName() + " has to run before the game starts");
 			if (about.containsCustomValue(COMPONENTS) && FabricLoader.getInstance().isModLoaded(COMPONENTS + "-base")) throw new NotLiveException(about.getName() + " adds components, which only works from the start");
+			if (addsConstants(mod)) throw new NotLiveException(about.getName() + " adds values to lists of the game, which only works at the start");
+			if (hasModules(mod)) throw new NotLiveException(about.getName() + " adds its things through Kiwi, which only works at the start");
 			if (!about.getOldInitializers().isEmpty()) throw new NotLiveException(about.getName() + " is made for a very old Fabric Loader");
 			for (String key : about.getEntrypointKeys()) {
 				for (var entry : about.getEntrypoints(key)) {
@@ -389,6 +396,33 @@ public final class LiveLoader {
 				}
 			}
 		}
+	}
+
+	/** Kiwi fills the lists of the game when the start is almost over, and it looks for mods only once. */
+	private static boolean hasModules(ModContainerImpl mod) {
+		String id = mod.getMetadata().getId();
+		Path file = id.equals("kiwi") ? null : mod.findPath(id + ".kiwi.yaml").orElse(null);
+		if (file == null) return false;
+		try (Stream<String> lines = Files.lines(file)) {
+			return lines.anyMatch(line -> line.startsWith("modules:"));
+		} catch (IOException | UncheckedIOException e) {
+			LOG.debug("{} cannot be read", file, e);
+			return true;
+		}
+	}
+
+	/** Only what adds constants to an enum comes too late, the rest of such code mostly has a class to itself. */
+	private static boolean addsConstants(ModContainerImpl mod) {
+		for (EntrypointMetadata entry : mod.getMetadata().getEntrypoints(EARLY)) {
+			Path file = mod.findPath(entry.getValue().replace('.', '/') + ".class").orElse(null);
+			if (file == null) continue;
+			try {
+				if (new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1).contains("enumBuilder")) return true;
+			} catch (IOException e) {
+				LOG.debug("{} cannot be read", file, e);
+			}
+		}
+		return false;
 	}
 
 	/**

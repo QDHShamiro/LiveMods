@@ -57,6 +57,8 @@ val versionMixins = buildList {
     })
     if (stonecutter.current.parsed >= "1.21.6") {
         add("HudElementRegistryMixin")
+        add("MappableRingBufferMixin")
+        add("GlobalSettingsUniformMixin")
         add("HudRootLayerMixin")
         add("HudBarsMixin")
         add("GuiElementRegistryMixin")

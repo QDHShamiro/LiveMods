@@ -4,6 +4,7 @@ import java.util.BitSet;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.server.MinecraftServer;
 
 import net.fabricmc.loader.api.FabricLoader;
 
@@ -45,7 +46,12 @@ public final class MissedData extends LatePart {
 	void tell(Minecraft client, BitSet mods) {
 		IntegratedServer world = client.getSingleplayerServer();
 		if (world == null || !hasData(mods)) return;
-		MissedStart.tellLater(world, () -> world.getCommands().performPrefixedCommand(world.createCommandSourceStack().withSuppressedOutput(), "reload"));
+		MissedStart.tellLater(world, () -> reload(world));
+	}
+
+	/** Everything is there when this is over. */
+	static void reload(MinecraftServer world) {
+		world.getCommands().performPrefixedCommand(world.createCommandSourceStack().withSuppressedOutput(), "reload");
 	}
 
 	static boolean hasData(BitSet mods) {

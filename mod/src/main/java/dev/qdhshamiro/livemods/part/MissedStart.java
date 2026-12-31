@@ -32,6 +32,7 @@ import org.slf4j.Logger;
 
 import dev.qdhshamiro.livemods.engine.boost.LateObjects;
 import dev.qdhshamiro.livemods.engine.boost.MissedOpening;
+import dev.qdhshamiro.livemods.engine.gate.Gates;
 //? if >=1.21.4 <1.21.6
 //import dev.qdhshamiro.livemods.mixin.HudAccess;
 
@@ -81,6 +82,13 @@ public final class MissedStart extends LatePart {
 		NEWS.add(new News(server, telling, turns, System.nanoTime()));
 	}
 
+	/** @return false if new mods know the world already. Then nothing has to wait */
+	public static boolean tellAfterNews(MinecraftServer server, Runnable telling) {
+		if (NEWS.stream().noneMatch(each -> each.server == server)) return false;
+		tellLater(server, telling);
+		return true;
+	}
+
 	/**
 	 * A world asks this before it takes packets and before it moves on. A new mod has to know the world by then.
 	 *
@@ -116,6 +124,7 @@ public final class MissedStart extends LatePart {
 		//? if >=1.21.4 <1.21.6
 		//Listeners.of(HudLayerRegistrationCallback.EVENT, mods).register(new LayeredDrawerWrapperImpl(((HudAccess) client.gui).livemods$layers()));
 		clientStarted(client, mods);
+		withoutWorld(client, () -> opening.ready(client));
 		firstTick(client, mods);
 		tellTags(client, mods);
 		if (client.level == null) return;
@@ -178,6 +187,22 @@ public final class MissedStart extends LatePart {
 	}
 	//?}
 
+	/** Some mods fill what they need here while the world reads its data, which it does again after this. */
+	private static void started(MinecraftServer server, int mod) {
+		BitSet only = new BitSet();
+		only.set(mod);
+		ServerLifecycleEvents.ServerStarted listeners = Listeners.of(ServerLifecycleEvents.SERVER_STARTED, only);
+		try {
+			listeners.onServerStarted(server);
+		} catch (RuntimeException e) {
+			LOG.info("{} hears about the open world again when it has read its data: {}", Gates.nameOf(mod), e.toString());
+			tellLater(server, () -> {
+				if (!MissedData.hasData(only)) MissedData.reload(server);
+				listeners.onServerStarted(server);
+			});
+		}
+	}
+
 	private static void tell(MinecraftServer server, BitSet mods, Consumer<Object> missed, MissedOpening opening) {
 		missed.accept(server.getScoreboard());
 		OpenWorld.prepare(server, mods);
@@ -187,7 +212,7 @@ public final class MissedStart extends LatePart {
 			missed.accept(level);
 			Listeners.of(ServerWorldEvents.LOAD, mods).onWorldLoad(server, level);
 		}
-		Listeners.of(ServerLifecycleEvents.SERVER_STARTED, mods).onServerStarted(server);
+		mods.stream().forEach(mod -> started(server, mod));
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			Listeners.of(ServerPlayConnectionEvents.INIT, mods).onPlayInit(player.connection, server);
 			Listeners.of(ServerPlayConnectionEvents.JOIN, mods).onPlayReady(player.connection, ServerPlayNetworking.getSender(player), server);
